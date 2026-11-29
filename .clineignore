@@ -1,0 +1,45 @@
+# .clineignore — paths Cline should NOT auto-load (gitignore syntax)
+# Tells Cline to skip generated/huge/secrets/cache/log artifacts it would otherwise pick up.
+# NOTE: this filters automatic context loading only, not an access boundary (per Cline docs).
+
+# ---- PlatformIO build artifacts (large, regenerated every build) ----
+.pio/
+build_info/
+
+# ---- Generated versioning ----
+build_number.txt
+src/version_build.h
+
+# ---- Secrets / private (never load) ----
+SECRETS.md
+AI_API_NOTES.md
+src/secrets.h
+
+# ---- Editor / tool caches ----
+.vscode/
+.vscode/.browse.c_cpp.db*
+.vscode/ipch/
+
+# ---- .NET (Blazor TTS lab) build output ----
+tools/tts_blazor/TtsPersonaLab/bin/
+tools/tts_blazor/TtsPersonaLab/obj/
+tools/tts_blazor/TtsPersonaLab/publish/
+
+# ---- Python caches ----
+__pycache__/
+*.pyc
+
+# ---- Transient serial / smoke / log artifacts (recreated by tools/) ----
+live.log
+live.relay*.out
+live.relay*.err
+echo_server.out
+echo_server.err
+smoke-*.log
+diag_*.log
+cmd.in
+up.txt
+dev.txt
+
+# ---- VCS internals ----
+.git/

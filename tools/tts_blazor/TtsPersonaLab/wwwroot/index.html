@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TTS Persona Lab</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<style>
+  :root { color-scheme: dark; --bg:#0f1220; --card:#1a1f33; --card2:#222843; --line:#2e3658; --txt:#e8eaf2; --dim:#9aa3c7; --acc:#5ee6a8; --red:#ff6b6b; --amber:#ffd166; }
+  * { box-sizing: border-box; }
+  html, body { background: var(--bg); color: var(--txt); margin: 0; }
+  body { font: 14px/1.5 system-ui, Segoe UI, Roboto, Arial, sans-serif; }
+  a { color: var(--acc); }
+  .lab { max-width: 1280px; margin: 0 auto; padding: 16px 20px; }
+  .lab header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
+  .lab h1 { font-size: 19px; margin: 0; }
+  .lab main { display: grid; grid-template-columns: 1.1fr .9fr; gap: 16px; }
+  @media (max-width: 980px) { .lab main { grid-template-columns: 1fr; } }
+  .lab .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .lab .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--dim); margin: 0 0 10px; }
+  .lab label { display: block; margin: 10px 0 4px; color: var(--dim); font-size: 12px; }
+  .lab select, .lab input[type=text], .lab textarea { width: 100%; background: var(--card2); color: var(--txt); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit; }
+  .lab textarea { min-height: 100px; resize: vertical; }
+  .lab textarea:focus, .lab select:focus, .lab input[type=text]:focus { outline: none; border-color: var(--acc); }
+  .lab .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .lab .row > div { flex: 1; min-width: 150px; }
+  .lab .row-check { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+  .lab .row-check input { width: auto; }
+  .lab button { background: var(--card2); color: var(--txt); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; cursor: pointer; font: inherit; }
+  .lab button:hover, .lab button.active { border-color: var(--acc); color: var(--acc); }
+  .lab button.primary { background: #2f6f4f; border-color: #3c9a6b; font-weight: 600; color: #fff; }
+  .lab button.primary:disabled { opacity: .6; cursor: wait; }
+  .lab .warn { border-color: var(--amber); color: var(--amber); }
+  .lab a.btnok { display: inline-block; background: var(--card2); color: var(--txt); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; text-decoration: none; }
+  .lab .seg { display: flex; gap: 6px; flex-wrap: wrap; }
+  .lab .seg button { flex: 1; min-width: 130px; }
+  .lab .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .lab .chips button { padding: 3px 10px; font-size: 12px; border-radius: 99px; }
+  .lab .note { font-size: 12px; color: var(--dim); background: var(--card2); border-left: 3px solid var(--acc); padding: 8px 12px; border-radius: 6px; margin-top: 12px; }
+  .lab .status { min-height: 20px; margin-top: 12px; font-size: 13px; color: var(--dim); white-space: pre-wrap; }
+  .lab .status.ok { color: var(--acc); }
+  .lab .status.err { color: var(--red); }
+  .lab audio { width: 100%; margin-top: 10px; }
+  .lab .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .lab .clip { background: var(--card2); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+  .lab .clip .meta { font-size: 12px; color: var(--dim); word-break: break-all; }
+  .lab .clip audio { margin: 6px 0 6px; }
+  .lab .empty { color: var(--dim); font-size: 13px; }
+  .lab .muted { color: var(--dim); font-size: 12px; }
+  .lab .chip { padding: 3px 10px; border-radius: 99px; border: 1px solid var(--line); font-size: 12px; }
+  .lab .chip.ok { color: var(--acc); border-color: var(--acc); }
+  .lab .chip.miss { color: var(--red); border-color: var(--red); }
+  .lab .chip.limit { color: var(--amber); border-color: var(--amber); background: rgba(255,209,102,.06); }
+  .lab .full { grid-column: 1 / -1; }
+  .dirgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 12px; }
+  .dircard { background: var(--card2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .dircard .dhead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .dircard .dhead b { font-size: 14px; }
+  .dircard .rowline { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .dircard .models { font-size: 11px; color: var(--dim); border-top: 1px dashed var(--line); padding-top: 8px; margin-top: 2px; }
+  .dircard .models code { background: #0f1220; padding: 1px 5px; border-radius: 4px; }
+  .dircard button { margin-top: auto; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 6px; }
+  .badge.ready { color: var(--acc); background: rgba(94,230,168,.1); border: 1px solid var(--acc); }
+  .badge.resamp { color: var(--amber); background: rgba(255,209,102,.1); border: 1px solid var(--amber); }
+  .matrix-wrap { overflow-x: auto; margin: 10px 0 4px; }
+  .matrix { border-collapse: collapse; width: 100%; font-size: 12px; }
+  .matrix th, .matrix td { border: 1px solid var(--line); padding: 5px 8px; text-align: center; white-space: nowrap; }
+  .matrix th { color: var(--dim); font-weight: 600; background: var(--card2); }
+  .matrix td.name { text-align: left; }
+  .matrix td.sc { font-weight: 700; color: var(--acc); }
+  .matrix tr.r1 td { background: rgba(94,230,168,.07); }
+  .matrix tr.skip td { color: var(--dim); }
+  #conn-banner { display: none; position: fixed; bottom: 0; left: 0; right: 0; z-index: 9999; background: #7a1f1f; color: #fff; text-align: center; padding: 6px 10px; font: 13px/1.4 system-ui; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .tabs button { padding: 5px 12px; border-radius: 8px; font-size: 12px; }
+  .tabs button.active { border-color: var(--acc); color: var(--acc); background: rgba(94,230,168,.08); }
+  .rankstep { margin-bottom: 18px; }
+  .rankstep h3 { font-size: 13px; margin: 0 0 6px; color: var(--txt); }
+  .rankstep h3 .n { color: var(--acc); }
+  .sttstatus { min-height: 20px; margin-top: 10px; font-size: 13px; white-space: pre-wrap; }
+  .micbtn { font-size: 15px; padding: 10px 16px; }
+  .micbtn.rec { background: #7a1f1f; border-color: var(--red); color: #fff; animation: pulse 1.2s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .5; } }
+</style>
+</head>
+<body>
+<div class="lab">
+  <header>
+    <h1>🎙 TTS Persona Lab</h1>
+    <span class="chip" id="chipGroq">Groq — loading…</span>
+    <span class="chip" id="chipGemini">Gemini — loading…</span>
+    <span class="chip" id="chipOr">OpenRouter — loading…</span>
+    <span class="chip" id="chipAzure">Azure — loading…</span>
+    <span class="chip" id="chipGcp">Google TTS — loading…</span>
+    <a class="btnok" href="config.html" style="margin-left:auto">⚙ AI pipeline config</a>
+    <span class="muted">keys stay on this machine (server-side proxy)</span>
+  </header>
+  <main>
+    <section class="card full" id="dirCard">
+      <h2>0 · Provider &amp; limits directory</h2>
+      <div id="dirTabs"></div>
+      <div id="providerCard"><p class="muted">Loading provider directory…</p></div>
+    </section>
+    <section class="card full" id="rankCard">
+      <h2>1 · Ranking by step (STT / LLM / TTS)</h2>
+      <div id="ranking"><p class="muted">Loading ranking…</p></div>
+    </section>
+    <section class="card">
+      <h2>2 · Text → speech (TTS)</h2>
+      <div class="seg" id="providerSeg">
+        <button data-prov="auto" class="active">Auto (failover)</button>
+        <button data-prov="groq">Groq (Orpheus)</button>
+        <button data-prov="gemini">Gemini</button>
+        <button data-prov="openrouter">OpenRouter</button>
+        <button data-prov="azure">Azure</button>
+        <button data-prov="gcp">Google TTS</button>
+      </div>
+      <label for="text">Text to speak</label>
+      <textarea id="text" placeholder="Type the words you want spoken…">Hi! I'm your assistant. [cheerful] What would you like to know today?</textarea>
+      <div class="chips" id="presets"></div>
+      <div id="controls"><p class="muted">Loading provider controls…</p></div>
+            <label class="row-check">
+        <input type="checkbox" id="resample" checked>
+        <span>Resample to 16 kHz (preview what the ESP32 board actually sounds like)</span>
+      </label>
+      <div class="actions">
+        <button id="synthBtn" class="primary">🔊 Synthesize &amp; play</button>
+        <button id="clearBtn" class="warn">Clear shelf</button>
+      </div>
+      <div id="status"></div>
+      <audio id="player" controls style="display:none"></audio>
+      <div class="muted" id="ttsChainNote" style="margin-top:4px"></div>
+      <div class="note" id="adjustNote"></div>
+    </section>
+    <section class="card" id="sttCard">
+      <h2>3 · Speech → text (STT)</h2>
+      <div class="row">
+        <div><label>Provider</label><select id="sttProv">
+          <option value="auto" selected>Auto · failover (Groq→Azure→GCP)</option>
+          <option value="groq">Groq (Whisper)</option>
+          <option value="azure">Azure (Speech-to-Text)</option>
+          <option value="gcp">GCP (Speech-to-Text)</option>
+        </select></div>
+        <div><label>Language</label><select id="sttLang">
+          <option value="en-US" selected>en-US</option><option value="en-GB">en-GB</option>
+          <option value="es-ES">es-ES</option><option value="fr-FR">fr-FR</option>
+          <option value="de-DE">de-DE</option>
+        </select></div>
+        <div><label>&nbsp;</label><button id="sttBtn" class="micbtn primary">● Record &amp; transcribe</button></div>
+      </div>
+      <div id="sttStatus" class="sttstatus"></div>
+      <label for="sttResult">Transcript</label>
+      <textarea id="sttResult" readOnly placeholder="Speak, then click Stop — the text appears here…"></textarea>
+      <div class="actions">
+        <button id="sttCopy" class="warn">Copy text</button>
+      </div>
+      <div class="muted" style="margin-top:6px">Audio is captured at 16 kHz mono and transcribed server-side (keys never reach the browser).</div>
+      <div class="muted" id="sttChainNote" style="margin-top:4px"></div>
+    </section>
+    <section class="card" id="llmCard">
+      <h2>4 · LLM (text → answer)</h2>
+      <div class="row">
+        <div><label>Provider</label><select id="llmProv">
+          <option value="auto" selected>Auto · rotate free → paid backup</option>
+          <option value="groq">Groq (free)</option>
+          <option value="gemini">Gemini (free tier)</option>
+          <option value="openrouter">OpenRouter (free &amp; cheap)</option>
+        </select></div>
+        <div><label>Model</label><select id="llmModel"></select></div>
+      </div>
+      <div class="row">
+        <div style="min-width:280px"><label>System prompt</label><input type="text" id="llmSystem" value="You are a friendly assistant on a small embedded device. Reply in one or two short sentences."></div>
+      </div>
+      <div class="row" id="llmOrRow" style="display:none">
+        <div><label>Filter OpenRouter models</label><input type="text" id="llmOrFilter" placeholder="e.g. :free, llama, qwen, deepseek…"></div>
+        <div class="muted" style="padding-top:28px" id="llmOrNote"></div>
+      </div>
+      <label for="llmPrompt">Message</label>
+      <textarea id="llmPrompt" placeholder="Ask anything… (Ctrl+Enter to send)">What is the capital of France? Answer in one sentence.</textarea>
+      <div class="row">
+        <div style="min-width:220px"><label>Temperature <span id="llmTempVal" class="muted">0.7</span></label>
+          <input type="range" id="llmTemp" min="0" max="2" step="0.1" value="0.7"></div>
+        <div><label>Max tokens</label><input type="number" id="llmMax" value="200" min="1" max="8192"></div>
+        <div><label>&nbsp;</label><button id="llmBtn" class="primary">➤ Ask</button></div>
+      </div>
+      <div id="llmStatus" class="sttstatus"></div>
+      <label for="llmResult">Reply</label>
+      <textarea id="llmResult" readOnly placeholder="The answer appears here…"></textarea>
+      <div class="actions">
+        <button id="llmCopy" class="warn">Copy reply</button>
+      </div>
+      <div class="muted" style="margin-top:6px">OpenAI-compatible <code>/chat/completions</code> proxied server-side. The OpenRouter catalog is live and filtered to free + cheap text models (keys never reach the browser).</div>
+      <div class="muted" id="llmChainNote" style="margin-top:4px"></div>
+    </section>
+    <section class="card full">
+      <h2>5 · Compare shelf (A/B your TTS persona)</h2>
+      <div id="shelf"><p class="empty">Nothing yet. Synthesize a few takes — then compare them side by side.</p></div>
+    </section>
+  </main>
+</div>
+<div id="conn-banner">Server offline — keep the 'TTS Persona Lab' window open (run_tts_lab.cmd)</div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+let CAT = null, PROVIDER = 'auto';
+let AICFG = null; // { config: {llm,stt,tts}, liveFreeLlm: [...] } from /api/ai-config
+const shelf = [];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const opt = (vals, sel) => (vals || []).map(v => `<option value="${esc(v)}"${v === sel ? ' selected' : ''}>${esc(v)}</option>`).join('');
+let DIR = null;
+
+async function loadProviders() {
+  try { DIR = await (await fetch('/api/providers')).json(); } catch (e) { DIR = null; }
+  renderProviderDir();
+  renderRanking();
+}
+
+let DIR_ACTIVE = 'groq';
+
+function renderProviderDir() {
+  const tabs = $('dirTabs'), cardBox = $('providerCard');
+  if (!DIR || !DIR.providers || !DIR.providers.length) {
+    cardBox.innerHTML = '<p class="muted">Provider directory unavailable.</p>';
+    return;
+  }
+  if (!DIR.providers.some(p => p.id === DIR_ACTIVE)) DIR_ACTIVE = DIR.providers[0].id;
+  tabs.innerHTML = DIR.providers.map(p =>
+    `<button class="${p.id === DIR_ACTIVE ? 'active' : ''}" onclick="selectDirTab('${esc(p.id)}')">${esc(p.name)}</button>`).join('');
+  cardBox.innerHTML = cardOf(DIR.providers.find(p => p.id === DIR_ACTIVE));
+}
+
+function selectDirTab(id) { DIR_ACTIVE = id; renderProviderDir(); }
+
+function renderRanking() {
+  const box = $('ranking');
+  if (!DIR || !DIR.ranking) { box.innerHTML = '<p class="muted">Ranking unavailable.</p>'; return; }
+  const crit = [['free', 'Free'], ['volume', 'Vol'], ['boardFit', 'Board'], ['setup', 'Setup'], ['quality', 'Qual'], ['reliability', 'Rel']];
+  const w = DIR.weights || {};
+  const weights = crit.map(c => esc(c[1]) + ' ' + (w[c[0]] ?? '-')).join(' · ');
+  const titles = { stt: 'speech → text', llm: 'text → answer', tts: 'text → speech' };
+  box.innerHTML = ['stt', 'llm', 'tts'].map(step => {
+    const list = (DIR.ranking[step] || []);
+    const rows = list.map(r => {
+      const tds = crit.map(c => {
+        const s = (r.scores && r.scores[c[0]]) ?? '-';
+        return '<td>' + s + '</td>';
+      }).join('');
+      return '<tr class="' + (r.rank === 1 ? 'r1' : '') + '"><td>#' + r.rank + '</td>'
+        + '<td class="name"><b>' + esc(r.name) + '</b></td>' + tds
+        + '<td class="sc">' + r.score + '</td></tr>';
+    }).join('');
+    return '<div class="rankstep"><h3><span class="n">' + step.toUpperCase() + '</span> — ' + titles[step] + ' ranking</h3>'
+      + '<div class="matrix-wrap"><table class="matrix"><thead><tr><th></th><th>Provider</th>'
+      + crit.map(c => '<th>' + esc(c[1]) + '</th>').join('') + '<th>Score</th></tr></thead>'
+      + '<tbody>' + rows + '</tbody></table></div></div>';
+  }).join('')
+    + '<div class="muted" style="margin-top:6px">Ranking is auto-derived from <b>Data/providers.json</b> per step — edit that file and this updates on reload. Weights: ' + weights + '</div>';
+}
+
+function cardOf(p) {
+  const key = p.hasKey ? '<span class="chip ok">✓ key</span>'
+    : (p.needsKey ? '<span class="chip miss">✗ no key</span>' : '<span class="chip ok">key-free</span>');
+  const badge = p.boardReady
+    ? '<span class="badge ready">⚡ board-ready · native 16 kHz</span>'
+    : (p.needsResample ? '<span class="badge resamp">needs 24k→16k resample</span>' : '');
+  const limits = (p.limits || []).map(l => '<span class="chip limit">' + esc(l) + '</span>').join('');
+  const voices = (p.voices && p.voices.length)
+    ? '<div class="rowline">Voices: ' + p.voices.map(v => '<span class="chip">' + esc(v) + '</span>').join('') + '</div>' : '';
+  const dirs = (p.directions && p.directions.length)
+    ? '<div class="rowline">Directions: ' + p.directions.map(d => '<code>[' + esc(d) + ']</code>').join(' ') + '</div>' : '';
+  const models = (p.models || []).map(m => '<div><code>' + esc(m.id) + '</code> <span class="muted">— ' + esc(m.note) + '</span></div>').join('');
+  const usage = p.id === 'openrouter'
+    ? '<div class="rowline" style="align-items:flex-start"><span class="muted">Live:</span> <span id="orLive" class="rowline">' + (p.orUsage ? orUsageHtml(p.orUsage) : '<span class="chip limit">free: n/a</span>') + '</span></div>'
+    : '';
+  return '<div class="dircard">'
+    + '<div class="dhead"><b>' + esc(p.name) + '</b> ' + key + '</div>'
+    + '<div class="muted">' + esc(p.summary) + '</div>'
+    + '<div class="rowline">' + badge + '</div>'
+    + '<div class="rowline"><span class="muted">Limits:</span> ' + limits + '</div>'
+    + '<div class="muted"><b>Output:</b> ' + esc(p.output) + '</div>'
+    + '<div class="muted"><b>Best for:</b> ' + esc(p.bestFor) + '</div>'
+    + voices + dirs
+    + '<div class="models">' + models + '</div>'
+    + usage
+    + (['groq', 'gemini', 'openrouter', 'azure', 'gcp'].includes(p.id)
+        ? '<button onclick="selectProvider(\'' + p.id + '\')">Use ' + esc(p.id) + ' →</button>'
+        : '<div class="muted" style="font-size:11px">Not wired into the synth panel yet.</div>')
+    + '</div>';
+}
+
+function selectProvider(p) {
+  PROVIDER = p;
+  document.querySelectorAll('#providerSeg button').forEach(x => x.classList.toggle('active', x.dataset.prov === p));
+  renderControls();
+}
+
+async function loadAiConfig() {
+  try { AICFG = await (await fetch('/api/ai-config')).json(); } catch (e) { AICFG = null; }
+  renderChainNotes();
+}
+
+function renderChainNotes() {
+  const c = AICFG && AICFG.config;
+  const freeN = (AICFG && AICFG.liveFreeLlm) ? AICFG.liveFreeLlm.length : 0;
+  const llm = $('llmChainNote'), stt = $('sttChainNote'), tts = $('ttsChainNote');
+  if (!c) { if (llm) llm.textContent = ''; if (stt) stt.textContent = ''; if (tts) tts.textContent = ''; return; }
+  if (llm) {
+    const b = c.llm && c.llm.paidBackup;
+    llm.innerHTML = 'LLM pipeline · <b>OpenRouter</b> rotate <b>' + freeN + '</b> live free model' + (freeN === 1 ? '' : 's')
+      + (b && b.model ? ' → paid backup <code>' + esc(b.model) + '</code> <span class="muted">(' + esc(b.note || '') + ')</span>' : '')
+      + '. <span class="muted">"Auto" picks a new free model each call and falls back to the paid one when free errors/quota.</span>';
+  }
+  if (stt) stt.textContent = 'STT failover chain: ' + ((c.stt && c.stt.chain) || ['groq', 'azure', 'gcp']).join(' → ') + ' · "Auto" tries each in order.';
+  if (tts) tts.textContent = 'TTS failover chain: ' + ((c.tts && c.tts.chain) || ['groq', 'azure', 'gcp']).join(' → ') + ' · "Auto" tries each in order.';
+}
+
+function orUsageHtml(u) {
+  const free = (u.freeRequestsRemaining ?? 0) + '/' + (u.freeRequestsLimit ?? 0) + ' free model req/day';
+  const spend = 'budget $' + (u.budgetUsd ?? 0) + ' \\u00b7 spent $' + (u.spendUsd ?? 0).toFixed(3)
+    + ' \\u00b7 $' + (u.remainingUsd ?? 0).toFixed(3) + ' left';
+  return '<span class="chip limit">' + esc(free) + '</span>'
+    + '<span class="chip limit">' + esc(spend) + '</span>';
+}
+
+async function refreshOrUsage() {
+  let u = null;
+  try { u = await (await fetch('/api/openrouter-usage')).json(); } catch (e) { }
+  const el = $('orLive');
+  if (el) el.innerHTML = u ? orUsageHtml(u) : '<span class="chip limit">free: n/a</span>';
+}
+
+async function loadStatus() {
+  try {
+    CAT = await (await fetch('/api/status')).json();
+  } catch (e) {
+    setStatus('Cannot reach the local server at /api/status. Is run_tts_lab.cmd open? (' + e + ')', 'err');
+    return;
+  }
+  const mk = (id, name, ok) => {
+    const el = $(id);
+    el.textContent = name + ' ' + (ok ? '\u2713 key' : '\u2717 no key');
+    el.className = 'chip ' + (ok ? 'ok' : 'miss');
+  };
+  mk('chipGroq', 'Groq', CAT.keys.groq);
+  mk('chipGemini', 'Gemini', CAT.keys.gemini);
+  mk('chipOr', 'OpenRouter', CAT.keys.openrouter);
+  mk('chipAzure', 'Azure', CAT.keys.azure);
+  mk('chipGcp', 'Google TTS', CAT.keys.gcp);
+  $('adjustNote').textContent = CAT.adjust[PROVIDER];
+
+  $('presets').innerHTML = CAT.groq.directions
+    .map(d => `<button data-dir="${esc(d)}">+ ${esc(d)}</button>`).join('');
+  renderControls();
+}
+
+function controlsGroq() {
+  const p = CAT.groq;
+  return `<div class="row">
+      <div><label>Voice</label><select id="voice">${opt(p.voices, 'troy')}</select></div>
+      <div><label>Model</label><select id="model">${p.models.map(m =>
+        `<option value="${esc(m.id)}"${m.id.indexOf('english') > -1 ? ' selected' : ''}>${esc(m.id)}</option>`).join('')}</select></div>
+    </div>
+    <div class="row">
+      <div><label>Output format</label><select id="format">
+        <option value="wav" selected>wav (recommended)</option><option value="mp3">mp3</option></select></div>
+      <div><label>Sample rate (Hz)</label><select id="sampleRate">
+        <option value="16000" selected>16000 (board)</option><option value="24000">24000</option></select></div>
+    </div>`;
+}
+
+function controlsGemini() {
+  const p = CAT.gemini;
+  return `<div class="row">
+      <div><label>Voice</label><select id="voice">${opt(p.voices, 'Kore')}</select></div>
+      <div><label>Model</label><select id="model">${opt(p.models, 'gemini-3.8-flash-tts')}</select></div>
+    </div>
+    <div class="note">Audio is fixed at ${p.fixedRate} Hz mono WAV — use the <b>16 kHz resample</b> option below for the board preview.<br><span style="color:var(--amber)">⚠ Free tier = <b>10 TTS requests/day</b> (resets ~daily). If you hit "quota", switch to Groq or OpenRouter.</span></div>`;
+}
+
+function controlsAzure() {
+  const voices = ['en-US-EmmaNeural', 'en-US-AriaNeural', 'en-US-GuyNeural', 'en-US-JennyNeural',
+    'en-GB-RyanNeural', 'en-GB-SoniaNeural', 'en-AU-NatashaNeural', 'en-CA-ClaraNeural'];
+  return `<div class="row">
+      <div><label>Voice (neural)</label><select id="voice">${opt(voices, 'en-US-EmmaNeural')}</select></div>
+      <div><label>Region</label><input type="text" id="model" value="northeurope" disabled></div>
+    </div>
+    <div class="note">Output is fixed <b>16 kHz mono WAV</b> (board-ready, no resample needed). F0 free tier ≈ <b>0.5M chars/mo</b>.</div>`;
+}
+
+function controlsGcp() {
+  const voices = ['en-US-Neural2-F', 'en-US-Neural2-C', 'en-US-Neural2-J', 'en-US-Neural2-A',
+    'en-GB-Neural2-B', 'en-AU-Neural2-B', 'en-US-Standard-C'];
+  return `<div class="row">
+      <div><label>Voice (Neural2 / Standard)</label><select id="voice">${opt(voices, 'en-US-Neural2-F')}</select></div>
+      <div><label>Output</label><input type="text" value="16 kHz mono WAV (board-ready)" disabled></div>
+    </div>
+    <div class="note">Output is fixed <b>16 kHz mono WAV</b> (board-ready, no resample needed). Free tier ≈ <b>1M chars/mo</b> (Neural2).</div>`;
+}
+
+function controlsOr() {
+  const list = CAT.openRouter.models;
+  if (list && list.error) return `<div class="note">OpenRouter catalog unavailable: ${esc(list.error)}</div>`;
+  const fav = ['google/gemini-3.8-flash-tts', 'qwen/qwen3-tts-1.7b', 'hexgrad/kokoro-82m',
+    'canopylabs/orpheus-3b-0.1-ft', 'elevenlabs/eleven-v4', 'deepgram/aura-2',
+    'microsoft/mai-voice-2', 'x-ai/grok-voice-tts-1.0'];
+  const ordered = fav.map(f => list.find(m => m.id === f)).filter(Boolean)
+    .concat(list.filter(m => !fav.includes(m.id)));
+  return `<label>Model (OpenRouter catalog, live)</label>
+    <select id="model" onchange="renderOrParams()">${ordered.map(m =>
+      `<option value="${esc(m.id)}"${m.id === 'google/gemini-3.8-flash-tts' ? ' selected' : ''}>${esc(m.name || m.id)}</option>`).join('')}</select>
+    <div id="orParams"></div>`;
+}
+
+function renderOrParams() {
+  const list = CAT.openRouter.models;
+  const m = list && list.find(x => x.id === $('model').value);
+  if (!m) { $('orParams').innerHTML = '<div class="note">Select a model — its adjustable parameters appear here.</div>'; return; }
+  const row = (l, inner) => `<div style="flex:1;min-width:150px"><label>${l}</label>${inner}</div>`;
+  let html = `<div class="muted" style="margin-top:8px">Adjustable for <b>${esc(m.id)}</b>:</div><div class="row">`;
+  if (m.voices && m.voices.length) html += row('Voice', `<select id="voice">${opt(m.voices, m.voices[0])}</select>`);
+  else html += row('Voice (free text)', `<input type="text" id="voice" value="Kore">`);
+  const fmtv = (m.formats && m.formats.length) ? m.formats : ['wav', 'mp3'];
+  html += row('Response format', `<select id="format">${opt(fmtv, fmtv.includes('wav') ? 'wav' : fmtv[0])}</select></div>`);
+  if (m.speed && m.speed.length) {
+    const lo = m.speed[0], hi = m.speed[1];
+    html += `<label>Speed ${lo}\u2013${hi}</label>
+      <input type="range" id="speed" min="${lo}" max="${hi}" step="0.05" value="1"
+             oninput="$('speedVal').textContent = this.value"> <span id="speedVal" class="muted">1.0</span>`;
+  }
+  html += `<div class="muted" style="margin-top:6px">Sample rate is sent as 16000 with the resample option; some models ignore it.</div>`;
+  $('orParams').innerHTML = html;
+}
+
+function controlsAuto() {
+  const chain = (AICFG && AICFG.config && AICFG.config.tts && AICFG.config.tts.chain) || ['groq', 'azure', 'gcp'];
+  return `<div class="note">Failover chain: <b>${chain.map(esc).join(' → ')}</b>. Each request tries the next provider when the current one errors or hits its free quota; the status line shows which one actually spoke.</div>`;
+}
+
+function renderControls() {
+  if (!CAT) return;
+  let html = PROVIDER === 'auto' ? controlsAuto()
+    : (PROVIDER === 'groq' ? controlsGroq() : (PROVIDER === 'gemini' ? controlsGemini()
+      : (PROVIDER === 'azure' ? controlsAzure() : (PROVIDER === 'gcp' ? controlsGcp() : controlsOr()))));
+  $('controls').innerHTML = html;
+  if (PROVIDER === 'openrouter') renderOrParams();
+  $('adjustNote').textContent = CAT.adjust[PROVIDER] || '';
+}
+
+function setStatus(msg, cls) {
+  const el = $('status');
+  el.textContent = msg;
+  el.className = 'status ' + (cls || '');
+}
+
+function collectConfig() {
+  const val = id => { const el = $(id); return el ? el.value : undefined; };
+  const cfg = { provider: PROVIDER, text: $('text').value.trim() };
+  cfg.model = val('model'); cfg.voice = val('voice');
+  cfg.format = val('format') || 'wav'; cfg.sample_rate = val('sampleRate');
+  if ($('resample').checked) { cfg.resample = true; cfg.resample_rate = 16000; }
+  return cfg;
+}
+const metaOf = (h, k) => (h.get(k) || h.get('x-' + k) || '');
+
+async function synth() {
+  const cfg = collectConfig();
+  if (!cfg.text) { setStatus('Please type some text first.', 'err'); return; }
+  const btn = $('synthBtn');
+  btn.disabled = true;
+  setStatus('Synthesizing ' + cfg.provider + ' \u2026 (a few seconds)', '');
+  const t0 = performance.now();
+  let resp;
+  try {
+    resp = await fetch('/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cfg),
+    });
+  } catch (e) {
+    btn.disabled = false;
+    setStatus('Network error talking to the local server: ' + e, 'err');
+    return;
+  }
+  const latency = Math.round(performance.now() - t0);
+  if (!resp.ok) {
+    btn.disabled = false;
+    let msg = 'HTTP ' + resp.status;
+    try { msg = (await resp.json()).error || msg; } catch (e) { }
+    setStatus('ERROR: ' + msg, 'err');
+    return;
+  }
+  const id = metaOf(resp.headers, 'tts-id');
+  const fmt = metaOf(resp.headers, 'tts-format');
+  const native = metaOf(resp.headers, 'tts-native-rate');
+  const outRate = metaOf(resp.headers, 'tts-out-rate');
+  const provider = metaOf(resp.headers, 'tts-provider') || cfg.provider;
+  // gcp / azure panels have no 'model' element, so cfg.model may be undefined ->
+  // never call .replace() on it. Default to '' for a safe download name.
+  const model = metaOf(resp.headers, 'tts-model') || cfg.model || '';
+  const voice = metaOf(resp.headers, 'tts-voice') || cfg.voice || '';
+  const ext = fmt === 'wav' ? 'wav' : 'mp3';
+  const name = provider + '_' + model.replace(/[\/]/g, '-') + '_' + voice + '.' + ext;
+
+  // Play straight from the bytes we just received via a Blob URL - no second HTTP
+  // request, no Range/Accept-Ranges quirks. This is how the original page worked.
+  const blob = await resp.blob();
+  const url = URL.createObjectURL(blob);
+
+  const player = $('player');
+  player.src = url;
+  player.style.display = 'block';
+  player.onerror = function () {
+    setStatus('Playback failed: the browser refused to decode the audio. Check browser-errors.log.', 'err');
+  };
+  player.load();
+  player.play().catch(() => { });
+
+  const meta = `${provider} \u00b7 ${model} \u00b7 ${voice} \u00b7 ${fmt} \u00b7 native ${native} Hz \u2192 out ${outRate} Hz \u00b7 ${latency} ms`;
+  setStatus(meta, 'ok');
+  btn.disabled = false;
+  addToShelf({ id, blob, url, name, meta });
+}
+
+function addToShelf(c) {
+  shelf.unshift(c);
+  while (shelf.length > 25) shelf.pop();
+  renderShelf();
+}
+
+function renderShelf() {
+  const box = $('shelf');
+  if (!shelf.length) {
+    box.innerHTML = '<p class="empty">Nothing yet. Synthesize a few takes — then compare them side by side.</p>';
+    return;
+  }
+  box.innerHTML = shelf.map((c, i) => `
+    <div class="clip">
+      <div class="meta">#${shelf.length - i} \u00b7 ${esc(c.meta)}</div>
+      <audio controls preload="metadata" src="${esc(c.url)}"></audio>
+      <div class="actions">
+        <a class="btnok" href="${esc(c.url)}" download="${esc(c.name)}">\u2b07 Download</a>
+        <button class="warn" onclick="removeClip(${i})">\u2715 Remove</button>
+      </div>
+    </div>`).join('');
+}
+
+function removeClip(i) { shelf.splice(i, 1); renderShelf(); }
+
+// ---------------- STT (Speech → text) ----------------
+let sttStream = null, sttCtx = null, sttSrc = null, sttProc = null, sttFrames = [];
+function sttMsg(m, cls) { const e = $('sttStatus'); e.textContent = m; e.className = 'sttstatus ' + (cls || ''); }
+
+async function toggleStt() {
+  if (!$('sttBtn').classList.contains('rec')) await startStt();
+  else stopStt();
+}
+
+async function startStt() {
+  sttFrames = [];
+  try { sttStream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch (e) { sttMsg('Microphone access denied: ' + e.message, 'err'); return; }
+  sttCtx = new (window.AudioContext || window.webkitAudioContext)();
+  await sttCtx.resume().catch(() => {});
+  sttSrc = sttCtx.createMediaStreamSource(sttStream);
+  sttProc = sttCtx.createScriptProcessor(4096, 1, 1);
+  const ratio = sttCtx.sampleRate / 16000;
+  let phase = 0;
+  sttProc.onaudioprocess = (e) => {
+    const input = e.inputBuffer.getChannelData(0);
+    const out = [];
+    for (let i = 0; i < input.length; i++) { phase += ratio; while (phase >= 1) { out.push(input[i]); phase -= 1; } }
+    sttFrames.push(new Float32Array(out));
+  };
+  sttSrc.connect(sttProc); sttProc.connect(sttCtx.destination);
+  $('sttBtn').classList.add('rec');
+  $('sttBtn').textContent = '■ Stop';
+  sttMsg('Recording… speak now. Click \u201cStop\u201d to transcribe.');
+}
+
+function stopStt() {
+  if (sttProc) sttProc.disconnect();
+  if (sttSrc) sttSrc.disconnect();
+  if (sttStream) sttStream.getTracks().forEach(t => t.stop());
+  if (sttCtx) sttCtx.close();
+  $('sttBtn').classList.remove('rec');
+  $('sttBtn').textContent = '● Record & transcribe';
+  const total = sttFrames.reduce((a, f) => a + f.length, 0);
+  if (!total) { sttMsg('No audio captured.', 'err'); return; }
+  const pcm = new Float32Array(total);
+  let o = 0; sttFrames.forEach(f => { pcm.set(f, o); o += f.length; });
+  transcribe(pcm);
+}
+
+function wavBlob(samples, rate) {
+  const buf = new ArrayBuffer(44 + samples.length * 2);
+  const v = new DataView(buf);
+  const w = (off, s) => { for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + samples.length * 2, true); w(8, 'WAVE');
+  w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  w(36, 'data'); v.setUint32(40, samples.length * 2, true);
+  let p = 44;
+  for (let i = 0; i < samples.length; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    v.setInt16(p, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+    p += 2;
+  }
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
+function blobToB64(blob) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onloadend = () => { const s = r.result; res(s ? s.split(',')[1] : ''); };
+    r.onerror = rej;
+    r.readAsDataURL(blob);
+  });
+}
+
+async function transcribe(pcm) {
+  sttMsg('Transcribing…', '');
+  const blob = wavBlob(pcm, 16000);
+  const b64 = await blobToB64(blob);
+  try {
+    const resp = await fetch('/api/stt', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: $('sttProv').value, language: $('sttLang').value, audioB64: b64 }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) { sttMsg('ERROR: ' + (data.error || resp.status), 'err'); return; }
+    $('sttResult').value = data.text || '';
+    if (data.message) sttMsg(data.message, 'err');
+    else sttMsg(data.provider + ' · ' + (data.model || '') + ' · ' + data.ms + ' ms', 'ok');
+  } catch (e) { sttMsg('Network error: ' + e, 'err'); }
+}
+
+// ---------------- LLM (text → answer) ----------------
+let LLM = null; // { models: {groq:[], gemini:[], openrouter:[]}, defaults: {}, error }
+function llmMsg(m, cls) { const e = $('llmStatus'); e.textContent = m; e.className = 'sttstatus ' + (cls || ''); }
+
+async function loadLlmCatalog() {
+  try { LLM = await (await fetch('/api/llm-models')).json(); } catch (e) { LLM = null; }
+}
+
+function renderLlmModels() {
+  const prov = $('llmProv').value;
+  const sel = $('llmModel');
+  if (prov === 'auto') {
+    $('llmOrRow').style.display = 'none';
+    sel.disabled = true;
+    sel.innerHTML = '<option value="">(auto — server rotates free → paid)</option>';
+    return;
+  }
+  sel.disabled = false;
+  let list = (LLM && LLM.models && LLM.models[prov]) || [];
+  const q = ($('llmOrFilter') ? $('llmOrFilter').value.trim() : '').toLowerCase();
+  if (prov === 'openrouter') {
+    $('llmOrRow').style.display = 'flex';
+    if (q) list = list.filter(m => (m.id + ' ' + (m.name || '')).toLowerCase().includes(q));
+    const freeN = list.filter(m => m.free).length;
+    $('llmOrNote').textContent = (LLM && LLM.error)
+      ? '⚠ openrouter: ' + LLM.error
+      : list.length + ' shown · ' + freeN + ' free · sorted free→cheap';
+  } else {
+    $('llmOrRow').style.display = 'none';
+  }
+  const def = (LLM && LLM.defaults && LLM.defaults[prov]) || (list[0] && list[0].id) || '';
+  const opts = list.map(m =>
+    `<option value="${esc(m.id)}"${m.id === def ? ' selected' : ''}>${esc(m.id)}${m.price ? ' — ' + esc(m.price) : ''}</option>`).join('');
+  $('llmModel').innerHTML = opts || '<option value="">(no models — check server log)</option>';
+}
+
+function askLlm() {
+  const message = $('llmPrompt').value.trim();
+  if (!message) { llmMsg('Type a message first.', 'err'); return; }
+  const cfg = {
+    provider: $('llmProv').value,
+    model: ($('llmProv').value === 'auto') ? null : ($('llmModel').value || null),
+    message: message,
+    system: $('llmSystem').value.trim() || null,
+    temperature: parseFloat($('llmTemp').value),
+    maxTokens: parseInt($('llmMax').value, 10) || null,
+  };
+  const btn = $('llmBtn');
+  btn.disabled = true;
+  llmMsg('Asking ' + cfg.provider + ' (' + (cfg.model || 'default') + ')…');
+  fetch('/api/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(cfg),
+  })
+    .then(resp => resp.json().then(data => ({ resp, data })))
+    .then(({ resp, data }) => {
+      if (!resp.ok) { llmMsg('ERROR: ' + (data.error || resp.status), 'err'); return; }
+      if (data.reasoning && !data.reply) {
+        $('llmResult').value = '[no visible reply] The model spent its "Max tokens" budget on internal reasoning. Raise the value and ask again.';
+        llmMsg(data.provider + ' · ' + data.model + ' · ' + data.ms + ' ms · reasoning consumed the budget', 'err');
+      } else {
+        $('llmResult').value = data.reply || (data.error || '');
+        const extra = data.tokens ? ' · ' + data.tokens + ' tokens' : '';
+        llmMsg(data.provider + ' · ' + data.model + ' · ' + data.ms + ' ms' + extra, 'ok');
+      }
+    })
+    .catch(e => llmMsg('Network error: ' + e, 'err'))
+    .finally(() => { btn.disabled = false; });
+}
+
+function init() {
+  $('providerSeg').addEventListener('click', e => {
+    const b = e.target.closest('button[data-prov]');
+    if (b) selectProvider(b.dataset.prov);
+  });
+  $('presets').addEventListener('click', e => {
+    const b = e.target.closest('button[data-dir]');
+    if (!b) return;
+    const ta = $('text');
+    ta.value = '[' + b.dataset.dir + '] ' + ta.value.replace(/^(\[[a-z]+\]\s*)+/, '');
+    ta.focus();
+  });
+  $('synthBtn').addEventListener('click', synth);
+  $('clearBtn').addEventListener('click', () => { shelf.length = 0; renderShelf(); });
+  $('sttBtn').addEventListener('click', toggleStt);
+  $('sttCopy').addEventListener('click', () => {
+    const ta = $('sttResult');
+    ta.select();
+    if (navigator.clipboard) { navigator.clipboard.writeText(ta.value).catch(() => document.execCommand('copy')); }
+    else { document.execCommand('copy'); }
+    sttMsg('Copied to clipboard.', 'ok');
+  });
+  $('llmProv').addEventListener('change', renderLlmModels);
+  $('llmOrFilter').addEventListener('input', renderLlmModels);
+  $('llmTemp').addEventListener('input', () => { $('llmTempVal').textContent = $('llmTemp').value; });
+  $('llmPrompt').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); askLlm(); }
+  });
+  $('llmBtn').addEventListener('click', askLlm);
+  $('llmCopy').addEventListener('click', () => {
+    const ta = $('llmResult');
+    ta.select();
+    if (navigator.clipboard) { navigator.clipboard.writeText(ta.value).catch(() => document.execCommand('copy')); }
+    else { document.execCommand('copy'); }
+    llmMsg('Copied reply to clipboard.', 'ok');
+  });
+  loadLlmCatalog().then(renderLlmModels);
+  loadAiConfig();
+  loadStatus();
+  loadProviders();
+  refreshOrUsage();
+  setInterval(refreshOrUsage, 60000);
+}
+
+// error + console capture -> server log file (%LOCALAPPDATA%\TtsPersonaLab\browser-errors.log)
+(function () {
+  function send(m) {
+    try {
+      if (navigator.sendBeacon) { navigator.sendBeacon('/api/browser-log', m); }
+      else { fetch('/api/browser-log', { method: 'POST', body: m, keepalive: true }); }
+    } catch (e) { }
+  }
+  window.addEventListener('error', function (e) {
+    send('error: ' + (e.message || '') + ' | ' + (e.filename || '') + ':' + (e.lineno ?? '') + ':' + (e.colno ?? ''));
+  }, true);
+  window.addEventListener('unhandledrejection', function (e) {
+    send('unhandledrejection: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason)));
+  });
+  var _oe = console.error;
+  console.error = function () {
+    try { send('console.error: ' + Array.prototype.slice.call(arguments).join(' ')); } catch (e) { }
+    _oe.apply(console, arguments);
+  };
+})();
+
+// live server heartbeat -> offline banner
+setInterval(function () {
+  fetch('/api/health', { cache: 'no-store' })
+    .then(function (r) { if (!r.ok) throw 0; })
+    .then(function () { var b = $('conn-banner'); if (b) b.style.display = 'none'; },
+          function () { var b = $('conn-banner'); if (b) b.style.display = 'block'; });
+}, 4000);
+
+init();
+
+
+</script>
+</body>
+</html>
+

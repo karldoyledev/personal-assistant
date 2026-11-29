@@ -1,0 +1,294 @@
+// Host unit tests for src/api.cpp (Unity, `pio test -e native`).
+#include <unity.h>
+#include <cstring>
+#include <cstdio>
+#include "../../src/api.cpp"
+
+void setUp(void) {}
+void tearDown(void) {}
+
+static bool contains(const char* hay, const char* needle) {
+  return strstr(hay, needle) != NULL;
+}
+
+// ---------------------------------------------------------------------------
+// endpoint composition
+// ---------------------------------------------------------------------------
+
+void test_endpoint_slash_handling(void) {
+  char url[128];
+  TEST_ASSERT_TRUE(apiEndpointUrl("https://api.openai.com/v1", "/audio/transcriptions", url, sizeof(url)));
+  TEST_ASSERT_EQUAL_STRING("https://api.openai.com/v1/audio/transcriptions", url);
+
+  TEST_ASSERT_TRUE(apiEndpointUrl("http://192.168.1.14:8000", "/chat/completions", url, sizeof(url)));
+  TEST_ASSERT_EQUAL_STRING("http://192.168.1.14:8000/chat/completions", url);
+
+  TEST_ASSERT_TRUE(apiEndpointUrl("http://h:8000/", "/audio/speech", url, sizeof(url)));
+  TEST_ASSERT_EQUAL_STRING("http://h:8000/audio/speech", url);
+
+  TEST_ASSERT_TRUE(apiEndpointUrl("http://h:8000/", "audio/speech", url, sizeof(url)));
+  TEST_ASSERT_EQUAL_STRING("http://h:8000/audio/speech", url);
+}
+
+void test_endpoint_rejects_empty_or_small(void) {
+  char url[8];
+  TEST_ASSERT_FALSE(apiEndpointUrl("", "/x", url, sizeof(url)));
+  TEST_ASSERT_FALSE(apiEndpointUrl("http://x", "", url, sizeof(url)));
+  TEST_ASSERT_FALSE(apiEndpointUrl("http://x", "/x", url, sizeof(url)));  // too small
+}
+
+// ---------------------------------------------------------------------------
+// STT multipart layout + build
+// ---------------------------------------------------------------------------
+
+void test_stt_layout_and_build(void) {
+  const char* boundary = "----TEST123";
+  const char* model = "whisper-1";
+  const uint8_t wav[4] = { 'W', 'A', 'V', 'X' };
+  ApiSttLayout lay;
+  TEST_ASSERT_TRUE(apiSttLayout(boundary, sizeof(wav), model, lay));
+  TEST_ASSERT_EQUAL(lay.headLen + lay.wavLen + lay.midLen + lay.modelLen + lay.tailLen,
+                    lay.totalLen);
+  TEST_ASSERT_EQUAL(4, lay.wavLen);
+
+  uint8_t* buf = new uint8_t[lay.totalLen + 64];   // slack lets us check the boundary
+  memset(buf, 0xA5, lay.totalLen + 64);            // canary region
+  TEST_ASSERT_TRUE(apiBuildStt(buf, lay, boundary, wav, model));
+
+  // Regression (v1.5.2): the old apiBuildStt snprintf'd the closing boundary
+  // INTO the body, so its terminating NUL landed at buf[totalLen] - exactly one
+  // byte past an exact-size allocation. On the device that corrupted the next
+  // PSRAM heap block's header -> free() hung -> whole-board freeze + PANIC. The
+  // body is BINARY (it ships the WAV bytes), so it must never carry a trailing
+  // NUL: bytes [totalLen, totalLen+64) must be untouched canary.
+  for (uint32_t i = lay.totalLen; i < lay.totalLen + 64; i++) {
+    if (buf[i] != 0xA5) {
+      TEST_FAIL_MESSAGE("apiBuildStt wrote past totalLen (heap-corruption regression)");
+    }
+  }
+
+  char* b = (char*)buf;
+  TEST_ASSERT_TRUE(contains(b, "--"));                 // opening boundary
+  TEST_ASSERT_TRUE(contains(b, boundary));
+  TEST_ASSERT_TRUE(contains(b, "name=\"file\"; filename=\"speech.wav\""));
+  TEST_ASSERT_TRUE(contains(b, "Content-Type: audio/wav"));
+  TEST_ASSERT_TRUE(contains(b, "name=\"model\""));
+  TEST_ASSERT_TRUE(contains(b, model));                // model payload
+  // WAV bytes landed at exactly lay.headLen:
+  TEST_ASSERT_EQUAL_UINT8('W', buf[lay.headLen]);
+  TEST_ASSERT_EQUAL_UINT8('X', buf[lay.headLen + 3]);
+  delete[] buf;
+}
+
+void test_stt_layout_rejects_bad_boundary(void) {
+  ApiSttLayout lay;
+  TEST_ASSERT_FALSE(apiSttLayout("", 10, "m", lay));
+  TEST_ASSERT_FALSE(apiSttLayout("bad\r\ninject", 10, "m", lay));  // CR breaks framing
+}
+
+// ---------------------------------------------------------------------------
+// JSON bodies
+// ---------------------------------------------------------------------------
+
+void test_chat_body(void) {
+  char body[1024];
+  size_t len = 0;
+  TEST_ASSERT_TRUE(apiBuildChat(body, sizeof(body), len, "gpt-x", "Be brief.", "Hello there"));
+  TEST_ASSERT(len > 0 && len < sizeof(body));
+  TEST_ASSERT_TRUE(contains(body, "\"model\":\"gpt-x\""));
+  TEST_ASSERT_TRUE(contains(body, "\"role\":\"system\""));
+  TEST_ASSERT_TRUE(contains(body, "\"role\":\"user\""));
+  TEST_ASSERT_TRUE(contains(body, "Hello there"));
+  TEST_ASSERT_TRUE(contains(body, "Be brief."));
+  TEST_ASSERT_TRUE(contains(body, "\"temperature\":0.7"));
+}
+
+void test_chat_body_escapes_quotes(void) {
+  char body[1024];
+  size_t len = 0;
+  const char* user = "He said \"hi\" and back\\slash";
+  TEST_ASSERT_TRUE(apiBuildChat(body, sizeof(body), len, "m", "s", user));
+  TEST_ASSERT_TRUE(contains(body, "He said \\\"hi\\\" and back\\\\slash"));
+  TEST_ASSERT_TRUE(!contains(body, "He said \"hi\""));  // raw quote must not appear
+}
+
+void test_tts_body(void) {
+  char body[1024];
+  size_t len = 0;
+  TEST_ASSERT_TRUE(apiBuildTts(body, sizeof(body), len, "tts-1", "alloy", "Hello there"));
+  TEST_ASSERT_TRUE(contains(body, "\"model\":\"tts-1\""));
+  TEST_ASSERT_TRUE(contains(body, "\"input\":\"Hello there\""));
+  TEST_ASSERT_TRUE(contains(body, "\"voice\":\"alloy\""));
+  TEST_ASSERT_TRUE(contains(body, "\"response_format\":\"wav\""));
+  TEST_ASSERT_TRUE(contains(body, "\"sample_rate\":16000"));   // 16 kHz = board I2S rate
+}
+
+// ---------------------------------------------------------------------------
+// JSON parser
+// ---------------------------------------------------------------------------
+
+void test_json_string_stt(void) {
+  const char* j = "{\"text\":\"  Hello world.  \",\"segments\":[]}";
+  char out[128];
+  TEST_ASSERT_TRUE(apiJsonString(j, strlen(j), "text", out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING("Hello world.", out);   // leading+trailing ws trimmed
+}
+
+void test_json_string_chat(void) {
+  const char* j =
+      "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"Sure, Paris.\"}}]}";
+  char out[128];
+  TEST_ASSERT_TRUE(apiJsonString(j, strlen(j), "content", out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING("Sure, Paris.", out);
+}
+
+void test_json_string_escapes(void) {
+  // an interior escaped newline is preserved; trailing whitespace is trimmed
+  const char* j = "{\"content\":\"line1\\nA \\\"quote\\\" and \\\\ backslash\"}";
+  char out[128];
+  TEST_ASSERT_TRUE(apiJsonString(j, strlen(j), "content", out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING("line1\nA \"quote\" and \\ backslash", out);
+}
+
+void test_json_string_missing_key(void) {
+  const char* j = "{\"text\":\"x\"}";
+  char out[128];
+  TEST_ASSERT_FALSE(apiJsonString(j, strlen(j), "bogus", out, sizeof(out)));
+  TEST_ASSERT_FALSE(apiJsonString("{}", 2, "text", out, sizeof(out)));
+}
+
+void test_json_string_truncated(void) {
+  const char* j = "{\"content\":\"unterminated";   // no closing quote
+  char out[128];
+  TEST_ASSERT_FALSE(apiJsonString(j, strlen(j), "content", out, sizeof(out)));
+}
+
+void test_json_string_small_cap(void) {
+  const char* j = "{\"content\":\"hello world\"}";
+  char out[4];
+  TEST_ASSERT_FALSE(apiJsonString(j, strlen(j), "content", out, sizeof(out)));  // too small
+}
+
+// ---------------------------------------------------------------------------
+// escaping
+// ---------------------------------------------------------------------------
+
+void test_escape(void) {
+  char out[64];
+  TEST_ASSERT_EQUAL(4, apiJsonEscape("a\"b", out, sizeof(out)));   // a \ " b
+  TEST_ASSERT_EQUAL_STRING("a\\\"b", out);
+  size_t n = apiJsonEscape("line1\nline2", out, sizeof(out));
+  TEST_ASSERT_EQUAL_STRING("line1\\nline2", out);
+  TEST_ASSERT_EQUAL(strlen(out), n);
+}
+
+// Regression (v1.5.3, FOUNDATION §1.6): apiJsonEscape wrote its terminating NUL
+// at dst[o] even when the escaped output exactly filled the buffer (o == cap) —
+// a 1-byte write past the caller's buffer, the same class of heap corruption as
+// the v1.5.2 apiBuildStt PSRAM-block-header overrun. When it does not fit the
+// NUL must be OMITTED and `cap` returned.
+void test_escape_small_cap_canary(void) {
+  // cap == 2, input "\"" needs 2 escape bytes + NUL -> does NOT fit.
+  char buf[2 + 8];
+  memset(buf, 0xA5, sizeof(buf));
+  const size_t n = apiJsonEscape("\"", buf, 2);
+  TEST_ASSERT_EQUAL_UINT32(2, (uint32_t)n);          // "did not fit" = cap
+  TEST_ASSERT_EQUAL_UINT8(0x5C, (unsigned char)buf[0]);   // '\\'
+  TEST_ASSERT_EQUAL_UINT8(0x22, (unsigned char)buf[1]);   // '"'
+  for (size_t i = 2; i < sizeof(buf); i++)
+    TEST_ASSERT_EQUAL_UINT8(0xA5, (unsigned char)buf[i]); // canary past cap untouched
+
+  // cap == 3: 2 escape bytes + NUL fit EXACTLY -> NUL inside the buffer.
+  char fit[3 + 8];
+  memset(fit, 0xA5, sizeof(fit));
+  const size_t m = apiJsonEscape("\"", fit, 3);
+  TEST_ASSERT_EQUAL_UINT32(2, (uint32_t)m);
+  TEST_ASSERT_EQUAL_UINT8(0x00, (unsigned char)fit[2]);   // NUL inside cap
+  TEST_ASSERT_EQUAL_UINT8(0xA5, (unsigned char)fit[3]);   // canary beyond cap
+}
+
+// ---------------------------------------------------------------------------
+// native STT adapters (Azure / GCP)
+// ---------------------------------------------------------------------------
+
+void test_base64(void) {
+  char out[64];
+  TEST_ASSERT_EQUAL(0, apiBase64Encode((const uint8_t*)"", 0, out, sizeof(out)));
+  TEST_ASSERT_EQUAL(4, apiBase64Encode((const uint8_t*)"M", 1, out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING("TQ==", out);
+  TEST_ASSERT_EQUAL(4, apiBase64Encode((const uint8_t*)"Ma", 2, out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING("TWE=", out);
+  TEST_ASSERT_EQUAL(4, apiBase64Encode((const uint8_t*)"Man", 3, out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING("TWFu", out);
+  TEST_ASSERT_EQUAL(0, apiBase64Encode((const uint8_t*)"abc", 3, out, 4));  // cap too small for NUL
+}
+
+void test_azure_stt_url(void) {
+  char u[256];
+  TEST_ASSERT_TRUE(apiAzureSttUrl("northeurope", "en-US", u, sizeof(u)));
+  TEST_ASSERT_TRUE(contains(u, "https://northeurope.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1"));
+  TEST_ASSERT_TRUE(contains(u, "?language=en-US&format=simple"));
+  TEST_ASSERT_TRUE(apiAzureSttUrl("westus", "", u, sizeof(u)));   // default en-US
+  TEST_ASSERT_TRUE(contains(u, "language=en-US"));
+  TEST_ASSERT_FALSE(apiAzureSttUrl("", "en", u, sizeof(u)));
+}
+
+void test_gcp_stt_url(void) {
+  char u[256];
+  TEST_ASSERT_TRUE(apiGcpSttUrl("AIzaKEY", u, sizeof(u)));
+  TEST_ASSERT_EQUAL_STRING("https://speech.googleapis.com/v1/speech:recognize?key=AIzaKEY", u);
+  TEST_ASSERT_FALSE(apiGcpSttUrl("", u, sizeof(u)));
+}
+
+void test_gcp_stt_body(void) {
+  char out[512]; size_t len = 0;
+  TEST_ASSERT_TRUE(apiBuildGcpStt(out, sizeof(out), len, 16000, "en-US", "TWFu"));
+  TEST_ASSERT_EQUAL(strlen(out), len);
+  TEST_ASSERT_TRUE(contains(out, "\"encoding\":\"LINEAR16\""));
+  TEST_ASSERT_TRUE(contains(out, "\"sampleRateHertz\":16000"));
+  TEST_ASSERT_TRUE(contains(out, "\"languageCode\":\"en-US\""));
+  TEST_ASSERT_TRUE(contains(out, "\"content\":\"TWFu\""));
+  char small[8];
+  TEST_ASSERT_FALSE(apiBuildGcpStt(small, sizeof(small), len, 16000, "en-US", "TWFu"));
+}
+
+void test_gcp_stt_json_parse(void) {
+  // pipeline extracts the first "transcript" string (equivalent to apiJsonString)
+  const char* j = "{\"results\":[{\"alternatives\":[{\"transcript\":\"hello world\",\"confidence\":0.9}]}]}";
+  char out[128];
+  TEST_ASSERT_TRUE(apiJsonString(j, strlen(j), "transcript", out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING("hello world", out);
+}
+
+void test_azure_stt_json_parse(void) {
+  const char* j = "{\"RecognitionStatus\":\"Success\",\"DisplayText\":\"What time is it?\",\"Offset\":0}";
+  char out[128];
+  TEST_ASSERT_TRUE(apiJsonString(j, strlen(j), "DisplayText", out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING("What time is it?", out);
+}
+
+int main(int argc, char** argv) {
+  UNITY_BEGIN();
+  RUN_TEST(test_endpoint_slash_handling);
+  RUN_TEST(test_endpoint_rejects_empty_or_small);
+  RUN_TEST(test_stt_layout_and_build);
+  RUN_TEST(test_stt_layout_rejects_bad_boundary);
+  RUN_TEST(test_chat_body);
+  RUN_TEST(test_chat_body_escapes_quotes);
+  RUN_TEST(test_tts_body);
+  RUN_TEST(test_json_string_stt);
+  RUN_TEST(test_json_string_chat);
+  RUN_TEST(test_json_string_escapes);
+  RUN_TEST(test_json_string_missing_key);
+  RUN_TEST(test_json_string_truncated);
+  RUN_TEST(test_json_string_small_cap);
+  RUN_TEST(test_escape);
+  RUN_TEST(test_escape_small_cap_canary);
+  RUN_TEST(test_base64);
+  RUN_TEST(test_azure_stt_url);
+  RUN_TEST(test_gcp_stt_url);
+  RUN_TEST(test_gcp_stt_body);
+  RUN_TEST(test_gcp_stt_json_parse);
+  RUN_TEST(test_azure_stt_json_parse);
+  return UNITY_END();
+}

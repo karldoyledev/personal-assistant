@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Pipeline Config · TTS Persona Lab</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<style>
+  :root { color-scheme: dark; --bg:#0f1220; --card:#1a1f33; --card2:#222843; --line:#2e3658; --txt:#e8eaf2; --dim:#9aa3c7; --acc:#5ee6a8; --red:#ff6b6b; --amber:#ffd166; }
+  * { box-sizing: border-box; }
+  html, body { background: var(--bg); color: var(--txt); margin: 0; }
+  body { font: 14px/1.5 system-ui, Segoe UI, Roboto, Arial, sans-serif; }
+  a { color: var(--acc); }
+  .lab { max-width: 1080px; margin: 0 auto; padding: 16px 20px; }
+  .lab header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
+  .lab h1 { font-size: 19px; margin: 0; }
+  .lab main { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 900px) { .lab main { grid-template-columns: 1fr; } }
+  .lab .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .lab .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--dim); margin: 0 0 10px; }
+  .lab .full { grid-column: 1 / -1; }
+  .lab .btnok { display: inline-block; background: var(--card2); color: var(--txt); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; text-decoration: none; }
+  .lab .btnok:hover { border-color: var(--acc); color: var(--acc); }
+  .lab .muted { color: var(--dim); font-size: 12px; }
+  .lab .chip { padding: 3px 10px; border-radius: 99px; border: 1px solid var(--line); font-size: 12px; display: inline-block; margin: 2px; }
+  .lab .chip.ok { color: var(--acc); border-color: var(--acc); }
+  .lab .chip.miss { color: var(--red); border-color: var(--red); }
+  .lab .chip.step { background: var(--card2); }
+  .lab .chip.backup { color: var(--amber); border-color: var(--amber); background: rgba(255,209,102,.07); }
+  .lab code { background: #0f1220; border: 1px solid var(--line); padding: 1px 6px; border-radius: 5px; font-size: 12px; word-break: break-all; }
+  .lab .kv { font-size: 13px; }
+  .lab .kv b { color: var(--dim); font-weight: 600; display: block; margin: 8px 0 2px; }
+  .lab .note { font-size: 12px; color: var(--dim); background: var(--card2); border-left: 3px solid var(--acc); padding: 8px 12px; border-radius: 6px; margin-top: 10px; }
+  .lab pre { background: #0d1020; border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow: auto; max-height: 460px; font: 12px/1.45 Consolas, monospace; color: #cfe3ff; }
+  .lab .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .lab button { background: var(--card2); color: var(--txt); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; font: inherit; }
+  .lab button:hover { border-color: var(--acc); color: var(--acc); }
+  .lab .chainline { font-size: 13px; margin: 4px 0; }
+  #conn-banner { display: none; position: fixed; bottom: 0; left: 0; right: 0; z-index: 9999; background: #7a1f1f; color: #fff; text-align: center; padding: 6px 10px; font: 13px/1.4 system-ui; }
+</style>
+</head>
+<body>
+<div class="lab">
+  <header>
+    <h1>⚙ AI Pipeline Config</h1>
+    <a class="btnok" href="/">← Back to the lab</a>
+    <a class="btnok" href="docs/LLM-openrouter-rotation.md" style="margin-left:auto">Read the LLM rotation analysis</a>
+  </header>
+  <div class="muted" id="loadState">Loading configuration…</div>
+  <main id="main" style="margin-top:12px"></main>
+</div>
+<div id="conn-banner">Server offline — keep the 'TTS Persona Lab' window open (run_tts_lab.cmd)</div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const chip = (t, cls) => '<span class="chip ' + (cls || '') + '">' + t + '</span>';
+const step = s => '<code>' + esc(s) + '</code>';
+
+function chainHtml(list) {
+  return (list || []).map((s, i) => (i ? ' <span class="muted">→</span> ' : '') + step(s)).join('');
+}
+
+function card(title, inner, extra) {
+  return '<section class="card ' + (extra || '') + '"><h2>' + title + '</h2>' + inner + '</section>';
+}
+
+async function j(url) {
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error('HTTP ' + r.status + ' from ' + url);
+  return r.json();
+}
+
+function renderChains(cfg) {
+  const llm = cfg.llm || {};
+  const stt = cfg.stt || {};
+  const tts = cfg.tts || {};
+  const pb = llm.paidBackup || {};
+  const freeList = (llm.freeModels || []).map(m => chip(m, 'step')).join('') || '—';
+  const inner =
+    '<div class="kv">'
+    + '<b>LLM strategy (' + esc(llm.strategy || '—') + ')</b>'
+    + '<div class="chainline">Provider: ' + chip('openrouter', 'ok') + ' · rotates ' + freeList.length + ' free model(s) → paid backup</div>'
+    + '<div class="chainline"><span class="muted">Free rotation snapshot:</span><br>' + freeList + '</div>'
+    + '<div class="chainline">Paid backup: ' + chip(esc(pb.model || '—'), 'backup') + ' <span class="muted">(' + esc(pb.note || '') + ')</span></div>'
+    + (llm.note ? '<div class="note">' + esc(llm.note) + '</div>' : '')
+    + '<b>STT failover chain</b>'
+    + '<div class="chainline">' + chainHtml(stt.chain) + (stt.note ? ' <span class="muted">' + esc(stt.note) + '</span>' : '') + '</div>'
+    + '<b>TTS failover chain</b>'
+    + '<div class="chainline">' + chainHtml(tts.chain) + (tts.note ? ' <span class="muted">' + esc(tts.note) + '</span>' : '') + '</div>'
+    + '</div>';
+  return card('Step chains (Data/ai-chain.json)', inner);
+}
+
+function renderLive(free) {
+  free = free || [];
+  const inner = '<div class="kv">'
+    + '<div class="chainline">Live free OpenRouter text models from <code>openrouter.ai/api/v1/models</code> (refresh ~hourly): <b>' + free.length + '</b></div>'
+    + (free.length ? free.map(m => chip(m, 'step')).join('') : '<div class="muted">No live free models (catalog fetch failed).</div>')
+    + '</div>';
+  return card('Live free LLM rotation', inner);
+}
+
+function renderCatalogs(cat) {
+  const rows = [];
+  const push = (name, list) => {
+    const items = (list || []).map(m => {
+      const price = m.price ? ' <span class="muted">' + esc(m.price) + '</span>' : '';
+      const def = (m.isDefault || m.default) ? ' <span class="chip ok">default</span>' : '';
+      return '<div>' + step(m.id) + price + def + '</div>';
+    }).join('');
+    rows.push(card(name, '<div class="kv">' + (items || '<div class="muted">empty</div>') + '</div>'));
+  };
+  push('LLM · Groq (static)', cat.models && cat.models.groq);
+  push('LLM · Gemini (static)', cat.models && cat.models.gemini);
+  push('LLM · OpenRouter (live free + cheap)', cat.models && cat.models.openrouter);
+  return rows.join('');
+}
+
+function renderKeys(keys) {
+  keys = keys || {};
+  const names = [['groq','Groq'],['gemini','Gemini'],['openrouter','OpenRouter'],['azure','Azure'],['gcp','Google TTS']];
+  const chips = names.map(([id, n]) => chip(n + ' — ' + (keys[id] ? '✓ key' : '✗ no key'), keys[id] ? 'ok' : 'miss')).join('');
+  return card('Provider keys (server-side)', '<div>' + chips + '</div>');
+}
+
+function renderRaw(ai) {
+  const json = JSON.stringify(ai, null, 2);
+  return card('Raw /api/ai-config JSON', '<pre id="rawJson">' + esc(json) + '</pre>'
+    + '<div class="actions"><button onclick="copyRaw()">Copy JSON</button></div>');
+}
+
+function copyRaw() {
+  const s = $('rawJson').textContent;
+  const done = () => { $('loadState').textContent = 'Raw config copied to clipboard.'; };
+  if (navigator.clipboard) { navigator.clipboard.writeText(s).then(done, () => fallbackCopy(s, done)); }
+  else { fallbackCopy(s, done); }
+}
+function fallbackCopy(s, done) {
+  const tmp = document.createElement('textarea');
+  tmp.value = s; document.body.appendChild(tmp); tmp.select();
+  try { document.execCommand('copy'); } catch (e) { }
+  tmp.remove(); done();
+}
+
+async function load() {
+  try {
+    const [ai, status, cat] = await Promise.all([j('/api/ai-config'), j('/api/status'), j('/api/llm-models')]);
+    $('main').innerHTML =
+      renderChains(ai.config) +
+      renderLive(ai.liveFreeLlm) +
+      renderCatalogs(cat) +
+      renderKeys(status.keys) +
+      card('Docs', '<ul style="margin:6px 0 0;padding-left:18px">'
+        + '<li><a href="https://openrouter.ai/models" target="_blank" rel="noopener">OpenRouter models</a> (live source for the free rotation)</li>'
+        + '<li><a href="docs/LLM-openrouter-rotation.md">LLM rotation analysis (repo)</a></li>'
+        + '<li><a href="https://openrouter.ai/docs" target="_blank" rel="noopener">OpenRouter API docs</a></li></ul>', 'full') +
+      renderRaw(ai);
+    $('loadState').textContent = 'Config loaded — chains + catalogs are resynced from the lab server each reload.';
+  } catch (e) {
+    $('loadState').textContent = 'Failed to load configuration: ' + e;
+    $('loadState').style.color = 'var(--red)';
+  }
+}
+
+setInterval(() => {
+  fetch('/api/health', { cache: 'no-store' })
+    .then(r => { if (!r.ok) throw 0; $('conn-banner').style.display = 'none'; })
+    .catch(() => { $('conn-banner').style.display = 'block'; });
+}, 4000);
+
+load();
+</script>
+</body>
+</html>

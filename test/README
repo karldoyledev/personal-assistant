@@ -1,0 +1,24 @@
+
+This directory is intended for PlatformIO Test Runner and project tests.
+
+Unit Testing is a software testing method by which individual units of
+source code, sets of one or more MCU program modules together with associated
+control data, usage procedures, and operating procedures, are tested to
+determine whether they are fit for use. Unit testing finds problems early
+in the development cycle.
+
+More information about PlatformIO Unit Testing:
+- https://docs.platformio.org/en/latest/advanced/unit-testing/index.html
+
+## Project conventions (FOUNDATION dev rules §1.1 + §1.6)
+
+- One suite per pure module: `test/<module>/test_<module>.cpp` includes the
+  module's `.cpp` directly and runs under Unity (`pio test -e native`).
+- Pure modules stay Arduino-free so they compile + test on this host PC.
+- Canary rule (§1.6): every buffer-writing API gets a test that fills padding
+  around the nominal size with a sentinel and asserts it stays untouched.
+- **Sanitizer gate (§1.6 / ROADMAP-hardening B2):** run the whole suite under
+  ASan+UBSan with `tools\test_native_san.ps1` (`pio test -e native_san`, clang
+  via llvm-mingw). Both sanitizers are fatal — a clean run proves no
+  out-of-bounds/UB in the pure code. `test_dechunk` is the chunked decoder
+  that fixed the Groq/Grok TTS truncation bug; keep its boundary tests intact.

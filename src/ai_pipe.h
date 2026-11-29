@@ -1,0 +1,78 @@
+#pragma once
+#include <cstddef>
+#include <cstdint>
+
+// S6 AI pipeline (extracted from main.cpp 2026-11-29): STT -> LLM -> TTS against
+// an OpenAI-compatible provider (plus the Azure/GCP native STT adapters). Pure
+// request building + reply parsing stays in api.h; the transport is net_http.h.
+//
+// main.cpp owns the live config globals; the worker task snapshots them into an
+// AiPipeCfg before each job and runs exactly one pipeline (single job at a time).
+// hopName + rtcHope are the live diagnostics main keeps around (g_aiHop / RTC
+// crash sentinel) so the panic-after-reboot tooling keeps working.
+
+#define AI_BASE_LEN   160
+#define AI_KEY_LEN    128
+#define AI_TEXT_LEN   112        // STT / LLM text rendered in the chat
+#define AI_JSON_CAP   (32 * 1024UL)   // STT / LLM JSON replies are small
+#define AI_STT_PATH   "/audio/transcriptions"
+#define AI_CHAT_PATH  "/chat/completions"
+#define AI_TTS_PATH   "/audio/speech"
+
+struct AiPipeCfg {
+  const char* apiBase;      // OpenAI-compatible default base
+  const char* apiStt;       // per-step overrides ("" = use apiBase)
+  const char* apiChat;
+  const char* apiTts;
+  const char* sttProv;      // ""/auto = OpenAI multipart | "azure" | "gcp"
+  const char* sttRegion;    // Azure region (used only with sttProv==azure)
+  const char* sttKey;       // per-step keys ("" = fall back to aiKey / azure baked)
+  const char* chatKey;
+  const char* ttsKey;
+  const char* aiKey;        // global Bearer key
+  const char* sttModel;
+  const char* chatModel;
+  const char* ttsModel;
+  const char* ttsVoice;
+  const char* sysPrompt;    // LLM system prompt
+  const char* azureKey;     // baked Azure fallback key (sttProv==azure and no sttKey)
+};
+
+using AiLogFn = void (*)(const char* tag, const char* msg);
+
+// --- pluggable platform + HTTP transport -------------------------------------
+// The pipeline is Arduino-free: every hardware/OS dependency is injected so the
+// same code runs on the device (src/ai_transport.cpp wires millis/heap_caps/
+// esp_random/ngPost* via aiPlatDevice()/aiHttpDevice()) AND in host tests
+// (test/test_ai_pipe supplies a fake clock + a mock HTTP responder).
+
+struct AiPlat {
+  uint32_t (*nowMs)();              // monotonic ms - millis() on device
+  void*    (*alloc)(size_t n);      // PSRAM-capable alloc - heap_caps+fallback on device
+  uint32_t (*rand32)();             // entropy for the multipart boundary
+  // v1.5.2 diagnostics: heap integrity before the STT body free() - ESP32:
+  // heap_caps_check_integrity_all(true) ? 0 : -1; host tests leave it null.
+  int      (*heapIntegrity)();
+};
+
+struct AiHttp {
+  int (*post)(const char* url, const uint8_t* body, uint32_t bodyLen, const char* ctype,
+              const char* authKey, uint32_t cap, uint8_t** out, uint32_t& outLen);
+  int (*postHdr)(const char* url, const uint8_t* body, uint32_t bodyLen, const char* ctype,
+                 const char* hdrName, const char* hdrValue, uint32_t cap,
+                 uint8_t** out, uint32_t& outLen);
+};
+
+// Run the pipeline. On success returns an HTTP code in [200,400) and hands the
+// TTS WAV to *ttsOut (owned by the caller). On failure *ttsOut stays null and a
+// negative build/parse code or the failing HTTP code is returned. hopName /
+// rtcHope are updated live so the machine + crash sentinel know which hop was
+// in flight. `http` must be non-null (callers pass aiHttpDevice() or a mock).
+int aiPipeRun(const AiPipeCfg& cfg,
+              volatile const char*& hopName, char* rtcHope,
+              AiLogFn log,
+              const AiPlat& plat, const AiHttp& http,
+              const uint8_t* wav, uint32_t wavLen,
+              char* userText, size_t userCap,
+              char* replyText, size_t replyCap,
+              uint8_t** ttsOut, uint32_t& ttsLen);

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- matrix single-source-of-truth: edit this file to change the ranking in the UI (ships with the app) -->
+    <Content Update="Data\providers.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- AI pipeline rotation/failover chains (LLM openrouter free -> paid backup; STT/TTS groq->azure->gcp) -->
+    <Content Update="Data\ai-chain.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

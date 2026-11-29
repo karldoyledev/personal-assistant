@@ -1,0 +1,592 @@
+# CHANGELOG — decision & action log (chronological, newest first)
+
+> **Purpose.** The single chronological record of decisions and milestones across the whole project —
+> Phase 1 (lessons + assistant stages), Phase 2 planning, and research (TTS). This log was **split out
+> of the plan files** so the Phase-2 element roadmaps ([`ROADMAP-phase2.md`](ROADMAP-phase2.md)) stay clean;
+> Phase-1 (lessons + MVP) files are archived ([`docs/archive/`](archive/README.md)). Detailed narratives live in
+> [`docs/assistant/`](archive/assistant/README.md) (Track B) and [`docs/lessons/`](archive/lessons/README.md) (Track A);
+> this file is the one-line history. **Where we are now:** [`STATUS.md`](STATUS.md).
+
+---
+
+## 2026-11-29 — security: no hardcoded cloud keys in committed code (v1.5.5)
+
+Source change → version PATCH **1.5.4 → 1.5.5**.
+
+GitHub Push Protection blocked the first push attempt with **two real API keys in
+`src/main.cpp`** (Groq `AI_API_KEY` default + Azure Speech `AI_STT_AZURE_KEY`
+default). The push was rejected pre-upload, so the keys never left the machine —
+no rotation required, but the keys must not sit in the repo for the next push.
+
+- **Removed both baked-in keys from `src/main.cpp`** — they now default from the
+  git-ignored `src/secrets.h` (single secrets surface, AGENTS.md rule 5):
+  `AI_API_KEY` → `MODEL_KEY_GROQ`; `AI_STT_AZURE_KEY` → new `MODEL_KEY_AZURE`.
+- The repo-local (ignored) `src/secrets.h` was filled from `SECRETS.md` with the
+  real Groq + Azure values so the device keeps working with zero committed secrets.
+- Compile-time `-D AI_API_KEY='…'` / `-D AI_STT_AZURE_KEY='…'` overrides unchanged.
+- Repo hygiene (`.gitignore`): `.NET` build artifacts
+  (`tools/tts_blazor/**/bin`, `**/obj`, `publish/`, `.vs/`) and Python caches
+  (`**/__pycache__/`, `*.py[cod]`).
+
+---
+
+## 2026-11-29 — rules: sanitizer gate is MANDATORY for memory-touching changes
+
+Documentation/process rule (no firmware change, no version bump).
+
+- **`AGENTS.md` (new, repo root)** — the auto-loaded AI-agent rules file: any change that touches memory
+  or buffers **must** pass the ASan/UBSan gate (`tools\test_native_san.ps1` → `pio test -e native_san`)
+  plus the baseline `pio test -e native` before shipping; also codifies the version/changelog rules
+  (bump `src/version.h`, log `docs/CHANGELOG.md`, report `build_info/last_build.txt`), pure-module +
+  canary conventions, the one-owner serial rule and the secrets/Mermaid rules.
+- **`docs/FOUNDATION.md` §1.6** — added the **"⚠️ MANDATORY GATE"** bullet: run the sanitizer gate for any
+  change touching allocation/free/realloc (`malloc`/`free`/`heap_caps_*`/PSRAM/`new`/`delete`), buffer
+  sizing/offsets/ownership transfers, any write into a caller-supplied buffer
+  (`memcpy`/`strcpy`/`snprintf`/`memmove`), or any parser/decoder over buffers (`dechunk`, `wav`, `api`,
+  `uri`, `multipart`, `transcript`, `logbuf`, `audio_io`, `net_http`). Verdict is binary: **clean 179/179
+  under ASan+UBSan, or the change does not ship.**
+
+Why: the v1.5.2/v1.5.3 buffer-boundary bugs (apiBuildStt/apiJsonEscape NUL overruns) passed ordinary unit
+tests — the gate now exists (B2), so it is used.
+
+---
+
+## 2026-11-29 — B2 of ROADMAP-hardening shipped: the ASan/UBSan gate is real
+
+Made the sanitizer gate from FOUNDATION dev rule §1.6 / ROADMAP-hardening B2 actually run, instead of
+being an unfulfilled "when available" promise. **Dev-tooling change only — no firmware behaviour change,
+no version bump.** Both gates verified:
+
+| Gate | Command | Result |
+|---|---|---|
+| Normal host suite | `pio test -e native` (host g++) | **179/179 PASS** |
+| **ASan + UBSan gate** | `tools\test_native_san.ps1` → `pio test -e native_san` (llvm-mingw clang) | **179/179 PASS** |
+
+- **Toolchain installed:** [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) `20261117-ucrt-x86_64` →
+  `C:\Users\karle\.san-toolchain\...` (clang 23.1.6, target `x86_64-w64-windows-gnu`, ships the ASan/UBSan
+  runtimes). The installed WinLibs g++ could not link `-fsanitize` (`cannot find -lasan/-lubsan`) — this
+  is the fix for that.
+- **New `[env:native_san]`** (`platformio.ini`) with `-fsanitize=address,undefined`,
+  `-fno-sanitize-recover=undefined`, `-g -O1`, `-Wl,--disable-dynamicbase`; **new `tools/san_env.py`** swaps
+  that env's compiler to clang (the native builder hard-selects `gcc/g++` by name, so the post-extra-script
+  overrides `CC/CXX/LINK` with the concrete clang binaries; every other env untouched).
+- **New runner `tools/test_native_san.ps1`** — puts the llvm-mingw `bin` (runtime DLLs: `libc++.dll`,
+  `libclang_rt.asan_dynamic-x86_64.dll`, `libwinpthread-1.dll`, ...) on PATH, then runs `pio test -e native_san`.
+- **`[platformio] test_envs = native`** — plain `pio test` stays the default g++ gate; the sanitizer gate is
+  an explicit invocation.
+- **Negative probe (proves the gate catches the bug classes it exists for):** a 10-line probe compiled with
+  the env's flags — a 1-byte write past an 8-byte `malloc` block produced
+  `ERROR: AddressSanitizer: heap-buffer-overflow ... WRITE of size 1 ... 1 bytes after 8-byte region`
+  (exit 1); `2147483647 + 1` produced
+  `runtime error: signed integer overflow` (exit 1 with `-fno-sanitize-recover=undefined`).
+- **`-fno-sanitize=enum` (documented):** the firmware deliberately defensive-tests out-of-range enum values
+  (`stateName`/`chatRoleName`/`aiStepName` return sentinels; fixtures pass e.g. `(AssistantState)99`).
+  Loading an invalid enum value is technically UB, so that one noisy check is disabled; every other
+  ASan/UBSan check stays fatal. (Same config mainstream projects use for the same reason.)
+- **Fixture hygiene surfaced by the new compiler:** `test_multipart` now includes `<cstdlib>`;
+  `test_ai_pipe` declares the empty `setUp`/`tearDown` stubs Unity expects for custom-`main` suites.
+
+---
+
+## 2026-11-29 — B1 + A3 of ROADMAP-hardening shipped: host-tested chunked decoder + broader heap-integrity gates (v1.5.4)
+
+First two items of the hardening track ([`ROADMAP-hardening.md`](ROADMAP-hardening.md)) implemented and verified
+(`pio test -e native` 161→**179/179 PASS, 17 suites**; device build **v1.5.4 build 18** SUCCESS,
+RAM 58.6 %, Flash 41.8 %).
+
+### B1 — the chunked de-chunker is now pure + host-tested (the biggest testing gap)
+- **New `src/dechunk.{h,cpp}`** — Arduino-free HTTP/1.1 chunked transfer-encoding decoder: a streaming
+  `Dechunker` (`dechunkInit`/`dechunkFeed`) + a memory-buffer `dechunkBody()`. It owns the framing parse
+  (hex size lines, `;ext`, per-chunk CRLF/LF, the terminating **0-chunk** — the stop rule that fixed the
+  Groq/TTS truncation bug in v1.5.2) and adds two safe strictness rules the old inline reader lacked:
+  **>8 hex digits is MALFORMED (no uint32 wrap)** and a missing data-CRLF is MALFORMED. It never writes
+  past `cap` (DE_OUT_FULL).
+- **`src/net_http.cpp` `readReply` now drives this decoder** for the chunked path (bulk-reads the socket
+  into a 1 KB staging area and feeds it; deadlines/idle stay in the transport). Content-Length path
+  unchanged. The byte-at-a-time feed == `dechunkBody` is proven by a parity test.
+- **New `test/test_dechunk` (18 tests)** covering: single/multi/odd chunks, chunk extensions, bare-LF
+  framing, trailer-after-0 ignored, embedded CR/LF inside data, empty body, exact-fit-at-cap,
+  **cap truncation mid-chunk (canary must stay untouched)** — the §1.6 bug class —, bad hex, missing data
+  CRLF, oversized size (no wrap), truncated bodies, null args, a Groq-WAV-like 600-byte binary payload
+  decoded byte-exact, and streaming-feed == body-decoder parity.
+
+### A3 — on-device heap-integrity gates at every large PSRAM buffer hand-off
+- `audio_io.cpp`: `heap_caps_check_integrity_all(true)` now runs + logs `[AUDIO] heap integrity after
+  <TTS wav swap|playback stop|capture start>: OK/CORRUPT` right after each buffer ownership change —
+  alongside the existing `[AI] heap integrity before body free` gate at the STT free. A silent heap
+  scribble is now surfaced at three more points instead of at the next free()'s heap walk.
+
+Per dev rules §4/§5: version bumped to **v1.5.4**; every item above is logged here with its reason.
+
+---
+## 2026-11-29 — roadmap created: platform hardening (review follow-ups)
+
+- New **`docs/ROADMAP-hardening.md`** — the itemized action list for everything found in the 2026-11-29
+  review of the v1.5.2 PSRAM/heap/Groq-chunking work, so each finding can be tracked to done:
+  - **Track A — Memory & heap (P0 first):** A1+A2 already fixed in v1.5.3 (this session) · A3 broaden
+    on-device heap-integrity gates beyond the STT body free · A4 volatile cross-core job handoff ·
+    A5 leak tripwire · A6 readReply exact-size allocs · A7 consolidate the PSRAM/fallback allocator ·
+    A8 low-water memory telemetry.
+  - **Track B — Test coverage (P0 first):** B1 host-test the chunked de-chunker (the biggest gap —
+    `readReply` is ESP32-only glue with zero host tests) · B2 ASan/UBSan toolchain (the installed WinLibs
+    UCRT g++ cannot link `-fsanitize` — probed live) · B3 canary audit of every pure writer (§1.6) ·
+    B4 pipeline-cap boundary mocks · B5 live regression gate for the two bug classes.
+  - **Track C — Functional wiring:** C1 wire `ai_client` failover (`aiEndpointFor`/`aiNextEligible`
+    `AiCooldowns`) into the firmware (built+tested but never called today) · C2 wire `name_extractor`
+    spoken-name routing · C3 mid-pipeline failover policy within the THINK budget.
+  - **Track D — Docs:** STATUS drift fixed (suite/test counts, build version, S5/S6 hw-verify status).
+- **STATUS.md** updated: snapshot matches reality (161/161 PASS, 16 suites; v1.5.3 build 16; S1–S6
+  hw-verified), a "Hardening" row + section added, "Next actions" now leads with the roadmap.
+- No firmware change in this entry — the two memory fixes it refers to are already logged above (v1.5.3).
+
+---
+
+## 2026-11-29 — review pass: two latent memory-safety fixes (v1.5.3)
+
+Post-review of the v1.5.2 PSRAM/heap/chunked-Groq work (`pio test -e native` 160→**161/161 PASS**,
+16 suites). Two memory-safety defects found by canary probing, both in the exact class §1.6 exists to
+catch — **neither is reachable in the current firmware** (all live callers use large buffers + their own
+fit guards and on-device capture never exhausts PSRAM), so no behaviour change; this closes the latent
+overruns before they can bite at another call site:
+
+1. **`apiJsonEscape` (src/api.cpp) wrote its terminating NUL one byte past `cap` when the escaped
+   output exactly filled the caller's buffer** (e.g. `cap == 2` with input `"` → wrote `buf[2]`). The
+   fix omits the NUL and returns `cap` ("did not fit") per the documented contract. Regression test:
+   `test_api::test_escape_small_cap_canary` (canary past `cap` must stay untouched). Same root class as
+   the v1.5.2 `apiBuildStt` PSRAM-block-header corruption.
+2. **`audio_io.cpp` `audioCapturePump` copied `got` bytes even when `ensureCaptureCapacity` had just
+   failed to grow the buffer** → a `memcpy` past the last good `sCapCap` (heap overrun, only reachable
+   if PSRAM *and* internal RAM both refuse a ≤480 KB allocation). Fix: `ensureCaptureCapacity` returns
+   a bool; the pump skips the write on failure (partial capture > heap corruption).
+
+Also bumped `src/version.h` to **1.5.3** (PATCH = bug fix) per dev rule §4. Full review write-up with the
+remaining (non-blocking) gaps: `docs/STATUS.md` next actions / ask-me-anything.
+
+---
+## 2026-11-29 — fix: asking the assistant froze + PANIC-rebooted (STT heap corruption), then TTS wouldn't play (chunked WAV)
+
+**Two separate, real bugs. Verified end-to-end on v1.5.2 build 15: `record` and
+hold-BOOT push-to-talk both complete STT → LLM → TTS → playback with the board idling
+normally (`playback done`, BEATs continuous, zero freezes).**
+
+### Bug 1 — whole-board freeze + PANIC in the STT hop (`src/api.cpp` + `src/ai_pipe.cpp`)
+
+- **Symptom (reproduced live 3x):** asking the assistant — `record` or hold-BOOT —
+  froze both core-1 tasks right after the STT HTTPS reply was read (`tls: ended`,
+  then no `STT ok`, no BEATs), and minutes later the board PANIC-rebooted. Every
+  next boot reported `Reset: PANIC (crash: exception / possible stack overflow)`
+  + `[BOOT] prev boot CRASHED in AI job (hop STT)` (RTC sentinel).
+- **Root cause — a 1-byte heap overrun, not the stack (a long red herring).**
+  `apiBuildStt` built the closing multipart boundary with `snprintf`, whose
+  terminating NUL landed at `out[totalLen]` — exactly **one byte past** the
+  exact-size `heap_caps_malloc(lay.totalLen)` PSRAM block → corrupted the **next
+  block's heap header**. When the STT hop later `free()`d that block, the heap
+  walk hit the corrupt header and **looped forever on a spinlock** → both cores
+  froze → later panic.
+- **`[AI] heap integrity before body free: CORRUPT`** (a `heap_caps_check_integrity`
+  hook added for debugging) was the smoking gun.
+- **Why the unit tests missed it:** the host tests only checked the bytes the function
+  *should* emit, not that it stayed in-bounds; the host toolchain tolerated the
+  off-by-one instead of crashing. Only a canary/ASan check or (on-device) a heap
+  walk sees a metadata write like this.
+- **Fixes (v1.5.2):**
+  - `src/api.cpp`: `apiBuildStt` now writes the closing boundary **binary-exact**
+    (`memcpy` of exactly `tailLen`, no trailing NUL into the body).
+  - `src/ai_pipe.cpp`: the STT body buffer is allocated `totalLen + 1` (explicit
+    safety margin) so no writer can ever touch the next heap block.
+  - Regression test: `test_api::test_stt_layout_and_build` now allocates `+64` slack,
+    fills it with a canary, and fails if any byte past `totalLen` is written.
+
+### Bug 2 — TTS reply rejected ("AI error (code 200) - no reply") (`src/net_http.cpp`)
+
+- **Symptom (surfaced after Bug 1 was fixed):** STT + LLM + TTS all returned HTTP 200
+  and the pipeline reported `speech ok: N B wav`, but `wavParse` rejected the WAV and
+  the reply was discarded — so the assistant never spoke.
+- **Root cause:** Groq/OpenAI return the TTS WAV as **HTTP chunked transfer-encoding**.
+  `readReply` read the raw chunked bytes but treated "250 ms of silence" as body-done,
+  so it **truncated the WAV mid-body and never de-chunked** — the buffer began with a
+  chunk-size line (logged in hex: `2d 34 65 0d 0a …` = `"2d4e\r\n"`) + partial WAV.
+- **Fix (`src/net_http.cpp`):** `readReply` now parses chunked framing — reads each
+  chunk's hex size line, copies the chunk data, skips the trailing CRLF, and stops at
+  the terminating 0-length chunk (full http de-chunk, then the clean WAV parses and
+  plays). Content-Length bodies keep the fast exact-length path.
+- **Wrap-safety hardening + tests:** `wav.cpp` no longer lets an unknown/oversized
+  chunk size wrap the scan cursor (`test_wav` +2 cases). The worker also logs the WAV
+  reply header as hex when `wavParse` fails, so a reject is self-explanatory.
+
+### Red herrings ruled out (for the record, v1.5.2 builds 8-12)
+- **Worker stack in PSRAM:** `malloc(NET_JOB_STACK)` lands in PSRAM on this Arduino build
+  (plain stack-size bumps 48 → 64 KB only moved Free PSRAM). The stack is STILL moved to
+  internal DRAM and reserved at the **top of setup()** (`armNetWorker`, 32 KB,
+  `NET_JOB_STACK` comment documents the trap) as a health benefit, but it was **not** the
+  freeze cause.
+- **`Connection: close`** and sub-hop markers were added as diagnostic/hardening; neither
+  was the fix.
+
+### Process (v1.5.2, per request)
+- New **FOUNDATION dev rule §1.5 — Changelog & change notes** — every firmware change logs
+  a `docs/CHANGELOG.md` entry with the *reason*.
+- New **FOUNDATION dev rule §1.6 — Memory safety & buffer boundaries** — writers must stay
+  inside the given size; host tests pad + canary; sanitize (`-fsanitize=address,undefined`)
+  on the native env; on-device heap-integrity assertion after large buffer ops.
+
+### Verified on the board (v1.5.2 build 15)
+- `record`: STT ok → LLM ok → `speech ok: 119110 B wav (3.72 s)` → **SPEAK → `playback done` → IDLE**.
+- hold-BOOT: `U: What is the capital of Paris?` → `A: (atlas) Paris is the capital city of France.`
+  → **SPEAK → `playback done` → IDLE**. BEATs continuous (no freeze); worker stack
+  high-water 24 792 B (of 32 768); `heap integrity …: OK`.
+- **Canonical architecture & wire-format reference:** [`docs/STT-TTS-PIPELINE.md`](STT-TTS-PIPELINE.md)
+  now documents the STT→LLM→TTS hops (chunked-TE handling, multipart body, WAV quirks,
+  failure diagnostics) — this entry is the historical log; that doc is the durable spec.
+
+---
+
+## 2026-11-29 — fix: network jobs "did not start" (`xTaskCreatePinnedToCore failed`)
+
+- **Symptom:** a `ping`/`http` job issued right after a successful `chat` TLS
+  POST failed with `[NET] netJobStart: xTaskCreatePinnedToCore failed - job not
+  started`, so the board appeared to ignore the command. (First caught on
+  v1.5.0 build 4 by the live smoke test.)
+- **Root cause:** each network job created a *new* FreeRTOS task with a
+  **48 KB internal-RAM stack** (the size the S6 AI pipeline needs for its deep
+  TLS dive). Boot free heap is only ~103 KB, so allocating another 48 KB *after*
+  TLS heap churn fragmented internal RAM failed — there was no contiguous block.
+  It was pure fragmentation, not a leak (`info` free heap stayed ~102.8 KB before
+  and after a `chat` job).
+- **Fix** (`src/main.cpp`): replaced create-per-job with one **persistent
+  network-worker task**. Its 48 KB stack is reserved **once in `setup()`** and
+  the task lives forever, waiting on a binary semaphore (`g_jobReady`) for the
+  shared one-at-a-time `g_netJob` slot. So no big stack is ever (re)allocated at
+  job time — `netJobStart` now just fills the slot and `xSemaphoreGive`s. Boot
+  prints `worker: armed (48 KB stack reserved once)`; a failed arm logs
+  `worker: NOT armed` (jobs then refuse cleanly instead of silently).
+- Verified: `pio run` **v1.5.1 SUCCESS** (RAM 58.6%, Flash 41.7%), full host suite
+  190 assert-lines green. Flash **v1.5.1** and retest the chat-then-ping sequence.
+
+---
+
+## 2026-11-29 — firmware versioning (every build uniquely tagged)
+
+- **New: `src/version.h`** — single source of truth for the **semantic** version
+  (`FW_VERSION_MAJOR/MINOR/PATCH`, `FW_NAME`, `FW_AUTHOR`). Currently `1.4.0`.
+- **New: `tools/version_gate.py`** — PlatformIO **pre** build script (wired
+  `extra_scripts = pre:...` in `platformio.ini`, board env only). On **every** build it:
+  1. auto-increments a monotonic **build number** (`build_number.txt`, git-ignored),
+  2. stitches the full identity into a generated **`src/version_build.h`**
+     (`FW_VERSION_BUILD`, `FW_VERSION_TIME`, `FW_VERSION_FULL`; git-ignored) that
+     `main.cpp` compiles in,
+  3. runs the **versioning check** — records a source fingerprint
+     (`build_info/version_state.json`); if sources changed since the last build of the
+     same semantic version it prints `BUMP REQUIRED`,
+  4. writes **`build_info/last_build.txt`** (and appends `build_info/build_history.txt`)
+     — **the AI must read this after any build and report the exact version flashed.**
+- **Board shows its own version:** boot banner + `info` print `Firmware : vX.Y.Z (build N, <time>)`; new **`version`** serial command prints it; the TFT title shows
+  `ESP32 assistant vX.Y.Z b<N>`. The version also lands in the on-board log ring.
+- **Base rule added** — `docs/FOUNDATION.md` Development rules **§4** "Firmware
+  versioning — every build is uniquely tagged" (bump rules, the `last_build.txt` report
+  rule, and the never-flash-unchanged-version rule). Changelog note for adopters:
+  `idle`, `listen`, `think`, `speak`, `record`, `play`, `vu`, `audio`, `state`, `batt`,
+  `info`, **`version`**, `help`, `sm`, `log`, `wifi`, `ip`, `net`, `http`, `ping`,
+  `post`, `api`, `apistt`, `apichat`, `apitts`, `key`, `chat`, `model`, `ask`, `chatmodel`,
+  `sttmodel`, `ttsmodel`, `voice`, `sttprov`, `sttregion` are all still valid CLI tokens.
+
+---
+
+## 2026-11-29 — auto-smoke on every firmware upload ("push")
+
+- **`tools/pio_after_upload.py`** — PlatformIO **post-upload hook** (wired via
+  `extra_scripts = post:tools/pio_after_upload.py` in `platformio.ini`). After a
+  **successful** `pio run -t upload` (and the VS Code Upload button, same CLI
+  target) it automatically runs `tools\flash_smoke.ps1 -Auto` →
+  `smoke_test.ps1` (**checks the live responses**: boot, no PANIC, WiFi/NTP,
+  applyModel tiers, real LLM chat reply, HTTP GET 200, BEAT cadence) →
+  `smoke_investigate.ps1` (**structures any failure**). If the smoke test fails,
+  the **upload target is marked FAILED** so an unverified push can't be missed
+  (the flash itself succeeded; the investigation output above the error has the
+  cause). Opt out for quick flashes with `PLATFORMIO_AUTO_SMOKE=0`.
+- **`tools/flash_smoke.ps1 -Auto`** — new mode used by the hook: skips the
+  rebuild + reflash (PlatformIO already did both) but **still waits for the app
+  console** (with the USB re-seat retry for the board left stuck in download
+  mode) before the smoke test. The manual `flash_smoke.ps1` build+flash path
+  sets `PLATFORMIO_AUTO_SMOKE=0` around its own internal `pio run -t upload` so
+  the hooked smoke never double-runs behind this script's own step-4 smoke.
+- **`tools/smoke_test.ps1` GET assertions fixed** — the `http GET` patterns now
+  expect the real `GET http://example.com/ -> HTTP 200` format (trailing slash)
+  logged by `src/net_http.cpp`; the old pattern (`example.com ` without `/`)
+  would have false-FAILed a fresh build. First live auto-run also reconfirmed
+  the pre-existing "old build on board" state (applyModel + net_http markers
+  ABSENT) exactly as the smoke/investigate pipeline is meant to catch it.
+
+---
+
+## 2026-11-29 — dual testing setups: mock host tests + live smoke test
+
+- **Main.cpp cleanup (module split, −489 lines):** audio I/O → `src/audio_io.{h,cpp}` (buffer owner +
+  accessors, log callback), HTTP transport → `src/net_http.{h,cpp}` (`ngHttpGet/ngPostWav/ngPostHdr/ngPost`,
+  TLS-phase + status logging), STT→LLM→TTS pipeline → `src/ai_pipe.{h,cpp}`. `logLine` now clamps the write
+  length (fixes the stack over-read seen as garbage after long URLs). Device build SUCCESS; tests 158/158.
+- **`LOG_HTTP_INFORMATION` (default 1):** all HTTP traffic logging (request URL/body, TLS markers, status +
+  timing, reply bytes, `http`/`post` reply dumps) compiles out via `-DLOG_HTTP_INFORMATION=0`. Error lines
+  (`>=400`, `tls: begin failed`) and AI hop summaries stay on.
+- **Mock-based testing (`test/test_ai_pipe`, +10 tests):** `ai_pipe` is now Arduino-free with injected
+  `AiPlat` (clock/alloc/entropy) + `AiHttp` (post/postHdr) provided on device by new `src/ai_transport.*`.
+  Host tests drive the **real** pipeline against a fake clock + mock HTTP responder (OpenAI/Azure/GCP happy
+  paths, 401/429/TTS-length failures, per-hop timing assertions, WAV upload size). `pio test -e native`
+  = **158/158**.
+- **Live smoke test (`tools/smoke_test.ps1`):** clears + starts the relay, scripts `info/ip/state/
+  model atlas/chat/ping`, asserts on the live log (boot OK, clean reset, WiFi/NTP, applyModel model
+  detail, live LLM reply, GET 200, no PANIC/boot-loop) and saves `smoke-<ts>.log`.
+
+## 2026-11-29 — flash→smoke→investigate automation
+
+- **`tools/flash_smoke.ps1`** — one command that: builds (optional) → flashes (retries
+  automatically while waiting for the physical BOOT+RESET latch; detects the "stuck in download
+  mode" state and asks for a USB re-seat, retrying) → waits for the app console → runs
+  `smoke_test.ps1` → runs `smoke_investigate.ps1` on the captured log.
+- **`tools/smoke_investigate.ps1`** — parses a smoke-*.log into a structured report: boot state,
+  firmware build markers (new vs old build), command echo, AI+HTTP hop trace, error anomaly scan,
+  warning categories, a BEAT-cadence hang check, and a verdict that reconciles "banner scrolled"
+  vs a real boot failure.
+- **Smoke script hardened** for boards already running when the relay attaches (boot/reset checks
+  SKIPped with a note; wifi also matched from `ip`'s "WiFi status : connected").
+- **Live bug caught by the smoke test:** Groq replies use U+202F (narrow no-break space); LVGL's
+  Montserrat_14 lacks the glyph, so it flooded the log with `lv_draw_sw_letter` warnings for the
+  whole run (drowning `ping`'s GET output). Fixed in `main.cpp` `appendTranscript` via
+  `sanitizeAscii()` (non-printable/non-ASCII → `?`), rebuilt SUCCESS.
+
+---
+
+## 2026-11-29 — fail-fast AI pipeline (~10 s/hop) + TLS phase diagnostics
+
+- **Live-test finding (from the shared relay session):** the board's HTTPS call to Groq **hangs**
+  (PC does the same request in 314 ms), and there is **no panic/backtrace** — it's a *freeze*: the
+  loop stays alive ~30 s then stalls, and the old 60 s THINK deadline never got to help. Same root
+  fault that earlier manifested as a core-0 watchdog reset.
+- **Fixes (deployed-ready, needs power-cycle to flash/test):**
+  1. **Fail-fast** — new `AI_HOP_TIMEOUT_MS = 10000`: every AI hop (STT/LLM/TTS) now bounds TLS
+     connect + handshake + read to ~10 s (`http.setTimeout` + `tls.setTimeout` + `readReply` idle
+     cap). A hung call errors by ~10 s instead of anchoring 60 s.
+  2. `THINK_TIMEOUT_MS` 60 000 → **40 000** as the overall backstop (3 × 10 s + margin).
+  3. **TLS phase markers** (`tls: begin / setInsecure / sendRequest / reading reply / end`) so the
+     next live session shows *exactly* where the call stalls.
+- **Failover (Azure/GCP STT):** documented constraint — Azure & GCP native STT are **not**
+  OpenAI-compatible (different request bodies/parsers), so they need adapters (the Voice-element
+  work). The `ai_client` failover machinery (`aiNextEligible` + `AiCooldowns`, host-tested) is ready
+  to drive retries to OpenAI-compatible secondary STT hosts; the azure/gcp adapters are the
+  remaining piece.
+- Tests **139/139 (15 suites)**; device build **SUCCESS** (RAM 57.0 %, Flash 41.5 %).
+
+---
+
+## 2026-11-29 (follow-up #5) — RTC crash sentinel + brownout mitigation
+## 2026-11-29 (follow-up #4) — still resetting at THINK → RTC crash sentinel + brownout mitigation
+
+- **New evidence:** serial stops at `thinking (network)...` → `state = THINK` with NOTHING after —
+  no hop prints, no worker-stack line. Crash is *inside* the network task before the first hop
+  (STT) returns, and the 48 KB stack change alone did not fix it → stack overflow is now unlikely
+  to be the (only) cause. Remaining suspects: a different panic, or **brownout** (board is
+  USB-powered; the TLS handshake at THINK is the biggest current spike → voltage dip on a marginal
+  cable/port → brownout detector resets the chip).
+- **Added (all survive the reboot):**
+  1. **RTC crash sentinel** — `RTC_NOINIT` vars armed before the network task and per-hop.
+     The next boot now prints `previous boot CRASHED mid-AI-job (hop STT/LLM/TTS/-)` — a
+     definitive "died inside the pipeline, at this hop" even with zero live monitoring.
+  2. **`Reset: <reason>`** on every boot banner (`esp_reset_reason()`): `PANIC (crash…)` vs
+     `brownout / power glitch` vs `task watchdog` vs `USB` — the top-level cause without a trace.
+  3. **`worker: job started`** marker + **`heap before AI job: N B free`** — separates
+     "task never ran" from "crashed inside TLS", and flags low-memory situations.
+  4. **`WiFi.setSleep(false)`** — no modem sleep = steadier current draw, fewer dips on USB power.
+- Rebuilt **SUCCESS** (RAM 57.0 %, Flash 41.5 %). To finish the diagnosis, flash and read the
+  **first two lines of the next boot** (`Reset: …` and `[BOOT] previous boot …`) — or run
+  `tools/serial_capture.py --read 120` during the PTT to save the Guru-Meditation backtrace.
+
+---
+
+## 2026-11-29 — AI Timeout fix (THINK deadline vs 3-hop pipeline budget)
+
+- **Symptom:** `"AI timeout - no reply"` after ~30 s in THINK even on a healthy network.
+- **Root cause:** `THINK_TIMEOUT_MS` was **30 000 ms** — the hard deadline for the *whole*
+  STT → LLM → TTS pipeline — but each of the 3 HTTPS hops is allowed up to
+  `HTTP_TIMEOUT_MS` (30 000 ms) + a 30 s `readReply` idle cap. One slow-but-alive provider
+  hop (normal on free tiers) therefore blew the 30 s budget and the machine abandoned a job
+  that might have finished moments later. The documented wall-clock budget is ≤ 60 s
+  (`ROADMAP-voice.md` §5) — the constant never matched it after S6 made the pipeline 3 calls.
+- **Fixes:**
+  1. `THINK_TIMEOUT_MS` 30 000 → **60 000 ms** (matches the documented ≤ 60 s budget).
+  2. **WiFi fast-fail during THINK** — if the link drops while THINK-NET, `machineStep`
+     abandons immediately with `"AI offline - network lost"` instead of sitting out the full
+     deadline and misreporting it as a timeout. (`wifiMaintain` intentionally only reconnects
+     in IDLE, so a mid-job drop previously had no recovery path.)
+  3. **Per-hop diagnostics** — `runAiPipeline` now prints `[AI] STT/LLM/TTS ok|failed: code N
+     in N ms` (and a pipeline total), so the next failure shows *which* hop and how long;
+     distinguishes provider latency from WiFi/DNS/TLS stalls.
+- WiFi credentials unchanged (verified network from L7/S3). Device build SUCCESS after fix.
+
+### 2026-11-29 (follow-up) — "AI Timeout" again: dead-WAN fast-fail + current-hop diagnostics
+
+- **Why it can still time out:** `WiFi.status() == WL_CONNECTED` only proves *association* — the
+  AP can be up while there is **no route to the provider** (router/WAN/DNS-route broken). In that
+  state each HTTPS hop stalls on a connect timeout (up to 30 s each); three hops exceed the THINK
+  deadline and report a misleading "AI timeout". (The earlier WiFi fast-fail only catches a real
+  *disconnect*, not a dead uplink.)
+- **Fixes:**
+  1. **Pre-flight connectivity probe** — `aiHostReachable()` does a bounded 3 s TCP connect to the
+     AI base host (STT hop) before the pipeline starts. Dead WAN now fails in ~3 s with
+     `"AI offline - cannot reach AI"` instead of stalling the whole pipeline.
+  2. **`ip`/`net` now reports `AI reach: yes / NO - check router / internet`** — a one-command
+     diagnostic for exactly this case.
+  3. **Current-hop marker** — the worker sets `g_aiHop` (STT/LLM/TTS) before each call; if the THINK
+     deadline ever still fires, the log now says `deadline while in <hop> hop (still waiting)`,
+     plus the existing per-hop `[AI] <hop> ok|failed in N ms` prints.
+- Rebuilt SUCCESS (RAM 56.9 %, Flash 41.5 %).
+
+### 2026-11-29 (follow-up #2) — on-board log ring + `log` command
+
+- **Why logs were "missing":** `logLine()` only streamed to Serial — once lines scrolled
+  past on the monitor they were gone, so a failure was undiagnosable unless a monitor was
+  attached at the exact moment.
+- **Added:** `src/logbuf.h/.cpp` (pure ring, `test/logbuf` 7 tests) — `logLine()` now pushes
+  every `[ms] [tag] msg` line into an on-board 48-line ring, and the new **`log`** serial
+  command dumps it newest-first. Workflow: reproduce → wait → type `log` → paste.
+- The AI hop diagnostics (`STT/LLM/TTS ok|failed in N ms`, `host unreachable`, pipeline
+  totals) now go through `logLine` so they land in the ring too (live Serial output unchanged).
+- Tests **139/139 (15 suites)**; device build **SUCCESS** (RAM 56.9 %, Flash 41.5 %).
+
+### 2026-11-29 (follow-up #3) — "USB resetting during THINK": crash, not timeout → worker stack
+
+- **Symptom:** no timeout text — the board **reboots** (Windows USB disconnect sound) as soon
+  as THINK starts; serial just stops after "thinking (network)...".
+- **Root cause:** the async network worker task ran with only a **16 KB stack**
+  (`xTaskCreatePinnedToCore(..., 16384, ...)`). The S3 single-POST path hardware-verified at
+  that size, but the **S6 pipeline** stacks ~3 KB of live caller buffers
+  (`url[208]` + `chat[1024]` + `tts[1024]`) **on top** of `netPostBodyImpl`'s
+  `NetworkClientSecure`/`HTTPClient`/`Uri`, and mbedTLS's TLS handshake adds transient stack →
+  task stack overflow → FreeRTOS panic → reboot. (S6 was never hardware-verified —
+  `STATUS.md` "S5/S6 hw-verify pending" — so this crash is only now surfacing.)
+- **Fixes:**
+  1. Worker task stack **16 KB → 48 KB** (`NET_JOB_STACK`); comment documents why.
+  2. **Stack high-water meter** — the worker logs
+     `worker stack high-water N B (of 49152)` after every job (also in `sm` dump), so we can
+     see real headroom and prove the fix.
+  3. **Reset-reason readout** — every boot prints `Reset: <reason>` (via `esp_reset_reason()`),
+     so a crash-reboot now reads `PANIC (crash: exception / possible stack overflow)` instead
+     of being an unexplained USB glitch. It survives the reboot.
+- Tests **139/139 (15 suites)**; device build **SUCCESS** (RAM 56.9 %, Flash 41.5 %).
+
+---
+
+## 2026-11-29 — Phase 2 "Models (routing)" element built
+
+- **New pure modules** (dev rule §1.6, host-tested in `test/model_registry`,
+  `test/name_extractor`, `test/ai_client`):
+  - `src/model_registry.h/.cpp` — canonical §5.2 tier table (`echo` LOW / `atlas` MEDIUM /
+    `oracle` HARD), case-insensitive `modelByName`, `modelIsKnown`, `tierName`/`providerName`,
+    `providerBaseUrl` + `providerApiKey` (keys from **git-ignored** `src/secrets.h`; placeholders
+    now, fill from `SECRETS.md`). Enum values are `TIER_LOW/MEDIUM/HARD` because the Arduino
+    framework `#define`s `LOW`/`HIGH` — the header must build on host **and** device.
+  - `src/name_extractor.h/.cpp` — leading spoken-name parse: `"atlas, how do I…"` → `atlas` +
+    `"how do I…"`; a leading word only counts when it matches the registry, so `"what is…"`
+    keeps its full text → default LOW.
+  - `src/ai_client.h/.cpp` — multi-provider adapter **over `src/api`** (no duplicated wire
+    formats — the suite byte-compares ai_client bodies to direct `apiBuild*` calls):
+    response classifier (`200/429/401·403/400·413/transport`), `aiEndpointFor` (per-step base +
+    path + key), failover eligibility `aiNextEligible` (no-key / cooldown / `allowPaid` gates),
+    per-provider cooldown windows (`AiCooldowns`).
+- **Firmware wiring (thin glue in `src/main.cpp`):** new serial commands `model` (show tier +
+  registry), `model <name>` (switch tier — writes the **same per-step NVS fields** the S6
+  pipeline reads, plus new per-step keys `st`/`ct`/`tt`), and `ask <name> <prompt>` (one-shot
+  LLM). Transcript tags the tier when one is selected (`A: (atlas) …`). `aiConfigLoad/Save`
+  persist the new fields; boot/info/help updated. Per-step keys let the HARD tier run its LLM
+  on OpenRouter while STT/TTS stay on Groq (§5.2).
+- **§5.2 sync:** the registry carries row primaries only; backup chains (`groq→azure→gcp`) and
+  the `:free` rotation still live in `Data/ai-chain.json` (one chain config).
+- **Tests:** `pio test -e native` **132/132 PASS (14 host suites**, +3 model suites);
+  `pio run` **SUCCESS** (RAM 56.9 %, Flash 41.4 %).
+- **Remaining (hw-verify):** flash, fill `src/secrets.h`, end-to-end Groq + OpenRouter HARD
+  calls. **Next element: Avatar (face).**
+
+---
+
+## 2026-11-28 — documentation reorganisation → Phase 2 is the active roadmap
+
+- **Phase 1 archived:** `ROADMAP-MVP.md`, `ROADMAP-lessons.md`, `docs/assistant/` (S0–S7 devlogs)
+  and `docs/lessons/` (L1–L9) moved to [`docs/archive/`](archive/README.md) — record only.
+- **`ROADMAP-AI.md` split by Phase-2 element** (original kept in `docs/archive/`): voice pipeline +
+  per-tier voices + Persona Lab → [`ROADMAP-voice.md`](ROADMAP-voice.md); model routing →
+  [`ROADMAP-models.md`](ROADMAP-models.md).
+- **New master [`ROADMAP-phase2.md`](ROADMAP-phase2.md)** indexes the four elements — Avatar (face) ·
+  Voice · Models (routing) · Local AI tier. `STATUS.md` / `README.md` now lead with Phase 2.
+
+---
+
+## Phase 1 — action log (2026-11-22 → 24)
+
+- 2026-11-24: **S6 AI backend integration done** — S5's THINK now runs a real
+  OpenAI-compatible **STT→LLM→TTS** pipeline instead of a raw WAV echo. New pure
+  `api` module (`src/api.h/.cpp`, 14 host tests) builds the STT multipart +
+  chat/TTS JSON bodies and parses `text`/`content` from the replies; the async
+  worker (`NJ_PIPELINE`) runs the 3 calls and hands back the TTS WAV + `U:`/`A:`
+  chat lines. Added `api <url>` / `key <k>` serial commands. The S5 machine is
+  untouched (single-job contract kept), so all S5 fallbacks (offline / no
+  endpoint / error → echo) still work. `tools/echo_server.py` now serves the
+  three endpoints for keyless LAN tests (smoke-tested over HTTP). `pio test -e
+  native` **98/98 PASS**; `pio run` **SUCCESS** (RAM 56.6%, Flash 41.1%).
+  On-hardware verification pending (monitor checklist in devlog). Devlog:
+  [S6_ai_backend.md](archive/assistant/S6_ai_backend.md). Next: **S7 Polish**.
+- 2026-11-24: **S5 assistant state machine done** — replaced the hand-rolled
+  S2/S3 flow with a formal, pure, host-tested automaton in
+  `src/state_machine.h/.cpp` that owns state + `SmPhase` (why / which deadline
+  is armed) + every decision (tap-vs-hold, cancel, THINK network-vs-stub,
+  timeouts, playback completion) and returns `SmEffect` actions for `main.cpp`
+  glue to execute. Removed `thinkPhase`/`beginListening`/`cancelSession` and the
+  `thinkDoneAt/speakDoneAt/holdArmed/g_autoStopAt/g_thinkLive` statics.
+  `pio test -e native` **84/84 PASS** (state_machine suite 5 → 25); `pio run`
+  **SUCCESS** (RAM 56.5%, Flash 41.0% — Flash dropped). New serial: `sm` machine
+  dump, `state` shows the phase. On-hardware verification pending (PlatformIO
+  serial-monitor checklist in the devlog). Devlog:
+  [S5_state_machine.md](archive/assistant/S5_state_machine.md). Next: **S6 AI backend integration**.
+- 2026-11-23: **S4 UI shell done & hardware-verified** — restructured the S3 screen into a compact status header (title, net/NTP, state, clock/date, batt) + a **scrollable chat panel** (transcript ring 3→8 lines, wrapped label, auto-scroll to bottom). BOOT grew a dual role via a 600 ms hold threshold: **tap = scroll chat** (`[UI] tap - chat scroll up`, 3× captured), **hold = push-to-talk** (`state = LISTEN (PTT hold)` → `released after 3736 ms` → `record done - 102444 bytes` → THINK → SPEAK echo). New pure `chat` module classifies lines (U:/A:/reply/server → role tint). `pio run` **SUCCESS** (RAM 56.5%, Flash **41.0%** — 48 px clock font dropped); `pio test -e native` **64/64 PASS (10 suites)**. Devlog: [S4_ui_shell.md](archive/assistant/S4_ui_shell.md). Next: **S5 state machine**.
+- 2026-11-23: **S3 hardware-verified** — board already ran the S3 build (flashed during the S2→S3 reflash); PC LAN IP 192.168.1.14, `tools/echo_server.py` on :8000. Serial captured: `ip` → WiFi `Watashi-wa-WaiFai-desu` IP **192.168.1.16** RSSI −53 dBm + **NTP synced**; `http …/tts.wav` → `reply 200 | 8192 B (wav)` (LAN GET, 8 KB cap); `post …/upload` → `POST 167980 B WAV` → `reply 200 | 167980 B (wav)` (**exact-byte server echo**); `record` → full network PTT `record done - 98348 B` → `THINK (network)` → `server WAV 98348 B (3.07 s) -> SPEAK` → 2.99 s playback → `IDLE`, `[BEAT] alive` mid-playback (loop stayed responsive). **S3 done.** Next: **S4 UI shell**.
+- 2026-11-23: **S3 network module done** — WiFi STA join at boot + NTP (real clock/date on the TFT, `TZ_OFFSET_SEC` define, uptime fallback), and the S2 THINK stub replaced by a real TLS HTTP client when online: push-to-talk now **POSTs** the recorded WAV (multipart/form-data, `multipart.h`) to a configurable endpoint and SPEAK plays back the returned WAV; offline/no-URL/timeout it falls back to the S2 echo so the board stays usable standalone. All requests run on an async FreeRTOS worker task (core 0, 16 KB, one job at a time) so LVGL/button/serial stay live during HTTPS. New pure modules `uri` (request-target splitter; TLS vs plain) + `multipart` (single-part upload layout/writers) are Arduino-free and host-tested; `pio test -e native` **58/58 PASS (9 suites)**; `pio run` **SUCCESS** (RAM 56.5%, Flash 43.8% — WiFi/TLS/mbedTLS now linked). New serial: `wifi ip net http <url> ping post <url>`. Companion LAN echo server `tools/echo_server.py` smoke-tested (ping/tts.wav/multipart-echo). Devlog: [S3_network.md](archive/assistant/S3_network.md). Next: **S4 UI shell (LVGL)**.
+- 2026-11-23: **S2 hardware-verified** — download-mode flash (port drifted COM5→COM4, upload OK, 768,128 B), power-cycle revived the USB console (COM5). Serial captured: boot banner `S2 audio I/O | boot OK` with `Audio ... OK` (heap 186,904 B, PSRAM 8,246,448 B); `vu` 17,152 samples/s, peak 40–122; a 5 s BOOT hold hit the max-length cap → `record done - 160044 bytes` → THINK → SPEAK echo → IDLE; `[BEAT] alive` logged **mid-playback** proves the non-blocking pump; `play` of a 4.22 s take replayed with ~4.15 s timing; a `vu` during a session returned `busy - not metering`. **S2 done.**
+- 2026-11-23: **S2 audio I/O implemented** — real record/play replaces the S1 stubs: ES8311+I2S init (16 kHz mono, L6 recipe), hold-BOOT streams the mic into a growable **PSRAM** buffer, release finalizes a canonical WAV (`wav.h`), THINK (1.5 s stub) → SPEAK streams it back (echo placeholder until S6 TTS); non-blocking pumps keep LVGL/button/serial alive. New pure modules `wav` (header build/parse, chunk-walking for future TTS WAVs) + `audio_level` (peak/RMS/avg metering, future face amplitude). Serial: `record` (3 s echo) / `play` / `vu` / `audio`. `pio run` **SUCCESS** (RAM 48.9%, Flash 22.7%); `pio test -e native` **36/36 PASS** (7 suites). Devlog: [S2_audio_io.md](archive/assistant/S2_audio_io.md).
+- 2026-11-23: **S1 hardware-verified** — flashed via the download-mode dance (port drifted COM5→COM4→COM5), power-cycled, then serial capture confirmed: full PTT cycle `LISTEN → THINK → SPEAK → IDLE` (1.5 s/2.5 s stubs) with `[LED]`/`[TXT]` logs; `info` boot banner OK (heap 202,264 B, PSRAM 8,385,972 B); `batt` → **4.120 V / 93 %**; `state` → IDLE. **S1 done.**
+- 2026-11-23: **Dev rule §1.6 + S1 refactor** — adopted *modular + independently testable*: extracted the S1 logic into pure, Arduino-free modules (`battery`, `state_machine`, `transcript`, `button`, `cli` in `src/`), rewrote `src/main.cpp` as thin glue, added a `[env:native]` Unity test env (5 suites, one per module). The button suite **caught a debounce-timing bug** (window never reset after a confirmed press) → fixed in `src/button.cpp` (classic every-transition debounce). Installed WinLibs MinGW-w64 (host compiler). `pio test -e native` → **23/23 PASS**; device build SUCCESS (RAM 48.0%, Flash 21.2%).
+- 2026-11-23: **S1 done** — assistant firmware skeleton (`src/main.cpp`): all hardware boots (TFT/LVGL, WS2812, BOOT, battery ADC), idle UI = big uptime clock + day + battery + state + 3-line transcript, L4 state machine drives the LED/status, BOOT = push-to-talk stub (IDLE→LISTEN→THINK→SPEAK→IDLE with 1.5 s/2.5 s stub timers). `pio run` **SUCCESS** (RAM 47.8%, Flash 21.2%). Enabled `LV_FONT_MONTSERRAT_48` in `lv_conf.h`. On-hardware verification pending (download-mode flash). Devlog: [S1_hardware_bringup.md](archive/assistant/S1_hardware_bringup.md). Next: **S2 audio I/O**.
+- 2026-11-23: **Decision point resolved → Track B kickoff. S0 done.** All §6 open questions answered: **record-send-play + cloud AI API** (OpenAI-compatible STT→LLM→TTS), streaming deferred as a future task (transport kept swappable); **features = voice chat + clock + on-screen transcript**; **USB power only** (battery stays a display feature); Serial-on-USB already done (L1). Decisions + rationale: [`docs/assistant/S0_mvp_backend.md`](archive/assistant/S0_mvp_backend.md). Next: **S1 hardware bring-up**.
+- 2026-11-22: Chose Path A (custom Arduino/PlatformIO assistant). Xiaozhi = reference only.
+- 2026-11-22: **L9 done** — battery gauge (Ch.5): ADC GPIO9 with `analogReadMilliVolts ×2` → V, linear 3.0–4.2 V → % clamp. Extended the L8 LVGL shell with a third **PWR screen** (HOME→ABOUT→PWR→HOME ring, LED green/blue/amber) showing live `batt %/V` refreshed by the 1 s lv_timer, plus `batt` serial. Verified on a real battery: **4.12 V / 93 % → 4.09 V / 91 %** (stable, sane), gauge % user-confirmed on screen, BOOT ring navigation 12/12. Lesson note: [L9_battery.md](archive/lessons/L9_battery.md); code: `docs/lessons/code/L9_battery/main.cpp`. **Track A core labs (L1–L9) complete — only the optional L10 (SD/BLE) remains.**
+- 2026-11-22: **L8 done** — first GUI: vendored **LVGL v8.4.0** into `lib/lvgl` (pruned, custom `lv_conf.h`) and ported the Ch.11/12 TFT_eSPI flush driver (ILI9341, 320×240 16bpp landscape, 320×40 draw buffer). Built a two-screen UI (HOME: labels + 1 s `lv_timer` runtime counter + NEXT button; ABOUT: version label + HOME button). No touch on the FNK0104A → the **BOOT button (L3)** is an `LV_INDEV_TYPE_BUTTON` indev that taps the focused button (its `btn_points[]` must track the focused button's centre — the `{0,0}` default silently clicks empty background). Verified: timer 61→74 s over 13 s; 9/9 BOOT-press→click→screen-switch cycles captured + user-confirmed (WS2812 mirror green/blue). Fixed the LVGL vendor traps: Freenove's `lv_conf_template.h` is `#if 0`-disabled, and the leftover `src/lv_conf.h` silently wins via `__has_include`/`LV_CONF_INCLUDE_SIMPLE`. Lesson note: [L8_lvgl.md](archive/lessons/L8_lvgl.md); code: `docs/lessons/code/L8_lvgl/main.cpp`.
+- 2026-11-22: **L7 done** — first networking on this board (Ch.9). WiFi STA joined `Watashi-wa-WaiFai-desu` (IP 192.168.1.16, RSSI −63 dBm) with disconnect-reason logging; HTTP client GET `http://example.com/` → **200, 577 B**; port-80 web server (the Ch.9 page) served to the PC (`curl` 200, 572 B) and `/red|green|blue/ON|OFF` toggled the L4 WS2812 LED (user-confirmed). Fixed three core-3.3.12 traps: `HTTPClient::setTimeout()` is ms (instant −11 until fixed), TLS via `NetworkClientSecure.setInsecure()` (no `HTTPClient::setInsecure()`), `WiFiServer::accept()` (renamed from `available()`). Lesson note: [L7_networking.md](archive/lessons/L7_networking.md); code: `docs/lessons/code/L7_networking/main.cpp`. **This is the decision-point marker before Track B.**
+- 2026-11-22: **L5 done** — ES8311 codec (I2C 0x18) + I2S (MCK4/BCK5/WS7/DOUT8, 44.1k stereo) + speaker: sine-tone engine (440/880 Hz + C-major melody), user-audible. Fixed two core-version traps: legacy-vs-new I2C driver conflict (boot abort at Wire.begin) and a 17 KB stack buffer (reboot on tone). `lib/es8311` vendored. Lesson note: [L5_audio_out.md](archive/lessons/L5_audio_out.md); code: `docs/lessons/code/L5_audio_out/main.cpp`.
+- 2026-11-22: **L4 done** — WS2812 on GPIO42 (Freenove lib vendored into `lib/`): assistant state→colour machine (IDLE green, LISTEN blue, THINK amber, SPEAK red, OFF), all states verified on hardware + serial; BOOT button (L3) advances state; cycle mode; TFT status. Lesson note: [L4_rgb_led.md](archive/lessons/L4_rgb_led.md); code: `docs/lessons/code/L4_rgb_led/main.cpp`.
+- 2026-11-22: **L3 done** — BOOT button (GPIO0) lab: poll+debounce (Ch.3) and interrupt (Ch.4) paths, CLICK/HOLD classification, TFT status screen; poll events captured over serial, interrupt edge counter verified on screen. Lesson note: [L3_buttons.md](archive/lessons/L3_buttons.md); code: `docs/lessons/code/L3_buttons/main.cpp`.
+- 2026-11-22: **L2 done** — TFT bring-up finished: colour flash re-verified, plus fills, shapes (rect/roundRect/circle/triangle/line/pixel), text (fonts 1/2/4 + datum), fonts (FreeSans + 7-seg 48px + 75px digits) and rotation 0–3 demos, all triggerable over serial. `src/main.cpp` is now the L2 demo firmware. **Lesson code layout adopted:** each lab keeps its sketch in `docs/lessons/code/Lx_<topic>/main.cpp` (L1 → `code/L1_serial/main.cpp`, L2 → `code/L2_display/main.cpp`); the old `src/main copy.cpp` L1 backup was renamed into `code/L1_serial/main.cpp`. Lesson note: [L2_display.md](archive/lessons/L2_display.md).
+- 2026-11-22: L2 partial — colour flash verified on hardware (red→green→blue→black→white).
+- 2026-11-22: **L1 done** — Serial moved to USB console (CDC on boot); `tools/serial_capture.py` added; learned the flash-dance rule (download mode needed once console firmware runs).
+- 2026-11-22: **L1 approved** — Mermaid-only diagram standard adopted; L1 note updated to match; next-lab choice still pending (L2 / L3 / L4).
+
+## Phase 2 & TTS — action log (2026-11-23 → 28)
+
+- 2026-11-23: **Phase 2 roadmap created** — face + voice + named-model routing defined.
+  - **Face:** procedural LVGL face (option #1) + optional free CC0 sprite frames (#2); Xiaozhi/ESP-BOX as reference; Live2D/3D/Lottie deferred.
+  - **Model routing:** multi-provider registry (Groq / OpenRouter / Gemini-later), names → low/medium/hard, **default = LOW**; chosen over Groq-only and Gemini-only options for flexibility.
+  - **Free pipeline (verified):** Groq = STT + LLM + TTS on one free OpenAI-compatible key; OpenRouter = HARD/reasoning tier; Gemini = future adapter.
+  - **Modules:** `model_registry`, `name_extractor`, `ai_client`, `face` — all pure + host-tested (§1.6).
+
+---
+
+- 2026-11-28: **TTS re-verified free on both keys** (Groq → 16 kHz, Gemini → 24 kHz on the existing Gemini key, native REST only; Wit.ai has **no TTS**; Azure free tier skipped). Full TTS investigation + outcomes were moved out of this roadmap to **[docs/ROADMAP-voice.md](ROADMAP-voice.md)**.
+
+- 2026-11-28: **TTS provider selection + failover agreed (free + volume)** — Groq is primary; the failover chain, access, and ranking are captured in **[docs/ROADMAP-voice.md](ROADMAP-voice.md)** §2/§3; model routing → [`ROADMAP-models.md`](ROADMAP-models.md). **Q1 answered:** *free is best + use many times* → `allowPaid=false`; Gemini reserve-only. **Next = Part 2:** §5 **model registry** (named low/medium/hard tiers → provider/STT/LLM/TTS) + §6 pure modules (`model_registry`, `name_extractor`, `ai_client`, `face`).
+
+### Historical snapshot — Phase-2 "next steps" (as of 2026-11-28)
+
+> Phase 1 has since advanced past S2 (see [STATUS.md](STATUS.md)); this "next steps" list is kept
+> verbatim for the record — the live Phase-1 ordering lives in [`STATUS.md`](STATUS.md) / [`ROADMAP.md`](ROADMAP.md).
+
+1. Finish Phase 1: **S2 audio I/O** (then S3→S7 in the original [ROADMAP.md](ROADMAP.md)).
+2. In parallel with Phase 1 (no hardware needed): stub the pure Phase 2 modules
+   (`model_registry`, `name_extractor`, `face`) + their Unity test suites.
+3. Fold the Phase 2 items in during S4 (face widget), S6 (registry + live providers), S7 (polish).
+4. When the original [ROADMAP.md](ROADMAP.md) is fully done, this roadmap becomes the active one.

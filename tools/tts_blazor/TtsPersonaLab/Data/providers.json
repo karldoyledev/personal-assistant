@@ -1,0 +1,141 @@
+{
+  "weights": { "free": 25, "volume": 25, "boardFit": 20, "setup": 10, "quality": 10, "reliability": 10 },
+  "providers": [
+    {
+      "id": "groq", "name": "Groq — Orpheus",
+      "summary": "OpenAI-compatible TTS on your Groq key (the same key drives STT + LLM). Native 16 kHz WAV matches the board's I2S with zero firmware change.",
+      "limits": ["10 RPM", "100 RPD", "1.2K TPM", "3.6K TPD"],
+      "freeTier": "Free on the same key as STT + LLM; paid tiers available.",
+      "output": "Mono WAV — 16 kHz when '16000' is requested, else 24 kHz; or MP3.",
+      "needsKey": true, "boardReady": true, "needsResample": false,
+      "models": [
+        { "id": "canopylabs/orpheus-v1-english", "note": "expressive, vocal directions" },
+        { "id": "canopylabs/orpheus-arabic-saudi", "note": "authentic Saudi dialect" }
+      ],
+      "voices": ["autumn", "diana", "hannah", "austin", "daniel", "troy"],
+      "directions": ["cheerful", "whispers", "laughs", "sighs", "angry", "sad", "yells", "excited", "slow", "fast"],
+      "bestFor": "Primary on-device voice — 16 kHz, no resample needed, plus [cheerful]/[whispers]-style expressive directions.",
+      "scores": {
+        "stt": { "free": 10, "volume": 8, "boardFit": 10, "setup": 10, "quality": 8, "reliability": 9 },
+        "llm": { "free": 10, "volume": 9, "boardFit": 10, "setup": 10, "quality": 8, "reliability": 9 },
+        "tts": { "free": 10, "volume": 9, "boardFit": 10, "setup": 10, "quality": 7, "reliability": 9 }
+      }
+    },
+    {
+      "id": "raspberry-pi-local", "name": "Raspberry Pi local (Piper/Kokoro)",
+      "summary": "Self-host Piper/Kokoro on a Raspberry Pi: fully free, unlimited, offline, and serves the ESP32 at 16 kHz over LAN.",
+      "limits": ["no quota", "offline"],
+      "freeTier": "No provider quota — you own it.",
+      "output": "16 kHz WAV (or however you configure Piper).",
+      "needsKey": false, "boardReady": true, "needsResample": false,
+      "models": [{ "id": "piper (local)", "note": "fast neural TTS" }, { "id": "kokoro-82m (local)", "note": "Apache-2.0 open TTS" }],
+      "voices": null, "directions": null,
+      "bestFor": "Unlimited/offline talking once a Pi is set up — ranks #2 and only climbs.",
+      "scores": {
+        "stt": { "free": 10, "volume": 10, "boardFit": 9, "setup": 6, "quality": 7, "reliability": 9 },
+        "llm": { "free": 10, "volume": 10, "boardFit": 8, "setup": 5, "quality": 7, "reliability": 8 },
+        "tts": { "free": 10, "volume": 10, "boardFit": 9, "setup": 6, "quality": 6, "reliability": 9 }
+      }
+    },
+    {
+      "id": "edge-tts", "name": "edge-tts (MS Edge, undocumented)",
+      "summary": "Free key-less neural voices via an undocumented Microsoft endpoint. No quota, but can break without notice — emergency fallback only.",
+      "limits": ["no quota", "undocumented"],
+      "freeTier": "Key-free; effectively no quota.",
+      "output": "WAV/MP3; rate depends on the engine.",
+      "needsKey": false, "boardReady": false, "needsResample": true,
+      "models": [{ "id": "edge neural voices", "note": "many, but endpoint can change" }],
+      "voices": null, "directions": null,
+      "bestFor": "Key-free emergency voice; fragile — use only when nothing else is available.",
+      "scores": {
+        "tts": { "free": 10, "volume": 10, "boardFit": 6, "setup": 8, "quality": 7, "reliability": 3 }
+      }
+    },
+    {
+      "id": "gcp", "name": "Google Cloud Text-to-Speech",
+      "summary": "Google Cloud TTS, distinct from Gemini. ~1M chars/mo free tier (needs billing card).",
+      "limits": ["~1M chars/mo free tier"],
+      "freeTier": "Free tier ~1M chars/month; billing card required.",
+      "output": "WAV/MP3 at configurable rates (16 kHz supported).",
+      "needsKey": true, "boardReady": true, "needsResample": false,
+      "models": [{ "id": "Neural2 / Standard", "note": "many voices/SSML" }],
+      "voices": null, "directions": null,
+      "bestFor": "Solid volume + quality alternative to Azure if you prefer GCP — also does Speech-to-Text.",
+      "scores": {
+        "stt": { "free": 7, "volume": 7, "boardFit": 6, "setup": 4, "quality": 9, "reliability": 9 },
+        "tts": { "free": 8, "volume": 8, "boardFit": 6, "setup": 4, "quality": 9, "reliability": 9 }
+      }
+    },
+    {
+      "id": "aws", "name": "Amazon Polly",
+      "summary": "AWS neural TTS. 12-month free tier (~5M standard chars/mo) then paid; needs billing card.",
+      "limits": ["~5M std chars/mo (12-mo tier)"],
+      "freeTier": "Free tier for 12 months; billing card required.",
+      "output": "WAV/MP3/OGG; 16 kHz supported.",
+      "needsKey": true, "boardReady": false, "needsResample": false,
+      "models": [{ "id": "neural/standard", "note": "many languages" }],
+      "voices": null, "directions": null,
+      "bestFor": "Long free allowance during a launch window.",
+      "scores": {
+        "tts": { "free": 8, "volume": 7, "boardFit": 6, "setup": 5, "quality": 7, "reliability": 9 }
+      }
+    },
+    {
+      "id": "azure", "name": "Azure (Cognitive Services Speech)",
+      "summary": "Microsoft neural TTS + Speech-to-Text. F0 free tier ≈ 0.5M TTS chars/mo and ~5 audio-h/mo STT; best-in-class voices + granular SSML. Needs a billing card + region/key.",
+      "limits": ["F0 ≈ 0.5M chars/mo", "F0 ≈ 5 h/mo STT"],
+      "freeTier": "F0 free tier (~0.5M TTS chars + ~5 h STT per month); requires a billing card on signup.",
+      "output": "16–48 kHz via SSML; board-friendly at 16 kHz once configured.",
+      "needsKey": true, "boardReady": true, "needsResample": false,
+      "models": [{ "id": "neural voices", "note": "many languages/styles" }],
+      "voices": null, "directions": null,
+      "bestFor": "Best-in-class voices + a real monthly allowance for TTS, and a solid STT backup to Groq.",
+      "scores": {
+        "stt": { "free": 8, "volume": 8, "boardFit": 8, "setup": 4, "quality": 9, "reliability": 9 },
+        "tts": { "free": 8, "volume": 9, "boardFit": 8, "setup": 4, "quality": 10, "reliability": 9 }
+      }
+    },
+    {
+      "id": "gemini", "name": "Google Gemini TTS",
+      "summary": "Native-REST TTS on your Gemini/AI Studio key (its own key). Great voices, but only 10 TTS requests/day.",
+      "limits": ["10 TTS requests/day (per model)", "resets ~daily"],
+      "freeTier": "Free tier: 10 generateContent TTS requests/day; no spend limit.",
+      "output": "Fixed 24 kHz mono WAV — the board must 24k→16k resample it.",
+      "needsKey": true, "boardReady": false, "needsResample": true,
+      "models": [
+        { "id": "gemini-3.8-flash-tts", "note": "default" },
+        { "id": "gemini-3.8-flash-lite-tts", "note": "lighter" },
+        { "id": "gemini-2.5-flash-preview-tts", "note": "flash" },
+        { "id": "gemini-2.5-pro-preview-tts", "note": "pro" }
+      ],
+      "voices": ["Kore", "Puck", "Charon", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr"],
+      "directions": null,
+      "bestFor": "Reserve/emergency voice only — fails the 'use many times' test at 10/day.",
+      "scores": {
+        "llm": { "free": 10, "volume": 8, "boardFit": 8, "setup": 9, "quality": 8, "reliability": 8 },
+        "tts": { "free": 10, "volume": 3, "boardFit": 6, "setup": 9, "quality": 8, "reliability": 8 }
+      }
+    },
+    {
+      "id": "openrouter", "name": "OpenRouter",
+      "summary": "One key, many vendors (39 speech models). Cheap per-use, not individually free — opt-in paid.",
+      "limits": ["per-model pricing", "opt-in paid (allowPaid)"],
+      "freeTier": "No free ':free' TTS tiers; per-use billing against a $50/mo budget.",
+      "output": "WAV or MP3 per model; sample rate varies (16k/24k/48k) — check each model.",
+      "needsKey": true, "boardReady": false, "needsResample": true,
+      "models": [
+        { "id": "google/gemini-3.8-flash-tts", "note": "default, WAV" },
+        { "id": "qwen/qwen3-tts-1.7b", "note": "Alibaba — mp3/pcm" },
+        { "id": "hexgrad/kokoro-82m", "note": "tiny open TTS — mp3/pcm" },
+        { "id": "canopylabs/orpheus-3b-0.1-ft", "note": "Orpheus 3B — mp3/pcm" },
+        { "id": "x-ai/grok-voice-tts-1.0", "note": "xAI — mp3/pcm" }
+      ],
+      "voices": null, "directions": null,
+      "bestFor": "Breadth + a safety net when free tiers are exhausted; keep allowPaid=false unless you want to spend.",
+      "scores": {
+        "llm": { "free": 8, "volume": 7, "boardFit": 8, "setup": 8, "quality": 8, "reliability": 7 },
+        "tts": { "free": 4, "volume": 7, "boardFit": 6, "setup": 8, "quality": 8, "reliability": 7 }
+      }
+    }
+  ]
+}

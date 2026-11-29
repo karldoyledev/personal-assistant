@@ -1,0 +1,266 @@
+#include "audio_io.h"
+#include <Arduino.h>
+#include <ESP_I2S.h>
+#include "driver/i2c.h"                  // legacy IDF I2C driver used by es8311
+#include "esp_heap_caps.h"               // heap_caps_malloc / MALLOC_CAP_SPIRAM
+#include "es8311.h"
+#include "audio_level.h"                 // LevelAccum / LevelStats
+#include <cstring>
+#include <cstdio>
+
+// Hardware audio glue (extracted from main.cpp 2026-11-29). Owns the I2S stream,
+// the capture buffer and the playable-WAV buffer; logs through the callback set
+// with audioSetLog() so entries land in the same serial + on-board ring.
+
+// --- board pins (FNK0104AB, L5/L6) ---
+#define PIN_AP_ENABLE 1
+#define PIN_I2S_MCK   4
+#define PIN_I2S_BCK   5
+#define PIN_I2S_DIN   6     // microphone data
+#define PIN_I2S_DOUT  8     // speaker data
+#define PIN_I2S_WS    7
+#define PIN_I2C_SDA   16
+#define PIN_I2C_SCL   15
+#define I2C_SPEED     400000UL
+
+#define SAMPLE_RATE      16000   // 16 kHz mono, 16-bit (L6 pattern)
+#define MAX_RECORD_SEC   15      // hard cap for push-to-talk recording
+#define MIN_RECORD_BYTES 3200    // ~100 ms of 16k mono; shorter = discarded
+#define CAPTURE_INIT     16384   // initial PSRAM capture buffer size
+#define PUMP_CHUNK       2048    // bytes per record/play pump (~64 ms @16k)
+#define VU_WINDOW_MS     1000    // `vu` command sampling window
+
+static I2SClass sI2S;
+static bool        sOK       = false;
+static uint8_t*    sWav      = nullptr;    // finalized WAV (capture or AI-TTS), PSRAM
+static uint32_t    sWavLen   = 0;
+static WavInfo     sInfo     = {};
+static uint8_t*    sCapture  = nullptr;    // growable raw-PCM capture buffer, PSRAM
+static uint32_t    sCapCap   = 0;
+static uint32_t    sCapLen   = 0;
+static uint32_t    sPlayPos  = 0;          // playback cursor into sInfo.data
+static uint32_t    sVuUntil  = 0;         // VU window end (0 = off)
+static LevelAccum  sVuAcc;
+static AudioLogFn  sLog      = nullptr;
+
+static const uint32_t kMaxRecordBytes = (uint32_t)MAX_RECORD_SEC * SAMPLE_RATE * 2;
+
+static void aLog(const char* tag, const char* msg) { if (sLog) sLog(tag, msg); }
+
+void audioSetLog(AudioLogFn fn) { sLog = fn; }
+
+// ROADMAP-hardening A3 / FOUNDATION §1.6: surface heap corruption the moment a
+// large PSRAM buffer changes hands instead of at the next free()'s heap walk
+// (the v1.5.2 whole-board freeze was exactly such a silent scribble that only
+// blew up at free()). Runs a full integrity walk + logs; cheap at these
+// infrequent swap/stop/start points.
+static void checkHeapIntegrity(const char* where) {
+  const bool ok = heap_caps_check_integrity_all(true);
+  char m[64];
+  snprintf(m, sizeof(m), "heap integrity after %s: %s", where, ok ? "OK" : "CORRUPT");
+  aLog("AUDIO", m);
+}
+
+bool audioReady() { return sOK; }
+
+bool audioInit(void) {
+  pinMode(PIN_AP_ENABLE, OUTPUT);
+  digitalWrite(PIN_AP_ENABLE, LOW);   // amp enable
+
+  // es8311 driver uses the *legacy* IDF I2C API on I2C_NUM_0 - install it
+  // directly (Wire.begin() would install the new driver -> conflict/abort).
+  i2c_config_t conf;
+  conf.mode = I2C_MODE_MASTER;
+  conf.sda_io_num = PIN_I2C_SDA;
+  conf.scl_io_num = PIN_I2C_SCL;
+  conf.sda_pullup_en = GPIO_PULLUP_ENABLE;
+  conf.scl_pullup_en = GPIO_PULLUP_ENABLE;
+  conf.clk_flags = 0;
+  conf.master.clk_speed = I2C_SPEED;
+  i2c_param_config(I2C_NUM_0, &conf);
+  i2c_driver_install(I2C_NUM_0, I2C_MODE_MASTER, 0, 0, 0);
+
+  sI2S.setPins(PIN_I2S_BCK, PIN_I2S_WS, PIN_I2S_DOUT, PIN_I2S_DIN, PIN_I2S_MCK);
+  if (!sI2S.begin(I2S_MODE_STD, SAMPLE_RATE, I2S_DATA_BIT_WIDTH_16BIT,
+                  I2S_SLOT_MODE_MONO, I2S_STD_SLOT_LEFT)) {
+    aLog("AUDIO", "I2S begin FAILED");
+    return false;
+  }
+  if (es8311_codec_init() != ESP_OK) {
+    aLog("AUDIO", "ES8311 codec init FAILED");
+    return false;
+  }
+  // Boost the mic: the driver's codec_init enables the analog mic but leaves
+  // the +24 dB gain stage off (commented in Freenove's copy) - the onboard
+  // MEMS mic needs it or levels sit near zero (L6 fix).
+  es8311_handle_t mic = es8311_create(I2C_NUM_0, ES8311_ADDRRES_0);
+  if (mic) {
+    es8311_microphone_config(mic, false);        // analog mic + PGA
+    es8311_microphone_gain_set(mic, ES8311_MIC_GAIN_24DB);
+    es8311_voice_volume_set(mic, 90, NULL);
+    es8311_delete(mic);
+    aLog("AUDIO", "mic gain = +24 dB, output volume = 90");
+  }
+  aLog("AUDIO", "ES8311 + I2S ready (16 kHz mono, mic DIN6, speaker DOUT8)");
+  sOK = true;
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// capture: growable PSRAM buffer, streaming read while the caller says we are
+// listening (machine state stays in main.cpp).
+// ---------------------------------------------------------------------------
+
+// Grow the capture buffer to hold `need` bytes. Returns true when the capacity
+// is guaranteed (already enough, or the grow succeeded). On allocation failure
+// the old buffer is KEPT untouched and false is returned so the caller must
+// NOT write; a partial capture is better than a heap overrun past sCapCap
+// (FOUNDATION §1.6 - the caller's buffer size is sCapCap, not kMaxRecordBytes).
+static bool ensureCaptureCapacity(uint32_t need) {
+  if (need <= sCapCap) return true;
+  uint32_t newCap = sCapCap ? sCapCap : CAPTURE_INIT;
+  while (newCap < need) newCap <<= 1;
+  if (newCap > kMaxRecordBytes) newCap = kMaxRecordBytes;
+  uint8_t* nb = (uint8_t*)heap_caps_malloc(newCap, MALLOC_CAP_SPIRAM);
+  if (!nb) nb = (uint8_t*)malloc(newCap);       // fallback: internal heap
+  if (!nb) { aLog("AUDIO", "capture alloc failed"); return false; }
+  if (sCapture) { memcpy(nb, sCapture, sCapLen); free(sCapture); }
+  sCapture = nb;
+  sCapCap  = newCap;
+  return true;
+}
+
+void audioCaptureStart(void) {
+  if (sWav) { free(sWav); sWav = nullptr; sWavLen = 0; sInfo = WavInfo(); }  // drop old
+  if (sCapture) free(sCapture);
+  sCapture = nullptr;
+  sCapCap = 0;
+  sCapLen = 0;
+  (void)ensureCaptureCapacity(CAPTURE_INIT);
+  checkHeapIntegrity("capture start");
+}
+
+bool audioCapturePump(bool listening) {
+  if (!listening || !sCapture) return false;
+  if (sCapLen >= kMaxRecordBytes) return true;
+  static uint8_t chunk[PUMP_CHUNK];
+  size_t want = sizeof(chunk);
+  if (kMaxRecordBytes - sCapLen < want) want = kMaxRecordBytes - sCapLen;
+  size_t got = sI2S.readBytes((char*)chunk, want);
+  if (got == 0) return false;                    // timeout guard; retry next tick
+  // Only copy when the buffer actually grew to fit sCapLen+got; if the alloc
+  // failed, skip the write (memcpy past the last good sCapCap would overflow).
+  if (!ensureCaptureCapacity(sCapLen + (uint32_t)got)) return false;
+  memcpy(sCapture + sCapLen, chunk, got); sCapLen += (uint32_t)got;
+  return sCapLen >= kMaxRecordBytes;
+}
+
+// Finalize the raw capture into a WAV (44-byte header + PCM) in PSRAM. Frees any
+// previous WAV (e.g. a stale AI-TTS take) so the new recording owns the buffer.
+void audioCaptureStop(void) {
+  if (!sCapture) return;
+  if (sCapLen >= MIN_RECORD_BYTES) {
+    const uint32_t total = kWavHeaderSize + sCapLen;
+    uint8_t* w = (uint8_t*)heap_caps_malloc(total, MALLOC_CAP_SPIRAM);
+    if (!w) w = (uint8_t*)malloc(total);
+    if (w) {
+      wavBuildHeader(w, SAMPLE_RATE, 1, 16, sCapLen);
+      memcpy(w + kWavHeaderSize, sCapture, sCapLen);
+      if (sWav) { free(sWav); sWav = nullptr; }
+      sWav = w;
+      sWavLen = total;
+      wavParse(sWav, sWavLen, sInfo);
+    } else {
+      aLog("AUDIO", "WAV alloc failed");
+    }
+  } else {
+    aLog("AUDIO", "capture too short - discarded");
+  }
+  free(sCapture);
+  sCapture = nullptr;
+  sCapCap = 0;
+  sCapLen = 0;
+}
+
+const uint8_t* audioWav()        { return sWav; }
+uint32_t       audioWavLen()     { return sWavLen; }
+const WavInfo& audioWavInfo()    { return sInfo; }
+
+// AI-TTS reply -> playable WAV. TAKES OWNERSHIP of `data` (the worker's reply
+// buffer); the module frees it on the next capture/stop, like the old g_wav.
+void audioSetWav(const uint8_t* data, uint32_t len) {
+  if (sWav) { free(sWav); sWav = nullptr; }
+  sWav = const_cast<uint8_t*>(data);
+  sWavLen = len;
+  sInfo = WavInfo();
+  if (sWav) wavParse(sWav, sWavLen, sInfo);
+  sPlayPos = 0;
+  checkHeapIntegrity("TTS wav swap");
+}
+
+// ---------------------------------------------------------------------------
+// playback: stream the WAV to I2S in small chunks so LVGL, the button and the
+// serial console keep working during SPEAK.
+// ---------------------------------------------------------------------------
+
+// Prepare playback; returns the expected duration in ms (0 = nothing playable).
+// The SPEAK state itself is decided by the machine (S5), not here.
+uint32_t audioPlayStart(void) {
+  if (!sWav || sInfo.dataSize == 0) return 0;
+  sPlayPos = 0;
+  uint64_t bytesPerSec = (uint64_t)sInfo.sampleRate * sInfo.channels *
+                         (sInfo.bitsPerSample / 8);
+  return bytesPerSec
+    ? (uint32_t)((uint64_t)sInfo.dataSize * 1000 / bytesPerSec) : 0;
+}
+
+bool audioPlayPump(void) {
+  if (!sWav) return false;
+  const uint32_t avail = sInfo.dataSize - sPlayPos;
+  if (avail == 0) return true;
+  const size_t chunk = (avail < PUMP_CHUNK) ? avail : PUMP_CHUNK;
+  size_t written = sI2S.write(sWav + sInfo.dataOffset + sPlayPos, chunk);
+  sPlayPos += (uint32_t)written;
+  return sPlayPos >= sInfo.dataSize;
+}
+
+void audioPlayStop(void) {          // cancel path: free the recording
+  if (sWav) { free(sWav); sWav = nullptr; }
+  sWavLen = 0;
+  sInfo = WavInfo();
+  sPlayPos = 0;
+  checkHeapIntegrity("playback stop");
+}
+
+// ---------------------------------------------------------------------------
+// VU meter: `vu` command (+ loop pump). Samples raw 16-bit mono for 1 s.
+// ---------------------------------------------------------------------------
+
+void audioVuArm(void) {
+  sVuAcc.reset();
+  sVuUntil = millis() + VU_WINDOW_MS;
+}
+
+void audioVuStop(void) {
+  if (sVuUntil != 0) { sVuUntil = 0; sVuAcc.reset(); }
+}
+
+void audioVuPump(void) {
+  if (sVuUntil == 0) return;
+  if (millis() >= sVuUntil) {
+    sVuUntil = 0;
+    LevelStats st = sVuAcc.stats();
+    char msg[64];
+    snprintf(msg, sizeof(msg), "vu: %u samples, peak %ld, rms %.0f, avg %.0f",
+             (unsigned)st.n, (long)st.peak, st.rms, st.avg);
+    aLog("AUDIO", msg);
+    return;
+  }
+  static uint8_t vubuf[512];
+  size_t got = sI2S.readBytes((char*)vubuf, sizeof(vubuf));
+  if (got == 0) { sVuUntil = 0; return; }   // timeout guard
+  for (size_t i = 0; i + 1 < got; i += 2) {
+    int16_t s = (int16_t)((uint16_t)vubuf[i] | ((uint16_t)vubuf[i + 1] << 8));
+    sVuAcc.add(s);
+  }
+}
