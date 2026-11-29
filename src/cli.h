@@ -2,7 +2,7 @@
 // Serial-command parser (established L1-L8 pattern), pure + host-testable.
 enum CliCommand {
   CMD_NONE, CMD_IDLE, CMD_LISTEN, CMD_THINK, CMD_SPEAK,
-  CMD_STATE, CMD_BATT, CMD_INFO, CMD_VERSION, CMD_HELP,
+  CMD_STATE, CMD_BATT, CMD_INFO, CMD_VERSION, CMD_BUFFERS, CMD_HELP,
   CMD_RECORD, CMD_PLAY, CMD_VU, CMD_AUDIO,
   CMD_WIFI, CMD_IP, CMD_HTTP, CMD_PING, CMD_POST, CMD_NET,   // S3 network
   CMD_SM,          // S5 state-machine dump

@@ -13,6 +13,8 @@ void test_lowercase_commands(void) {
   TEST_ASSERT_EQUAL(CMD_STATE, cliParse("state"));
   TEST_ASSERT_EQUAL(CMD_BATT, cliParse("batt"));
   TEST_ASSERT_EQUAL(CMD_INFO, cliParse("info"));
+  TEST_ASSERT_EQUAL(CMD_VERSION, cliParse("version"));
+  TEST_ASSERT_EQUAL(CMD_BUFFERS, cliParse("buffers"));
   TEST_ASSERT_EQUAL(CMD_HELP, cliParse("help"));
   TEST_ASSERT_EQUAL(CMD_RECORD, cliParse("record"));
   TEST_ASSERT_EQUAL(CMD_PLAY, cliParse("play"));

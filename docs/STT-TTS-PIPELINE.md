@@ -127,7 +127,8 @@ encodings**, and mixing them up is exactly what broke TTS.
   safety margin so no writer can ever touch the next heap block. A 1-byte trailing NUL past
   `totalLen` corrupts the next PSRAM block's header → `free()` loops forever → whole-board freeze
   + `PANIC: prev boot CRASHED in AI job (hop STT)`.
-- Reply cap: `AI_JSON_CAP = 32 KB` (small JSON `{"text":"…"}`).
+- Reply cap: `AI_JSON_CAP` (derived: `AI_REPLY_LEN*2 + 4096` = 20 KB for an 8 KB reply;
+  PSRAM-backed) — sized so it never truncates a reply that fits `AI_REPLY_LEN`.
 - Provider variants: Azure (`audio/wav` raw, header `Ocp-Apim-Subscription-Key`), GCP (base64 in
   JSON) — see `ai_pipe.cpp` STT dispatch. Default/Groq = OpenAI multipart.
 
@@ -135,14 +136,23 @@ encodings**, and mixing them up is exactly what broke TTS.
 
 - Body: `{"model":…,"messages":[{"role":"system",…},{"role":"user","content":…}],…}` via
   `apiBuildChat()`. Key sent as `Authorization: Bearer <key>`.
-- Reply cap: `AI_JSON_CAP = 32 KB` (Content-Length JSON).
-- Reply parsed with `apiJsonString(…,"content",…)`.
+- Reply cap: `AI_JSON_CAP` (derived `= AI_REPLY_LEN*2 + 4096` = 20 KB; PSRAM-backed; never
+  truncates a reply that fits `AI_REPLY_LEN`).
+- Reply parsed with `apiJsonStringSoft(…,"content",…)` into `g_jobReplyText[AI_REPLY_LEN = 8192]`.
+  A value longer than the buffer is **clipped** (NUL-terminated, logged `LLM reply clipped to N
+  chars`) and the pipeline continues — a long answer is NEVER a `-933` failure; it fails only on a
+  genuinely malformed/unterminated reply body.
 
 ### 4.3 TTS — `POST <base>/audio/speech`, application/json
 
-- Body: `{"model":…,"voice":…,"input":"…","response_format":"wav"}` via `apiBuildTts()`. Key =
-  `Authorization: Bearer <key>`.
-- Reply cap: **512 KB** — the WAV can be ~96–135 KB.
+- Body: `{"model":…,"voice":…,"input":"…","response_format":"wav"}` via `apiBuildTts()` (built
+  **incrementally on PSRAM** — no fixed 1 KB escape buffer). Key = `Authorization: Bearer <key>`.
+- Input: only the first `AI_TTS_CHARS = 600` chars of the reply are sent to speech. Voice is the
+  exception to the text chain: the TTS *output* WAV cap is a SECONDS budget — **2 MB ≈ 64 s** of
+  16 kHz mono (~43 s if a provider ignores the 16 kHz request and returns 24 kHz). A longer
+  spoken clip would be cut at download and play truncated. The written reply stays full
+  (`AI_REPLY_LEN`) for the transcript.
+- Reply cap: **`AI_TTS_WAV_CAP = 2 MB`** (PSRAM; ~64 s of audio; see §5.1 for the safe ceiling).
 - **The reply arrives CHUNKED (Groq/OpenAI).** This is the hop that needs section 3.2.
 - **WAV quirks (`wavParse`, `src/wav.cpp`):**
   - Groq's Orpheus stamps **`0xFFFFFFFF` ("unknown length")** on the RIFF and/or `data` chunk
@@ -157,12 +167,61 @@ encodings**, and mixing them up is exactly what broke TTS.
 
 | Hop | Cap | Encoding | Size in practice |
 |---|---|---|---|
-| STT | `AI_JSON_CAP` 32 KB | Content-Length JSON | ~70–120 B |
-| LLM | `AI_JSON_CAP` 32 KB | Content-Length JSON | ~0.8 KB |
-| TTS | 512 KB | **chunked** WAV | ~96–135 KB |
+| STT | `AI_JSON_CAP` = 2×`AI_REPLY_LEN`+4 KB (20 KB) | Content-Length JSON | ~70–120 B |
+| LLM | `AI_JSON_CAP` = 20 KB | Content-Length JSON | ~0.8 KB (long replies clip at `AI_REPLY_LEN` 8 KB) |
+| TTS | `AI_TTS_WAV_CAP` 2 MB | **chunked** WAV | ~96–135 KB (≈3–4 s typical; up to 64 s) |
 
 All reply buffers are PSRAM-backed (`heap_caps_malloc(MALLOC_CAP_SPIRAM)` with internal-malloc
 fallback); `readReply` never reads past `cap`.
+
+### 5.1 Buffer sizing guide — the two kinds of size, in plain language
+
+> Everything below the "written reply" line is tuned in **one file: `src/ai_buffers.h`**.
+> Edit a number → rebuild → flash → type `buffers` at the serial console to see the result.
+> Impossible combinations are refused at **compile time** (static_assert), so you can't break it.
+
+- **TEXT is linked by escaping.** The LLM reply body is the reply text written out again as
+  JSON, and escaping can DOUBLE it (`\n`, `\"`, …). So the body cap is *derived* from the
+  written-reply cap: `AI_JSON_CAP = AI_REPLY_LEN × 2 + 4096`. Want a 16 KB written reply?
+  Raise `AI_REPLY_LEN` and the body follows automatically.
+- **VOICE is a clock, not a ruler.** The board plays 16 kHz mono ≈ **32 KB per second**, so the
+  **2 MB** TTS-WAV cap is ~**64 s** of audio regardless of how many characters you send. A spoken
+  clip longer than that is cut at download and plays truncated. So the *spoken* input
+  (`AI_TTS_CHARS`) is deliberately ~600 chars, while the *written* reply can be a full page.
+
+| Knob (in `src/ai_buffers.h`) | What it is | Change it to… | Cost / caveat |
+|---|---|---|---|
+| `AI_TEXT_LEN` 112 chars | your spoken question's transcript | fix a clipped "U:" line | internal RAM (tiny) |
+| `AI_REPLY_LEN` **8192** chars | the full WRITTEN answer (master knob) | longer/shorter written replies | internal RAM (~1.5 % per 8 KB) |
+| `AI_JSON_CAP` (derived) 20 KB | the raw LLM JSON body | only if your provider adds framing | derived — don't hand-tune |
+| `AI_TTS_CHARS` **600** chars | how much is spoken out loud | raise it only with the WAV cap | speaking is capped at ~64 s |
+| `AI_TTS_WAV_CAP` **2 MB** | the downloaded TTS audio (a seconds budget) | 3 MB = ~96 s safe max, 4 MB = risky | PSRAM, cheap on 8 MB |
+
+**Workflow for "I want longer spoken answers":** raise `AI_TTS_WAV_CAP` (e.g. to `3UL * 1024UL *
+1024UL` ≈ 96 s) first, then raise `AI_TTS_CHARS` to match (~900 chars ≈ 60 s). The compile checks
+keep you honest, and peak PSRAM stays under ~5.6 MB of 8 MB.
+
+### 5.2 Testing the buffer limits — what proves each boundary
+
+Buffer limits are tested at **three levels**: compile time (the `static_assert`s in
+`ai_buffers.h` run on every build), host unit tests (fast, run in CI on every `pio test -e
+native` / sanitizer gate), and the live smoke test (on real hardware with a real provider).
+
+| Limit | Host test (`test_ai_pipe` / `test_api`) | Expected result |
+|---|---|---|
+| STT transcript > `AI_TEXT_LEN` (112) | `test_stt_transcript_overflow_rejected` | **-921** — strict on purpose: the user's own question is never silently cut |
+| LLM reply > `AI_REPLY_LEN` (8192) | `test_llm_long_reply_survives_pipeline` | **200** with reply clipped to 8191 + TTS body capped at `AI_TTS_CHARS` |
+| LLM reply == `AI_REPLY_LEN-1` (exact fit) | `test_llm_reply_exact_fill` | **200**, complete, NO "clipped" log |
+| LLM body truncated by the transport cap | `test_llm_body_truncated_fails_with_sentinel` | **-933** — a damaged body is never masked as a length clip |
+| TTS reply at min-playable boundary | `test_tts_min_playable_boundary` | `44+16` B → **-943**; `44+17` B → **200** |
+| TTS WAV fills `AI_TTS_WAV_CAP` (2 MB) | `test_tts_wav_at_max_cap_accepted` | **200**, `wavLen == AI_TTS_WAV_CAP` (ASan proves no overrun) |
+| RTC hop sentinel | asserted in the overflow/truncation/exact tests | `STT` / `LLM` / `TTS` — whoever was in flight when it died |
+| JSON escape buffer + body builder | `test_api`: long `apiBuildTts` w/ canary, exact-fit soft parse | stays in bounds; canary past `cap` untouched |
+
+**Live (hardware) spots to prod:** the auto-smoke now runs `buffers` and fails on any `-933`/
+`-941`/`LLM failed` in the log. Manually: `chat <a long prompt>` (watch for `LLM reply clipped`
+/ `speak text clipped` — informational) then `info` before/after to sanity-check `Free PSRAM`,
+and `log` to read the ring when you weren't watching.
 
 ---
 
@@ -175,10 +234,16 @@ fallback); `readReply` never reads past `cap`.
 | `[AI] AI error (code 200) - no reply` + `WAV parse failed … hdr: 2d 34 65 …` | TTS reply is chunked and was truncated (or `wavParse` rejected) | verify chunked de-chunk (§3.2); check the hex header (`"2d4e\r\n"` = chunked, not a WAV) |
 | `prev boot CRASHED in AI job (hop STT/LLM/TTS)` on next boot | RTC crash sentinel remembering the last in-flight hop | read `[BOOT]` lines right after power-on |
 | `>=400: server rejected …` | provider/HTTP status | read the logged server error body snippet |
+| `[AI] failover: STT groq failed (retryable) - cooldown, trying next` | primary STT provider was 429/5xx/transport-refused (incl. the Groq `HTTP -1` WAF/free-quota refusal) | **informational + the fix:** the STT chain moved to the next eligible adapter (azure → gcp); the session continues. Cooldown = 10 s per provider (C1, v1.9.0) |
+| `[AI] failover: LLM groq retryable (transport) - no free fallback provider` | the tier's LLM provider refused and no free fallback carries that model id | C3 = the OpenRouter `:free` rotation policy; until then the hop fails cleanly with the raw code + `transport` class |
+| `[AI] AI unreachable (code -1, transport) - all providers failed` | EVERY eligible provider refused (e.g. `HTTP -1`); this is the only place a transport failure can abort a session now | WAN + `ping` fine → provider-side block; wait out the cooldown · WAN down → reconnect |
+| `[AI] STT failed: no eligible provider (keys / cooldown / paid)` | no chain member is eligible (no keys / in cooldown / gated by `allowPaid=false`) | insert a key (`key <k>`) or wait; a paid-only chain needs `AI_ALLOW_PAID` = 1 |
 | `[NET] netJobStart: … not started` | job refused (wifi/armed/malloc) | see `NETWORK-WORKER-DEBUG-NOTES` |
+| `LLM reply clipped to N chars (cap …)` / `speak text clipped to N chars (reply …)` | **informational** — a long answer was truncated at the written or spoken boundary | nothing to fix; the reply is delivered clipped, not dropped |
 
 **Diagnostics are deliberately instrumented** so the board explains itself:
 - per-hop markers `[AI] STT transport returned / STT body freed / STT ok / LLM ok / speech ok`,
+- **C1 failover markers** `[AI] failover: STT <adapter> failed (<class>) - cooldown, trying next` — proves which chain member answered and which were skipped/cooled down,
 - `tls: ended` (after `http.end()`) pinning transport teardown,
 - `heap integrity before body free` **and** `[AUDIO] heap integrity after TTS wav swap / playback stop /
   capture start` (ROADMAP-hardening A3) — integrity gates at every large PSRAM buffer hand-off,
@@ -195,6 +260,12 @@ fallback); `readReply` never reads past `cap`.
    `NET_JOB_STACK`); a task on a PSRAM stack is unsupported and untested territory.
 4. **PSRAM heap metadata is one wrong byte away from a dead system** — exact-size allocs +
    `heap_caps_check_integrity_all` around big buffer ops.
+5. **A retryable provider failure is a FAILOVER trigger, never an immediate `AI error`** (C1, v1.9.0):
+   `429/5xx/transport` (incl. `HTTP -1` connection refused on a healthy WAN — the 2026-11-29 Groq case)
+   are classified by `aiClassify` and the STT chain tries `groq → azure → gcp` (each cooled down 10 s
+   after a failure) before a session can abort. `401/403` (bad key → "check key") and `400/413` (the body
+   would fail everywhere) do NOT fail over. `allowPaid=false` gates PAID models at the model level — the
+   oracle `:free` rotation stays eligible (`aiProviderPaid` × `aiModelFree`).
 
 ---
 

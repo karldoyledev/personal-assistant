@@ -1,9 +1,16 @@
 #include "ai_pipe.h"
 #include "api.h"
 #include "wav.h"
+#include "ai_client.h"    // C1: endpoint planning + failover classification/cooldowns
 #include <cstddef>
 #include <cstring>
 #include <cstdio>
+
+// C1 failover (ROADMAP-hardening Track C): cached backoff after a RETRYABLE
+// provider failure (429 / 5xx / transport) before that provider is tried again.
+#define AI_STT_BACKOFF_MS 10000UL
+#define AI_LLM_BACKOFF_MS 10000UL
+#define AI_TTS_BACKOFF_MS 10000UL
 
 // S6 STT -> LLM -> TTS pipeline (extracted from main.cpp 2026-11-29, logging
 // reviewed). Arduino-free: the platform (clock/alloc/entropy) and the HTTP
@@ -19,11 +26,21 @@
 //   - a sanitized server-body snippet is printed on every >=400 failure
 //   - the final line reports the pipeline total + per-hop breakdown
 
-static const char* sttProviderName(const AiPipeCfg& c) {
-  if (c.sttProv && strcmp(c.sttProv, "azure") == 0) return "azure";
-  if (c.sttProv && strcmp(c.sttProv, "gcp") == 0)   return "gcp";
-  return "openai";
+// Human hop label for the STT adapters (kept "openai" for the OpenAI-multipart
+// path so existing logs/tests read identically).
+static const char* sttHopName(AiSttKind k) {
+  switch (k) {
+    case AI_STT_AZURE: return "azure";
+    case AI_STT_GCP:   return "gcp";
+    default:           return "openai";   // AI_STT_GROQ = OpenAI-compatible multipart
+  }
 }
+
+// Outcome of ONE STT attempt against one adapter in the chain.
+struct SttResult {
+  int  code;    // HTTP status or negative transport/build code
+  bool ok;      // true = 2xx AND the transcript parsed
+};
 
 // Short sanitized snippet of a reply body (control chars -> '.').
 static void replySnippet(const uint8_t* resp, uint32_t respLen,
@@ -47,6 +64,133 @@ static void aiStrlcpy(char* dst, const char* src, size_t cap) {
   dst[i] = '\0';
 }
 
+// Run a single STT attempt for `kind` (blocking, bounded by the transport's
+// per-hop timeout) and parse the transcript into userText. Owns every buffer it
+// allocates (frees on every exit) so the caller can simply retry on failure.
+// *msOut receives the HOP-LOCAL time of this attempt.
+static SttResult sttAttempt(const AiPipeCfg& cfg, const AiPlat& plat, const AiHttp& http,
+                            AiSttKind kind, const uint8_t* wav, uint32_t wavLen,
+                            char* userText, size_t userCap, AiLogFn log, uint32_t* msOut) {
+  const ModelEntry& entry = cfg.entry ? *cfg.entry : modelDefault();
+  char url[AI_BASE_LEN + 48];
+  char ctype[96];
+  snprintf(ctype, sizeof(ctype), "application/json");
+  const char* sttKey = (cfg.sttKey && cfg.sttKey[0]) ? cfg.sttKey : cfg.aiKey;
+  // Effective STT model: a runtime per-step override wins; otherwise the tier.
+  const char* sttModel =
+      (cfg.sttModel && cfg.sttModel[0]) ? cfg.sttModel : aiStepModel(entry, AI_STEP_STT);
+  uint8_t* resp = nullptr;
+  uint32_t respLen = 0;
+  uint8_t* sttBody = nullptr;
+  uint32_t sttBodyLen = 0;
+  bool sttBodyOwned = false;      // Azure posts the WAV in place (never frees)
+  char authName_[48];  authName_[0] = '\0';
+  char authValue_[AI_KEY_LEN + 32]; authValue_[0] = '\0';
+  const uint32_t t0 = plat.nowMs();
+
+  if (kind == AI_STT_AZURE) {
+    if (!apiAzureSttUrl(cfg.sttRegion, "en-US", url, sizeof(url))) return { -913, false };
+    sttBody = const_cast<uint8_t*>(wav);
+    sttBodyLen = wavLen;
+    snprintf(ctype, sizeof(ctype), "audio/wav; codecs=\"audio/pcm\"; samplerate=16000");
+    const char* azKey = (cfg.sttKey && cfg.sttKey[0]) ? cfg.sttKey : cfg.azureKey;
+    if (azKey && azKey[0]) {
+      aiStrlcpy(authName_, "Ocp-Apim-Subscription-Key", sizeof(authName_));
+      aiStrlcpy(authValue_, azKey, sizeof(authValue_));
+    }
+  } else if (kind == AI_STT_GCP) {
+    if (!apiGcpSttUrl(sttKey, url, sizeof(url))) return { -913, false };
+    WavInfo wi;
+    const uint8_t* pcm = wav; uint32_t n = wavLen;
+    if (wavParse(wav, wavLen, wi) && wi.dataOffset + wi.dataSize <= wavLen && wi.dataSize > 0) {
+      pcm = wav + wi.dataOffset; n = wi.dataSize;      // raw PCM (no WAV header)
+    }
+    size_t b64Need = ((size_t)n + 2) / 3 * 4 + 1;
+    char* b64 = (char*)plat.alloc(b64Need);
+    if (!b64) return { -914, false };
+    size_t b64Len = apiBase64Encode(pcm, n, b64, b64Need);
+    size_t gcpNeed = b64Len + 200;
+    size_t gcpLen = 0;
+    char* gcp = (char*)plat.alloc(gcpNeed);
+    if (!gcp) { free(b64); return { -915, false }; }
+    if (!apiBuildGcpStt(gcp, gcpNeed, gcpLen, 16000, "en-US", b64)) {
+      free(b64); free(gcp); return { -916, false };
+    }
+    free(b64);
+    sttBody = (uint8_t*)gcp; sttBodyLen = (uint32_t)gcpLen; sttBodyOwned = true;
+    snprintf(ctype, sizeof(ctype), "application/json");
+  } else {
+    // OpenAI-compatible multipart: Groq, or whatever `apistt`/`api` points at.
+    char boundary[48];
+    snprintf(boundary, sizeof(boundary), "----S6%08lX%08lX",
+             (unsigned long)plat.rand32(), (unsigned long)plat.rand32());
+    ApiSttLayout lay;
+    if (!apiSttLayout(boundary, wavLen, sttModel, lay)) return { -911, false };
+    // +1 byte is the explicit safety margin for apiBuildStt's trailing NUL at
+    // offset totalLen (the v1.5.2 PSRAM heap-corruption lesson, §4.1).
+    uint8_t* mp = (uint8_t*)plat.alloc(lay.totalLen + 1);
+    if (!mp) return { -912, false };
+    apiBuildStt(mp, lay, boundary, wav, sttModel);
+    snprintf(ctype, sizeof(ctype), "multipart/form-data; boundary=%s", boundary);
+    const char* sttBase = (cfg.apiStt && cfg.apiStt[0]) ? cfg.apiStt : cfg.apiBase;
+    AiEndpoint ep;
+    if (!aiEndpointFor(entry, AI_STEP_STT, sttBase, sttKey, ep)) { free(mp); return { -913, false }; }
+    aiStrlcpy(url, ep.url, sizeof(url));
+    sttBody = mp; sttBodyLen = lay.totalLen; sttBodyOwned = true;
+    if (sttKey && sttKey[0]) {
+      aiStrlcpy(authName_, "Authorization", sizeof(authName_));
+      snprintf(authValue_, sizeof(authValue_), "Bearer %s", sttKey);
+    }
+  }
+
+  int code = http.postHdr(url, sttBody, sttBodyLen, ctype,
+                          (authName_[0] && authValue_[0]) ? authName_ : nullptr,
+                          (authName_[0] && authValue_[0]) ? authValue_ : nullptr,
+                          AI_JSON_CAP, &resp, respLen);
+  if (msOut) *msOut = plat.nowMs() - t0;
+
+  bool ok = false;
+  if (code > 0 && code < 400 && resp) {
+    if (kind == AI_STT_AZURE)    ok = apiJsonString((const char*)resp, respLen, "DisplayText", userText, userCap);
+    else if (kind == AI_STT_GCP) ok = apiJsonString((const char*)resp, respLen, "transcript", userText, userCap);
+    else                         ok = apiJsonString((const char*)resp, respLen, "text", userText, userCap);
+  }
+  // v1.5.2 diagnostics: prove we got past the transport return + parse, and
+  // check the heap BEFORE freeing the big PSRAM body (a scribble is the freeze).
+  if (log) log("AI", "STT transport returned (parse ok)");
+  if (sttBodyOwned && sttBody) {
+    if (plat.heapIntegrity) {
+      char m[64];
+      snprintf(m, sizeof(m), "heap integrity before body free: %s",
+               plat.heapIntegrity() == 0 ? "OK" : "CORRUPT");
+      if (log) log("AI", m);
+    }
+    free(sttBody);
+  }
+  if (log) log("AI", "STT body freed (cleanup ok)");
+  if (!ok) {
+    char m[80];
+    snprintf(m, sizeof(m), "STT failed (%s): code %d | +%lu ms", sttHopName(kind),
+             code, (unsigned long)(msOut ? *msOut : 0));
+    if (log) log("AI", m);
+    char snip[128];
+    replySnippet(resp, respLen, snip, sizeof(snip));
+    if (snip[0] && log) log("AI", snip);
+    if (resp) free(resp);
+    return { code, false };
+  }
+  {
+    char m[80];
+    snprintf(m, sizeof(m), "STT ok (%s): code %d | +%lu ms | text %u chars",
+             sttHopName(kind), code, (unsigned long)(msOut ? *msOut : 0),
+             (unsigned)strlen(userText));
+    if (log) log("AI", m);
+  }
+  free(resp); resp = nullptr;
+  return { code, true };
+}
+
+
 int aiPipeRun(const AiPipeCfg& cfg,
               volatile const char*& hopName, char* rtcHope,
               AiLogFn log,
@@ -57,160 +201,152 @@ int aiPipeRun(const AiPipeCfg& cfg,
               uint8_t** ttsOut, uint32_t& ttsLen) {
   if (!http.post || !http.postHdr || !plat.nowMs || !plat.alloc)
     return -950;                                  // transport/platform not wired
-  char url[AI_BASE_LEN + 48];
-  char ctype[96];
   uint8_t* resp = nullptr;          // small STT / LLM JSON reply
   uint32_t respLen = 0;
   int code;
+  const ModelEntry& entry = cfg.entry ? *cfg.entry : modelDefault();
   const uint32_t tStart = plat.nowMs();   // pipeline total
   uint32_t sttMs = 0, llmMs = 0, ttsMs = 0;
   hopName = "";
   if (rtcHope) { rtcHope[0] = '-'; rtcHope[1] = '\0'; }
 
-  // ---- STT: provider dispatch (Groq/OpenAI, Azure, or GCP) ----
+  // ---- STT hop: failover chain groq -> azure -> gcp (Data/ai-chain.json) ----
+  // All three adapters are fully built in this firmware. On a RETRYABLE failure
+  // (429 / 5xx / transport — incl. the Groq `HTTP -1` connection refusal seen on
+  // a healthy WAN, 2026-11-29) the next eligible adapter is tried and the failed
+  // one gets a cooldown; 401/403 (bad key) and 400/413 (abort) do NOT fail over
+  // — the next provider would fail identically.
   const uint32_t stt0 = plat.nowMs();
   hopName = "STT";
   if (rtcHope) { rtcHope[0]='S'; rtcHope[1]='T'; rtcHope[2]='T'; rtcHope[3]='\0'; }
   const char* sttKey = (cfg.sttKey && cfg.sttKey[0]) ? cfg.sttKey : cfg.aiKey;
-  const bool sttAzure = (cfg.sttProv && strcmp(cfg.sttProv, "azure") == 0);
-  const bool sttGcp   = (cfg.sttProv && strcmp(cfg.sttProv, "gcp") == 0);
-  uint8_t* sttBody = nullptr;
-  uint32_t sttBodyLen = 0;
-  bool sttBodyOwned = false;            // Azure posts wav in place (never frees)
-  char authName_[48];  authName_[0] = '\0';
-  char authValue_[AI_KEY_LEN + 32]; authValue_[0] = '\0';
-  snprintf(ctype, sizeof(ctype), "application/json");
-
-  if (sttAzure) {
-    if (!apiAzureSttUrl(cfg.sttRegion, "en-US", url, sizeof(url))) return -913;
-    sttBody = const_cast<uint8_t*>(wav);
-    sttBodyLen = wavLen;
-    snprintf(ctype, sizeof(ctype), "audio/wav; codecs=\"audio/pcm\"; samplerate=16000");
-    const char* azKey = (cfg.sttKey && cfg.sttKey[0]) ? cfg.sttKey : cfg.azureKey;
-    if (azKey && azKey[0]) {
-      aiStrlcpy(authName_, "Ocp-Apim-Subscription-Key", sizeof(authName_));
-      aiStrlcpy(authValue_, azKey, sizeof(authValue_));
-    }
-  } else if (sttGcp) {
-    if (!apiGcpSttUrl(sttKey, url, sizeof(url))) return -913;
-    WavInfo wi;
-    const uint8_t* pcm = wav; uint32_t n = wavLen;
-    if (wavParse(wav, wavLen, wi) && wi.dataOffset + wi.dataSize <= wavLen && wi.dataSize > 0) {
-      pcm = wav + wi.dataOffset; n = wi.dataSize;      // raw PCM (no WAV header)
-    }
-    size_t b64Need = ((size_t)n + 2) / 3 * 4 + 1;
-    char* b64 = (char*)plat.alloc(b64Need);
-    if (!b64) return -914;
-    size_t b64Len = apiBase64Encode(pcm, n, b64, b64Need);
-    size_t gcpNeed = b64Len + 200;
-    size_t gcpLen = 0;
-    char* gcp = (char*)plat.alloc(gcpNeed);
-    if (!gcp) { free(b64); return -915; }
-    if (!apiBuildGcpStt(gcp, gcpNeed, gcpLen, 16000, "en-US", b64)) {
-      free(b64); free(gcp); return -916;
-    }
-    sttBodyLen = (uint32_t)gcpLen;
-    free(b64);
-    sttBody = (uint8_t*)gcp; sttBodyOwned = true;
-    snprintf(ctype, sizeof(ctype), "application/json");
+  AiSttCooldowns sttCds = {};
+  // Priority: an explicit `sttprov azure|gcp` forces that adapter FIRST;
+  // otherwise the canonical chain order (groq -> azure -> gcp).
+  AiSttKind order[3];
+  if (cfg.sttProv && strcmp(cfg.sttProv, "gcp") == 0) {
+    order[0] = AI_STT_GCP; order[1] = AI_STT_AZURE; order[2] = AI_STT_GROQ;
+  } else if (cfg.sttProv && strcmp(cfg.sttProv, "azure") == 0) {
+    order[0] = AI_STT_AZURE; order[1] = AI_STT_GROQ; order[2] = AI_STT_GCP;
   } else {
-    // OpenAI-compatible multipart: Groq, or whatever `apistt`/`api` points at.
-    char boundary[48];
-    snprintf(boundary, sizeof(boundary), "----S6%08lX%08lX",
-             (unsigned long)plat.rand32(), (unsigned long)plat.rand32());
-    ApiSttLayout lay;
-    if (!apiSttLayout(boundary, wavLen, cfg.sttModel, lay)) return -911;
-    // +1 byte: apiBuildStt() terminates the trailing boundary part with a NUL
-    // that lands at offset lay.totalLen. If the buffer were exactly totalLen
-    // that NUL is a 1-byte heap overrun that corrupts the NEXT PSRAM block's
-    // header; free() then walks a corrupted free-list forever -> whole-board
-    // freeze + later PANIC (verified live: "heap integrity before body free:
-    // CORRUPT"). This is the STT-hop root cause (only Groq/OpenAI multipart STT
-    // exercises this path; Azure STT never built this body).
-    uint8_t* mp = (uint8_t*)plat.alloc(lay.totalLen + 1);
-    if (!mp) return -912;
-    apiBuildStt(mp, lay, boundary, wav, cfg.sttModel);
-    snprintf(ctype, sizeof(ctype), "multipart/form-data; boundary=%s", boundary);
-    const char* sttBase = (cfg.apiStt && cfg.apiStt[0]) ? cfg.apiStt : cfg.apiBase;
-    if (!apiEndpointUrl(sttBase, AI_STT_PATH, url, sizeof(url))) { free(mp); return -913; }
-    sttBody = mp; sttBodyLen = lay.totalLen; sttBodyOwned = true;
-    if (sttKey && sttKey[0]) {
-      aiStrlcpy(authName_, "Authorization", sizeof(authName_));
-      snprintf(authValue_, sizeof(authValue_), "Bearer %s", sttKey);
-    }
+    order[0] = AI_STT_GROQ; order[1] = AI_STT_AZURE; order[2] = AI_STT_GCP;
   }
-  code = http.postHdr(url, sttBody, sttBodyLen, ctype,
-                     (authName_[0] && authValue_[0]) ? authName_ : nullptr,
-                     (authName_[0] && authValue_[0]) ? authValue_ : nullptr,
-                     AI_JSON_CAP, &resp, respLen);
-  sttMs = plat.nowMs() - stt0;
-
+  AiSttCandidate sc[3]; int nsc = 0;
+  for (int i = 0; i < 3; i++) {
+    const AiSttKind k = order[i];
+    bool hasKey = false;
+    switch (k) {
+      case AI_STT_GROQ:  hasKey = (sttKey && sttKey[0]); break;   // Bearer key
+      case AI_STT_AZURE: hasKey = ((cfg.sttKey && cfg.sttKey[0]) ||
+                                   (cfg.azureKey && cfg.azureKey[0])); break;
+      default:           hasKey = (sttKey && sttKey[0]); break;  // gcp key rides the query string
+    }
+    sc[nsc++] = { k, hasKey, aiInSttCooldown(sttCds, k, stt0), /*paid*/ false };
+  }
+  int sttCode = 0;
   bool sttOk = false;
-  if (code > 0 && code < 400 && resp) {
-    if (sttAzure)    sttOk = apiJsonString((const char*)resp, respLen, "DisplayText", userText, userCap);
-    else if (sttGcp) sttOk = apiJsonString((const char*)resp, respLen, "transcript", userText, userCap);
-    else             sttOk = apiJsonString((const char*)resp, respLen, "text", userText, userCap);
-  }
-  // v1.5.2 diagnostics: "tls: ended"(net_http) proves http.end() returned.
-  // "STT transport returned" proves we got past the transport return + parse.
-  // Only if we then also free the big PSRAM body and hang does that free() point.
-  if (log) log("AI", "STT transport returned (parse ok)");
-  if (sttBodyOwned && sttBody) {
-    // v1.5.2 diagnostic: is the PSRAM heap already corrupt before we free the
-    // 98 KB multipart body? If yes, a TLS/buffer overrun scribbled on a block
-    // header and the free-walk below loops forever (whole-board freeze).
-    if (plat.heapIntegrity) {
-      char m[64];
-      snprintf(m, sizeof(m), "heap integrity before body free: %s",
-               plat.heapIntegrity() == 0 ? "OK" : "CORRUPT");
+  for (int tried = -1, hop = 0; hop < 6; ++hop) {   // bounded; chain <= 3
+    const int idx = aiNextSttEligible(sc, nsc, cfg.allowPaid, tried);
+    if (idx < 0) break;
+    tried = idx;
+    uint32_t ms = 0;
+    const SttResult r = sttAttempt(cfg, plat, http, sc[idx].kind, wav, wavLen,
+                                   userText, userCap, log, &ms);
+    sttCode = r.code; sttMs = ms; sttOk = r.ok;
+    if (sttOk) break;
+    const AiResult cls = aiClassify(r.code);
+    if (aiResultRetryable(cls)) {
+      char m[96];
+      snprintf(m, sizeof(m), "failover: STT %s failed (%s) - cooldown, trying next",
+               aiSttKindName(sc[idx].kind), aiResultName(cls));
       if (log) log("AI", m);
+      aiNoteSttFailure(sttCds, sc[idx].kind, plat.nowMs(), AI_STT_BACKOFF_MS);
+      continue;
     }
-    free(sttBody);
+    break;    // misconfig / text-error: next provider fails identically (no failover)
   }
-  if (log) log("AI", "STT body freed (cleanup ok)");
   if (!sttOk) {
-    char m[80];
-    snprintf(m, sizeof(m), "STT failed (%s): code %d | +%lu ms", sttProviderName(cfg),
-             code, (unsigned long)sttMs);
-    if (log) log("AI", m);
-    char snip[128];
-    replySnippet(resp, respLen, snip, sizeof(snip));
-    if (snip[0] && log) log("AI", snip);
-    if (resp) free(resp);
+    if (sttCode == 0) {
+      if (log) log("AI", "STT failed: no eligible provider (keys / cooldown / paid)");
+      return -934;
+    }
+    // sttAttempt already logged "STT failed (...)": return the raw HTTP/transport
+    // code (-921 still means "HTTP 200 but no transcript text").
+    code = sttCode;
     return (code > 0 && code < 400) ? -921 : code;
   }
-  {
-    char m[80];
-    snprintf(m, sizeof(m), "STT ok (%s): code %d | +%lu ms | text %u chars",
-             sttProviderName(cfg), code, (unsigned long)sttMs,
-             (unsigned)strlen(userText));
-    if (log) log("AI", m);
-  }
-  free(resp); resp = nullptr;
+  code = sttCode;
 
-  // ---- LLM: chat JSON -> {"choices":[{"message":{"content": ...}}]} ----
+
+
+  // ---- LLM: chat JSON with failover over the tier's provider chain ----
+  // Each tier's model id lives on ONE provider today (LOW/MEDIUM = groq,
+  // HARD = openrouter `:free`), so the LLM chain is provider-single and the
+  // loop classifies the response: a retryable result cools the provider down
+  // and fails CLEANLY (raw 429/5xx/-1, never a fabricated -9xx "AI error").
+  // The :free model rotation + paid backup is ROADMAP-hardening C3.
   const uint32_t llm0 = plat.nowMs();
   hopName = "LLM";
   if (rtcHope) { rtcHope[0]='L'; rtcHope[1]='L'; rtcHope[2]='M'; rtcHope[3]='\0'; }
-  char chat[1024]; size_t chatLen = 0;
-  if (!apiBuildChat(chat, sizeof(chat), chatLen, cfg.chatModel, cfg.sysPrompt, userText))
-    return -931;
+  const char* chatModel =
+      (cfg.chatModel && cfg.chatModel[0]) ? cfg.chatModel : aiStepModel(entry, AI_STEP_LLM);
   const char* chatBase = (cfg.apiChat && cfg.apiChat[0]) ? cfg.apiChat : cfg.apiBase;
-  if (!apiEndpointUrl(chatBase, AI_CHAT_PATH, url, sizeof(url))) return -932;
-  code = http.post(url, (const uint8_t*)chat, (uint32_t)chatLen, "application/json",
-                   (cfg.chatKey && cfg.chatKey[0]) ? cfg.chatKey : cfg.aiKey,
+  const char* chatKey = (cfg.chatKey && cfg.chatKey[0]) ? cfg.chatKey : cfg.aiKey;
+  if (!chatBase || chatBase[0] == '\0' || !chatKey || chatKey[0] == '\0') {
+    if (log) log("AI", "LLM failed: no chat base or key configured");
+    return -932;
+  }
+  char chat[1024]; size_t chatLen = 0;
+  if (!apiBuildChat(chat, sizeof(chat), chatLen, chatModel, cfg.sysPrompt, userText))
+    return -931;
+  AiCooldowns llmCds = {};
+  const Provider llmProv = entry.provider;
+  // allowPaid gate at the MODEL level: a `:free` OpenRouter model (the oracle
+  // tier's primary) is free and stays eligible; the C3 paid backup is gated.
+  const bool llmPaid = aiProviderPaid(llmProv) && !aiModelFree(chatModel);
+  AiCandidate lc[1] = { { llmProv, /*hasKey*/ true, aiInCooldown(llmCds, llmProv, llm0), llmPaid } };
+  if (aiNextEligible(lc, 1, cfg.allowPaid, -1) < 0) {
+    if (log) log("AI", "LLM failed: no eligible provider for this tier (paid model under allowPaid=false)");
+    return -934;
+  }
+  bool llmTrunc = false;
+  AiEndpoint ep;
+  if (!aiEndpointFor(entry, AI_STEP_LLM, chatBase, chatKey, ep)) return -932;
+  code = http.post(ep.url, (const uint8_t*)chat, (uint32_t)chatLen, "application/json",
+                   (ep.key && ep.key[0]) ? ep.key : nullptr,
                    AI_JSON_CAP, &resp, respLen);
   llmMs = plat.nowMs() - llm0;
-  if (code <= 0 || code >= 400 || !resp ||
-      !apiJsonString((const char*)resp, respLen, "content", replyText, replyCap)) {
+  const bool llmParsed = (code > 0 && code < 400 && resp &&
+                          apiJsonStringSoft((const char*)resp, respLen, "content",
+                                            replyText, replyCap, &llmTrunc));
+  if (!llmParsed) {
     char m[80];
-    snprintf(m, sizeof(m), "LLM failed: code %d | +%lu ms", code, (unsigned long)llmMs);
+    snprintf(m, sizeof(m), "LLM failed: code %d | +%lu ms | class %s", code,
+             (unsigned long)llmMs, aiResultName(aiClassify(code)));
     if (log) log("AI", m);
     char snip[128];
     replySnippet(resp, respLen, snip, sizeof(snip));
     if (snip[0] && log) log("AI", snip);
     if (resp) free(resp);
+    resp = nullptr;
+    const AiResult cls = aiClassify(code);
+    if (aiResultRetryable(cls)) {
+      char m2[96];
+      snprintf(m2, sizeof(m2), "failover: LLM %s retryable (%s) - no free fallback provider",
+               providerName(llmProv), aiResultName(cls));
+      if (log) log("AI", m2);
+      aiNoteFailure(llmCds, llmProv, plat.nowMs(), AI_LLM_BACKOFF_MS);
+      return code;      // raw 429/5xx/-1 surfaced as-is (never a fabricated -9xx)
+    }
     return (code > 0 && code < 400) ? -933 : code;
+  }
+  if (llmTrunc) {
+    // A long answer is CLIPPED, never a failure (the old -933-from-112-byte
+    // extract bug is fixed).
+    char m[72];
+    snprintf(m, sizeof(m), "LLM reply clipped to %u chars (cap %u)",
+             (unsigned)strlen(replyText), (unsigned)replyCap);
+    if (log) log("AI", m);
   }
   {
     char m[80];
@@ -220,24 +356,66 @@ int aiPipeRun(const AiPipeCfg& cfg,
   }
   free(resp); resp = nullptr;
 
-  // ---- TTS: JSON -> audio/wav ----
+  // ---- TTS: JSON -> audio/wav ---- (OpenAI-compatible only; azure/gcp TTS
+  // adapters are the Voice element. Endpoint is still tier-aware, and a
+  // retryable failure is classified + cooled down like the other hops.)
   const uint32_t tts0 = plat.nowMs();
   hopName = "TTS";
   if (rtcHope) { rtcHope[0]='T'; rtcHope[1]='T'; rtcHope[2]='S'; rtcHope[3]='\0'; }
-  char tts[1024]; size_t ttsBodyLen = 0;
-  if (!apiBuildTts(tts, sizeof(tts), ttsBodyLen, cfg.ttsModel, cfg.ttsVoice, replyText))
-    return -941;
+  AiCooldowns ttsCds = {};
+  const char* ttsModel =
+      (cfg.ttsModel && cfg.ttsModel[0]) ? cfg.ttsModel : aiStepModel(entry, AI_STEP_TTS);
+  const char* ttsVoice =
+      (cfg.ttsVoice && cfg.ttsVoice[0]) ? cfg.ttsVoice : aiStepVoice(entry, AI_STEP_TTS);
+  // Speak only what the provider accepts: Orpheus (and OpenAI-compatible TTS)
+  // cap input tokens, while the WRITTEN reply (AI_REPLY_LEN) may be longer. The
+  // full reply is kept for the transcript; only the spoken text is clipped here.
+  const size_t replyChars = strlen(replyText);
+  const size_t speakChars = replyChars > AI_TTS_CHARS ? AI_TTS_CHARS : replyChars;
+  char* speak = (char*)plat.alloc(speakChars + 1);
+  if (!speak) return -944;
+  memcpy(speak, replyText, speakChars);
+  speak[speakChars] = '\0';
+  if (speakChars < replyChars) {
+    char m[80];
+    snprintf(m, sizeof(m), "speak text clipped to %u chars (reply %u)",
+             (unsigned)speakChars, (unsigned)replyChars);
+    if (log) log("AI", m);
+  }
+  // TTS JSON body is built on PSRAM (not the 32 KB worker stack, already ~77%
+  // used by the TLS dive - v1.5.1 stack-overflow lesson): escaping expands up to
+  // ~2x + framing, and the input can now reach AI_TTS_CHARS.
+  const size_t ttsCap = speakChars * 2 + 256;
+  uint8_t* tts = (uint8_t*)plat.alloc(ttsCap);
+  if (!tts) { free(speak); return -945; }
+  size_t ttsBodyLen = 0;
+  if (!apiBuildTts((char*)tts, ttsCap, ttsBodyLen, ttsModel, ttsVoice, speak)) {
+    free(speak); free(tts); return -941;
+  }
+  free(speak);
   const char* ttsBase = (cfg.apiTts && cfg.apiTts[0]) ? cfg.apiTts : cfg.apiBase;
-  if (!apiEndpointUrl(ttsBase, AI_TTS_PATH, url, sizeof(url))) return -942;
-  code = http.post(url, (const uint8_t*)tts, (uint32_t)ttsBodyLen, "application/json",
-                   (cfg.ttsKey && cfg.ttsKey[0]) ? cfg.ttsKey : cfg.aiKey,
-                   512u * 1024u, ttsOut, ttsLen);
+  const char* ttsKey = (cfg.ttsKey && cfg.ttsKey[0]) ? cfg.ttsKey : cfg.aiKey;
+  AiEndpoint tep;
+  if (!aiEndpointFor(entry, AI_STEP_TTS, ttsBase, ttsKey, tep)) { free(tts); return -942; }
+  code = http.post(tep.url, tts, (uint32_t)ttsBodyLen, "application/json",
+                   (tep.key && tep.key[0]) ? tep.key : nullptr,
+                   AI_TTS_WAV_CAP, ttsOut, ttsLen);
   ttsMs = plat.nowMs() - tts0;
+  free(tts);
   if (code <= 0 || code >= 400 || !*ttsOut || ttsLen <= kWavHeaderSize + 16) {
     char m[80];
     snprintf(m, sizeof(m), "TTS failed: code %d | +%lu ms | %u B",
              code, (unsigned long)ttsMs, (unsigned)(*ttsOut ? ttsLen : 0));
     if (log) log("AI", m);
+    const AiResult cls = aiClassify(code);
+    if (aiResultRetryable(cls)) {
+      char m2[96];
+      snprintf(m2, sizeof(m2),
+               "failover: TTS retryable (%s) - no alternate TTS adapter wired (Voice element)",
+               aiResultName(cls));
+      if (log) log("AI", m2);
+      aiNoteFailure(ttsCds, Provider::GROQ, plat.nowMs(), AI_TTS_BACKOFF_MS);
+    }
     if (*ttsOut) { free(*ttsOut); *ttsOut = nullptr; ttsLen = 0; }
     return (code > 0 && code < 400) ? -943 : code;
   }

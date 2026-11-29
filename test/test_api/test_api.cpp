@@ -2,6 +2,7 @@
 #include <unity.h>
 #include <cstring>
 #include <cstdio>
+#include <string>
 #include "../../src/api.cpp"
 
 void setUp(void) {}
@@ -169,6 +170,76 @@ void test_json_string_small_cap(void) {
   TEST_ASSERT_FALSE(apiJsonString(j, strlen(j), "content", out, sizeof(out)));  // too small
 }
 
+// v1.6.0: a LONG answer is clipped, never a failure. apiJsonStringSoft keeps the
+// strict parse contract (still fails when it does not fit) but adds the lenient
+// variant the LLM hop uses so {\"content\": <long text>} cannot produce -933.
+void test_json_string_soft_truncates_to_cap(void) {
+  const char* j = "{\"content\":\"hello long answer that does not fit\"}";
+  char out[8];
+  bool t = false;
+  TEST_ASSERT_TRUE(apiJsonStringSoft(j, strlen(j), "content", out, sizeof(out), &t));
+  TEST_ASSERT_TRUE(t);                                   // clipped
+  TEST_ASSERT_EQUAL_STRING("hello l", out);              // cap-1 chars + NUL
+  // strict parse of the same input must still fail (contract unchanged)
+  TEST_ASSERT_FALSE(apiJsonString(j, strlen(j), "content", out, sizeof(out)));
+  // NULL truncated pointer is allowed
+  char out2[64];
+  TEST_ASSERT_TRUE(apiJsonStringSoft(j, strlen(j), "content", out2, sizeof(out2), nullptr));
+  TEST_ASSERT_EQUAL_STRING("hello long answer that does not fit", out2);
+}
+
+void test_json_string_soft_unterminated_still_fails(void) {
+  // Body itself truncated at the transport cap (no closing quote) is a real
+  // failure, not a length clip - the soft variant must not mask it.
+  const char* j = "{\"content\":\"unterminated";
+  char out[128];
+  bool t = false;
+  TEST_ASSERT_FALSE(apiJsonStringSoft(j, strlen(j), "content", out, sizeof(out), &t));
+  TEST_ASSERT_FALSE(t);
+}
+
+// v1.8.1: a value that fills the buffer EXACTLY (cap-1 chars + closing quote) is
+// complete, not truncated - apiJsonStringSoft must return true with *truncated
+// false, and the strict variant must also accept it.
+void test_json_string_exact_fit_is_not_truncated(void) {
+  std::string body = "{\"content\":\"";
+  for (int i = 0; i < 10; i++) body += 'x';      // 10 chars, buffer cap 11
+  body += "\"}";
+  char out[11];
+  bool t = true;                                 // must be reset by the parse
+  TEST_ASSERT_TRUE(apiJsonStringSoft(body.c_str(), body.size(), "content", out, sizeof(out), &t));
+  TEST_ASSERT_FALSE(t);                          // complete value, NOT truncated
+  TEST_ASSERT_EQUAL_STRING("xxxxxxxxxx", out);
+  TEST_ASSERT_TRUE(apiJsonString(body.c_str(), body.size(), "content", out, sizeof(out)));
+}
+
+// v1.6.0: apiBuildTts grew an incremental body (no fixed 1 KB escape buffer), so
+// a long reply now produces a valid TTS request instead of -941. Canary past the
+// nominal cap proves it stays in bounds (FOUNDATION §1.6).
+void test_tts_body_long_input(void) {
+  std::string text;
+  text.reserve(3000);
+  for (int i = 0; i < 3000; i++) text += (char)('a' + (i % 26));
+  const size_t cap = 6400;
+  uint8_t* buf = new uint8_t[cap + 32];
+  memset(buf, 0xA5, cap + 32);
+  size_t len = 0;
+  TEST_ASSERT_TRUE(apiBuildTts((char*)buf, cap, len, "m", "v", text.c_str()));
+  TEST_ASSERT(len > 3000 && len < cap);
+  for (size_t i = cap; i < cap + 32; i++)
+    TEST_ASSERT_EQUAL_UINT8(0xA5, buf[i]);                // canary untouched
+  TEST_ASSERT_TRUE(contains((const char*)buf, "\"input\":\""));
+  TEST_ASSERT_TRUE(contains((const char*)buf, "\"sample_rate\":16000"));
+  delete[] buf;
+}
+
+void test_tts_body_tiny_cap_fails_cleanly(void) {
+  char out[48];
+  size_t len = 0;
+  TEST_ASSERT_FALSE(apiBuildTts(out, sizeof(out), len, "m", "v", "hello"));
+  TEST_ASSERT_EQUAL_UINT32(0, (uint32_t)len);             // outLen untouched
+}
+
 // ---------------------------------------------------------------------------
 // escaping
 // ---------------------------------------------------------------------------
@@ -282,8 +353,13 @@ int main(int argc, char** argv) {
   RUN_TEST(test_json_string_missing_key);
   RUN_TEST(test_json_string_truncated);
   RUN_TEST(test_json_string_small_cap);
+  RUN_TEST(test_json_string_soft_truncates_to_cap);
+  RUN_TEST(test_json_string_soft_unterminated_still_fails);
+  RUN_TEST(test_json_string_exact_fit_is_not_truncated);
   RUN_TEST(test_escape);
   RUN_TEST(test_escape_small_cap_canary);
+  RUN_TEST(test_tts_body_long_input);
+  RUN_TEST(test_tts_body_tiny_cap_fails_cleanly);
   RUN_TEST(test_base64);
   RUN_TEST(test_azure_stt_url);
   RUN_TEST(test_gcp_stt_url);

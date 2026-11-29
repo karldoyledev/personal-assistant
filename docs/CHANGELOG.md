@@ -9,6 +9,267 @@
 
 ---
 
+## 2026-11-29 — C1 shipped: `ai_client` failover wired into the pipeline (ROADMAP-hardening Track C) (v1.9.0)
+
+Source change → version MINOR **1.8.1 → 1.9.0** (user-visible: a provider that is refused/rate-limited no
+longer ends the session — the STT hop fails over to the next eligible adapter).
+
+Request: "start on C1" (ROADMAP-hardening Track C — wire the built-but-never-called `ai_client` failover).
+Motivating live case (ROADMAP-models §5.9 #1): 2026-11-29 Groq refused the LLM hop with **`HTTP -1`
+(connection refused)** on a healthy WAN (`ping` OK, same call returned 200 at 16:12); before this change
+that surfaced as a bare `AI error (code -1) - no reply` with zero recovery.
+
+- **STT hop now runs the real failover chain `groq → azure → gcp` (`Data/ai-chain.json`)** — all three
+  adapters already existed in `ai_pipe.cpp`, so the hop loops over eligible candidates using the pure
+  `ai_client` machinery (`aiClassify` / `aiNextSttEligible` / `AiSttCooldowns`). A **429/5xx/transport**
+  (incl. `HTTP -1`) fails over to the next adapter and the session completes; 401/403 (bad key) and
+  400/413 (abort) do NOT fail over (the next provider would fail identically). `sttprov azure|gcp` still
+  forces that adapter FIRST, then falls back.
+- **LLM + TTS hops are now tier-aware + classified** via `aiEndpointFor` (per-step base/path/key resolved
+  from the selected `ModelEntry`) and `aiClassify`. A retryable LLM/TTS result cools the provider down
+  (`AiCooldowns`, 10 s) and fails CLEANLY with the raw code + class logged — never a fabricated -9xx.
+  Oracle's `:free` model rotation + the paid backup are explicitly scoped to **C3** (this change proves
+  the `allowPaid=false` model-level gate: the oracle primary `…:free` stays eligible, the `deepseek`
+  paid backup is blocked before any network call → clean `-934`).
+- **`allowPaid=false` is now a real, model-level gate.** `aiProviderPaid(OPENROUTER)=true` by policy
+  (ROADMAP-voice §5) but `aiModelFree("…:free")` overrides it, so the oracle/HARD tier (`:free` rotation)
+  keeps working under the free-only policy while the paid backup is gated. Compile-time `AI_ALLOW_PAID`
+  in `main.cpp` controls it.
+- **Preflight can no longer mistake per-provider refusal for dead WAN.** `startThinkJob` now probes an
+  independent well-known host (`NET_PING_URL`) when the STT base TCP probe fails: WAN up + provider
+  refusing → the job starts anyway so the chain can fail over; WAN also down → fast `"AI offline"`.
+- **`chat` CLI + THINK-result messages show the failure class.** `chat` prints `(code -1, transport) -
+  provider refused` instead of a bare code; `pollThinkNetResult` reports `AI unreachable (code -1,
+  transport) - all providers failed` only after every eligible provider has genuinely failed.
+- **New pure primitives in `src/ai_client.{h,cpp}`:** `AiSttKind`/`AiSttCandidate`/`AiSttCooldowns` +
+  `aiNextSttEligible`/`aiNoteSttFailure`/`aiInSttCooldown`/`aiSttKindName`, `aiProviderPaid()`,
+  `aiModelFree()`. All Arduino-free + host-tested.
+- **Tests:** `test_ai_pipe` +7 — STT **429 → azure completes**, STT **transport `-1` → azure
+  completes**, whole-STT-chain refuses → raw `-1`, LLM transport `-1` → clean + cooldown, tier entry
+  routes LLM to OpenRouter (STT stays Groq), oracle `:free` eligible under `allowPaid=false`, paid
+  `deepseek` gated (`-934`, no network call). `test_ai_client` +5 (chain eligibility/cooldown/policy).
+  `pio test -e native` → **215/215 PASS (18 suites)**; **`tools\test_native_san.ps1` (ASan+UBSan
+  gate — mandatory, this change manipulates buffers/heap) → 215/215 PASS**.
+- Docs: ROADMAP-hardening **C1 ✅** (C2 next), STT-TTS-PIPELINE §6/§7 failover rows + invariant,
+  STATUS updated.
+
+---
+
+## 2026-11-29 — buffer-limit test suite (ROADMAP-hardening B4 done) + exact-fit fix (v1.8.1)
+
+Source change → version PATCH **1.8.0 → 1.8.1** (test coverage + one small parser
+correction; the tests surfaced it).
+
+Request: "is there a test we can setup testing the limits of these buffers?"
+
+- **Three test levels, all wired:**
+  1. **Compile time** (already there) — `ai_buffers.h` `static_assert`s refuse impossible sizes
+     on every build.
+  2. **Host boundary tests (new)** — `test_ai_pipe` +6 and `test_api` +1, closing
+     ROADMAP-hardening **B4**:
+     - STT transcript > `AI_TEXT_LEN` → **-921** (input is strict on purpose: never silently
+       cut the user's own question).
+     - LLM body truncated at the transport cap → **-933** (the soft parser must NOT mask a
+       damaged body as a length clip).
+     - LLM reply == `AI_REPLY_LEN-1` (exact fit) → **200**, complete, no "clipped" log.
+     - TTS at the min-playable boundary → **-943** at `44+16` B, **200** at `44+17` B.
+     - TTS WAV filling `AI_TTS_WAV_CAP` = **2 MB** exactly → **200**, full-cap buffer math
+       proven byte-for-byte under ASan.
+     - RTC hop-sentinel asserted as `STT`/`LLM`/`TTS` in the overflow/truncation/exact tests.
+  3. **Live smoke** — `smoke_test.ps1` now runs `buffers` and `FAIL`s on any
+     `LLM failed`/`-933`/`-941`/`AI error (code -9…)` in the log.
+- **Parser fix the tests exposed:** a JSON string that fills the buffer EXACTLY (cap−1 chars +
+  the closing quote) was misreported as truncated. `readJsonStringValueEx` now recognises the
+  exact fit — so an exactly-`AI_REPLY_LEN`-sized answer is delivered complete with no false
+  "LLM reply clipped" log.
+- **Verification:** `pio test -e native` → **203/203 PASS** (18 suites); `tools\test_native_san.ps1`
+  (ASan+UBSan, incl. the 2 MB full-cap WAV) → **203/203 PASS**; docs updated (`STT-TTS-PIPELINE`
+  §5.2 limit matrix, `ROADMAP-hardening` B4 ✅).
+
+---
+
+## 2026-11-29 — longer spoken answers: TTS WAV cap 512 KB → 2 MB (v1.8.0)
+
+Source change → version MINOR **1.7.0 → 1.8.0** (user-visible: the assistant can now say ~64 s
+instead of ~16 s).
+
+Request: "TTS output WAV needs to be bigger — how much space is there available?"
+
+- **Answer (measured, not guessed):** the FNK0104A board booted with **8,374,504 B free of 8 MB
+  PSRAM**. Peak use during a reply = recording (≤ 480 KB) + the WAV download (the cap) + a
+  temporary ≤ ⅔× normalized copy if a provider ignores 16 kHz. So `AI_TTS_WAV_CAP = 2 MB`
+  peaks at ~4 MB (~50 % headroom); 3 MB (~5.6 MB peak) is the safe maximum; 4 MB (~7.2 MB
+  peak) risks fragmentation and is not recommended.
+- **Changed in `src/ai_buffers.h`** (the one tuning surface): `AI_TTS_WAV_CAP` 512 KB → **2 MB
+  (≈ 64 s of 16 kHz mono)** and `AI_TTS_CHARS` 200 → **600** (safe under both 16 kHz ≈ 64 s and
+  a 24 kHz provider ≈ 43 s). Both `ai_pipe.cpp` (TTS hop) and `net_http.cpp` (`kMaxRespBytes`)
+  already read the knob — no other code changed. Playback streams from the buffer, so playing
+  longer costs no extra memory.
+- **Docs:** `ai_buffers.h` comments, `STT-TTS-PIPELINE.md` §4.3 / §5 / §5.1 updated with the
+  headroom table and the "how to go longer" workflow (3 MB ≈ 96 s).
+- `pio test -e native` + `tools\test_native_san.ps1` → **197/197 PASS**; `pio run` →
+  **SUCCESS v1.8.0**.
+
+---
+
+## 2026-11-29 — AI buffers: one tuned-and-documented surface (`src/ai_buffers.h`) + `buffers` command (v1.7.0)
+
+Source change → version MINOR **1.6.1 → 1.7.0** (new user-visible diagnostics + config surface).
+
+Request: "make these buffers hugely configurable and super documented in clear and simple language."
+
+- **New `src/ai_buffers.h` — the ONE place to tune AI answer sizes.** Every text/audio buffer
+  constant moved here from `ai_pipe.h` (which now just includes it), each with a plain-English
+  block: what it holds, the units (chars / B / seconds), the failure if too small, the memory
+  cost if too big, and the tuning workflow. Also consolidates the previously hard-coded **512 KB
+  TTS-WAV cap** (`ai_pipe.cpp` / `net_http.cpp` now both use `AI_TTS_WAV_CAP`).
+- **The chain linkage is documented AND enforced:** `AI_JSON_CAP` is derived (`AI_REPLY_LEN*2 +
+  4096`); five `static_assert`s run on EVERY build (device + host) and refuse impossible
+  combos with a message saying what to change (e.g. `AI_TTS_CHARS` > `AI_REPLY_LEN` won't
+  compile).
+- **New serial command `buffers`** — prints what THIS build is configured with in plain
+  language (STT / written-reply / body / spoken / WAV-seconds) plus a "how to tune" line.
+  Added to `help`. Parsed in `cli.*` (host-tested).
+- **New host suite `test/test_ai_buffers`** — re-verifies the chain arithmetic at run time and
+  prints the tuning report; `test_cli` +1 for the `buffers` token.
+- **Docs:** `STT-TTS-PIPELINE.md` gained a plain-language "Buffer sizing guide" section
+  (the two kinds of size + a tuning table); `help` lists `buffers`.
+- Tests: `pio test -e native` + `tools\test_native_san.ps1` → **198/198 PASS** each; `pio run`
+  → **SUCCESS v1.7.0**.
+
+---
+
+## 2026-11-29 — long replies, take 2: tighten the buffer chain so it is coherent (v1.6.1)
+
+Source change → version PATCH **1.6.0 → 1.6.1** (tuning of the same unflashed feature).
+
+Review pushback: "are the 3 stages linked? if so 128 KB seems very large next to a 4 KB buffer
+… more like 32 KB → 8 KB, and then TTS will need to be bigger again as it's voice not text."
+Fair on all three counts:
+
+- **Yes, the text stages are LINKED**, and the linkage is now encoded:
+  `AI_JSON_CAP = AI_REPLY_LEN*2 + 4096` (JSON escaping can double the reply, plus
+  `choices[]`/framing/usage). A 128 KB body next to a 4 KB reply was disproportionate.
+- **Written reply raised to `AI_REPLY_LEN = 8192`** (the "8 KB" suggestion) — the master of
+  the LLM stage. `AI_JSON_CAP` = 20 KB follows automatically (was 128 KB).
+- **Voice is the exception, in the direction the reviewer predicted — the TTS *output* is
+  bigger (512 KB, time-sized at ~32 KB/s ≈ 16 s of 16 kHz mono audio), which is exactly why
+  the *spoken input* must be SMALL, not big.** `AI_TTS_CHARS` 3500 → **200**: a longer clip
+  would be cut at the 512 KB download cap and play truncated. The written `AI_REPLY_LEN` 8 KB
+  keeps the whole answer for the transcript/chat.
+- Tests re-run: `test_ai_pipe::test_llm_long_reply_survives_pipeline` now feeds a **10000-char**
+  reply (past the new 8192 written cap) — still 200, reply clipped at 8191, TTS body capped at
+  200. `pio test -e native` + `tools\test_native_san.ps1` → **194/194 PASS** each; `pio run`
+  **SUCCESS v1.6.1**.
+
+---
+
+## 2026-11-29 — long replies: no more `AI error -933`/`-941` at length (v1.6.0)
+
+Source change → version MINOR **1.5.7 → 1.6.0** (user-visible feature).
+
+- **Symptom:** asking for anything but a one-liner showed `AI error (code -933) - no reply`.
+  Root cause was a **misaligned buffer chain**, not the network: the 32 KB `AI_JSON_CAP` body
+  (PSRAM-backed) was fine, but the LLM text was extracted into a **112-byte** `g_jobReplyText`
+  (`AI_TEXT_LEN`), so any answer over 111 chars failed the parse → `-933`; and the TTS request
+  was built through a fixed **1 KB** stack escape buffer (`apiBuildTts`), so a ≈900-char reply
+  then failed `-941`.
+- **Fix — one master constant + coherent derived buffers, with truncation (never failure) at
+  the two intentional boundaries:**
+  - `AI_REPLY_LEN = 4096` — max **written** reply kept (`g_jobReplyText[AI_REPLY_LEN]`).
+    Extracted with the new **`apiJsonStringSoft`** (`src/api`): a value longer than the buffer
+    is **clipped** (NUL-terminated) and still succeeds; it fails only on a genuinely
+    malformed/body-truncated reply. Strict `apiJsonString` contract + its tests unchanged —
+    the length-clip is ROADMAP-hardening B4's boundary now returning **200 with a clipped
+    reply instead of `-933`**.
+  - `AI_TTS_CHARS = 3500` — max chars sent to the TTS provider (Groq Orpheus ~1200-token
+    input limit). The **spoken** text clips; the written reply stays full for the transcript.
+    `apiBuildTts` now builds the JSON **incrementally** (no fixed 1 KB escape buffer) and
+    `ai_pipe.cpp` allocates the speak-copy + TTS body on **PSRAM** (`plat.alloc`), keeping the
+    32 KB worker stack clear for the TLS dive (v1.5.1 lesson).
+  - `AI_JSON_CAP` 32 KB → **128 KB** (PSRAM, trivial on 8 MB) — the raw JSON body can always
+    carry a full `AI_REPLY_LEN` reply + framing; it is never the binding constraint.
+  - `chat` CLI uses the same soft extract into a heap `AI_REPLY_LEN` buffer; the on-screen
+    transcript ring line grew 48 → **512 chars** (`Transcript::kLineLen`) so a real answer is
+    readable on the TFT (the label wraps / scrolls in the chat panel).
+- **Tests:** `test_api` +4 (`apiJsonStringSoft` clips-to-cap, soft must NOT mask an
+  unterminated body, long `apiBuildTts` with a canary past cap, tiny-cap fails cleanly);
+  `test_ai_pipe` +1 — a **5000-char** mock reply now completes the whole pipeline (200) with
+  the reply clipped at 4096 and the TTS body capped at 3500 (this exact input used to
+  return `-933`). `pio test -e native` → **194/194 PASS**; `tools\test_native_san.ps1`
+  (ASan+UBSan gate — mandatory, this change allocates/copies buffers) → **194/194 PASS**.
+
+---
+
+## 2026-11-29 — fix: TTS still slow/deep — broaden to stereo downmix + always log the WAV format (v1.5.7)
+
+Source change → version PATCH **1.5.6 → 1.5.7**.
+
+- **Symptom:** after v1.5.6, the assistant reply is "still weird … a bit slow and very
+  deep." Slow + low-pitched = the audio is still not reaching the fixed 16 kHz I2S as
+  16 kHz mono.
+- **What was checked:** the ESP_I2S library + prior hardware evidence confirm the S3's
+  I2S (`I2S_SLOT_MODE_MONO`, `I2S_STD_SLOT_LEFT`) really is 16 kHz and plays a 16 kHz
+  mono WAV at the correct speed/pitch (the L5/L6 recordings replay at matching
+  durations). So the player is not the cause; the TTS WAV still wasn't being
+  normalised in every case.
+- **Root cause / gap in v1.5.6:** `audioSetWav` only resampled **mono** 16-bit WAVs —
+  a **stereo** TTS WAV (some providers return stereo, or the extensible WAV decodes as
+  stereo) was skipped with a "may play wrong" log and then played through the mono I2S
+  at the wrong speed. Also, if the WAV *was* already mono 16-bit there was no log, so a
+  header/rate mismatch was invisible.
+- **Fix:**
+  - **`src/resample.{h,cpp}`** gained `resampleToMono16` / `resampleToMonoCount`: the
+    single normaliser that **downmixes stereo→mono ((L+R)/2) AND resamples** to the
+    board rate in one pass (handles mono or stereo, any 16-bit sample rate).
+  - **`src/audio_io.cpp` `audioSetWav`** now uses that normaliser for any 1- or 2-channel
+    16-bit WAV and **always logs the parsed format** — `[AUDIO] TTS WAV: <rate> Hz mono,
+    16-bit (already board rate)` or `[AUDIO] TTS WAV normalized <rate> Hz x<ch> ch (<bit>
+    bit) -> 16 kHz mono (<N> B)` — so the next test tells us the exact rate/channels
+    the provider actually returned.
+- **Verification:** `pio test -e native` → all suites PASS (incl. `test_resample`, now
+  **10 tests** + stereo-downmix + a stereo canary); **`tools\test_native_san.ps1`**
+  (ASan+UBSan) PASS (memory-touching change → gate is mandatory and run).
+  `pio run` → **v1.5.7**. **Re-flash and re-ask**; then check the serial log for which
+  of the two `[AUDIO] TTS WAV …` lines appears — that pins the provider's actual rate.
+
+---
+
+## 2026-11-29 — fix: assistant TTS playback slow / wrong pitch (v1.5.6)
+
+Source change → version PATCH **1.5.5 → 1.5.6**.
+
+- **Symptom:** the voice reply from the assistant is "slow and not correct" — slow
+  and wrong-pitched, not a stutter.
+- **Root cause:** the board's I2S plays at a **fixed 16 kHz** (`src/audio_io.cpp`
+  `SAMPLE_RATE`), but the TTS WAV's actual sample rate was **never verified or
+  resampled** — `audioPlayPump` wrote whatever PCM the reply contained straight to
+  the 16 kHz I2S. The firmware *requests* 16 kHz (`apiBuildTts` sends
+  `"sample_rate":16000`), but a provider can ignore that and return its native
+  rate (Groq/OpenAI default **24 kHz**, Gemini 24 kHz, OpenRouter per-model). A
+  24 kHz WAV played on the 16 kHz I2S runs at 16/24 = **0.67× — slow + low pitch**,
+  exactly the reported symptom and exactly the risk `docs/archive/assistant/S3_network.md`
+  warned about ("the reply must match the 16 kHz mono I2S config or be resampled,
+  else it plays at the wrong speed").
+- **Fix:**
+  - **New pure module `src/resample.{h,cpp}`** — linear-interpolation resampler
+    for 16-bit mono PCM (`resampleOutCount` sizes the output exactly,
+    `resampleMono16` converts srcRate→dstRate and never reads past the last input
+    sample). Arduino-free, host-tested by **`test/test_resample` (7 tests)** incl.
+    an exact-size **canary** (FOUNDATION §1.6) and the realistic 24k→16k case.
+  - **`src/audio_io.cpp` `audioSetWav`** now normalizes any injected WAV to the
+    board's fixed 16 kHz mono before playback: if it isn't already 16 kHz mono
+    16-bit, it builds a resampled WAV in PSRAM, replaces the buffer (keeping
+    ownership), and logs `[AUDIO] TTS WAV resampled <src> Hz -> 16000 Hz`. This
+    centralizes the fix so ANY WAV injection path (AI TTS, future LAN/Pi tier) is
+    handled, and makes playback speed/pitch correct regardless of provider.
+- **Verification:** `pio test -e native` → all suites (incl. new `test_resample`)
+  PASS; **`tools\test_native_san.ps1`** (ASan+UBSan gate) PASS (this change
+  allocates + resamples buffers → the memory-touching gate is mandatory and run).
+  Re-flash and re-ask the assistant; the reply should play at the correct speed.
+
+---
+
 ## 2026-11-29 — security: no hardcoded cloud keys in committed code (v1.5.5)
 
 Source change → version PATCH **1.5.4 → 1.5.5**.

@@ -129,3 +129,24 @@ tests — devlog archived at [`archive/assistant/S6_ai_backend.md`](archive/assi
 | Gemini adapter | Native REST, not OpenAI-shaped → deferred adapter slot; do not block. Gemini TTS (24 kHz) is a *reserve* voice (see §3 TTS / §8 appendix) |
 | edge-tts fallback | Undocumented Microsoft endpoint, can break; only via a tiny gateway if ever needed |
 | Free-tier rate limits | Can throttle (429) — the THINK animation covers latency; the voice pipeline adds per-provider error handling |
+
+### 5.9 Provider failure examples observed (Groq) — the "look into this" list
+
+Real provider failures hit on this board (all 2026-11-29 unless noted). Each row shows the **exact
+grep-able log signature**, what it means, and what the Models/failover work must do about it. Rows
+1–3 are **open** (need `ai_client` wiring — ROADMAP-hardening Track C); rows 4–6 are **fixed
+historicals**, kept here as regression guards.
+
+| # | When / how seen | Log signature (grep for this) | Meaning | Desired behaviour |
+|---|---|---|---|---|
+| 1 | **Live smoke 19:31** (v1.8.1): `chat` to Groq refused while `ping` (example.com) returned HTTP 200; the SAME call returned HTTP 200 at 16:12 → **fixed by C1 (v1.9.0)** | `[NET] HTTP -1 after +26 ms` + `tls: end - 0 B read` + `[AI] chat failed (code -1)` | **`HTTP -1` = connection refused at TCP/TLS** (`HTTPC_ERROR_CONNECTION_REFUSED`) — provider blocking / WAF / free-quota escalation. WAN is fine (ping OK). No HTTP status ever arrives, so the `>=400:` body-snippet path never fires | **DONE v1.9.0 (C1):** `aiClassify(-1)` → `AI_RES_TRANSPORT` → retryable → STT fails over `groq → azure → gcp`, cooldown on each refusal, session completes; `chat`/THINK log the `transport` class, not a bare `AI error`. Preflight now probes `NET_PING_URL` so per-provider refusal is NOT mistaken for dead WAN |
+| 2 | 2026-11-25 `net_http` comment (fixed) | `>=400: server rejected request (HTTP 403)` | Groq's Cloudflare WAF rejects non-browser user agents | browser-like UA ships in `net_http` (already); **guard it** in the C1 wiring tests so it can't regress |
+| 3 | host mock only today (no live repro yet) | `[AI] LLM failed: code 429` / `>=400:` | free-tier **429 rate limit** (10 RPM / **100 RPD** — see `AI_API_NOTES.md`) | `AI_RES_RETRYABLE` → failover + `AiCooldowns`; never a hard `AI error` |
+| 4 | v1.5.2 (fixed) | `AI error (code 200) - no reply` + `WAV parse failed … hdr: 2d 34 65` | TTS reply was **chunked** and truncated; later Groq WAVs carried `0xFFFFFFFF` sizes / `WAVE_FORMAT_EXTENSIBLE` | fixed via `dechunk` + `wavParse`; already regression-tested (`test_dechunk`, `test_wav`) |
+| 5 | v1.5.0 smoke (fixed) | LVGL `lv_draw_sw_letter` floods on the `A:` line | Groq replies contain **U+202F** (narrow no-break space) missing from Montserrat_14 | `sanitizeAscii()` ships (transcript stays ASCII for any provider); keep as a fixture note |
+| 6 | v1.5.x (fixed) | `401` / `400 Missing or invalid Authorization header` | missing/expired **Bearer** key (or auth header not sent to a non-Groq base) | `Bearer ` prefix + per-step keys ship; classify `401/403` as `AI_RES_MISCONFIG` — **do NOT retry**, surface "check key" |
+
+**Takeaway for the failover work (C1/C3):** the transport-refusal case (row 1 = `HTTP -1`) is the
+one the wiring must actually prove — a healthy WAN with a refusing provider must skip that provider,
+cool it down, try the next chain member, and complete the session within the THINK budget. Rows 2–6
+are already-fixed historicals to guard against.

@@ -144,6 +144,11 @@ TFT_eSPI tft = TFT_eSPI();
 #define AI_STT_AZURE_KEY MODEL_KEY_AZURE
 #endif
 #define AI_SYS_PROMPT "You are a friendly assistant on a small embedded device. Reply in one or two short sentences."
+// C1 failover policy (ROADMAP-voice §5, `allowPaid=false`): never auto-spend.
+// The failover loops skip PAID fallbacks when false. Today's three tier
+// primaries are all free (groq + the openrouter `:free` rotation), so this is
+// the safety gate for the future paid backup (ROADMAP-hardening C3).
+#define AI_ALLOW_PAID 0
 // Baked-in Groq endpoint (public URL). The dev key comes from the git-ignored
 // src/secrets.h (MODEL_KEY_GROQ) — no real key is ever committed. The runtime
 // `api`/`key` serial commands override these and persist to NVS, so the defaults
@@ -180,7 +185,7 @@ static char   g_jobUrl[256]    = "";     // last job target (for status/logs)
 static char   g_apiBase[AI_BASE_LEN] = AI_API_BASE;   // pipeline endpoint (http(s) base)
 static char   g_apiKey[AI_KEY_LEN]   = AI_API_KEY;    // Bearer token ("" = no auth header)
 static char   g_jobUserText[AI_TEXT_LEN]  = "";       // STT output (worker -> loop)
-static char   g_jobReplyText[AI_TEXT_LEN] = "";       // LLM output (worker -> loop)
+static char   g_jobReplyText[AI_REPLY_LEN] = "";       // LLM output (worker -> loop)
 
 // S6 provider-flex: per-step base overrides ("" = use g_apiBase) + model names.
 static char   g_apiStt[AI_BASE_LEN]  = "";            // e.g. Groq (free whisper)
@@ -336,7 +341,7 @@ static void sanitizeAscii(char* s) {
 }
 
 void appendTranscript(const char* line) {
-  char clean[180];
+  char clean[Transcript::kLineLen];
   strncpy(clean, line ? line : "", sizeof(clean) - 1);
   clean[sizeof(clean) - 1] = '\0';
   sanitizeAscii(clean);
@@ -701,6 +706,12 @@ static void netWorker(void* param) {
       // Snapshot the live AI config for THIS job so the pipeline never races the
       // serial commands (single job at a time means this is a plain copy).
       AiPipeCfg cfg;
+      // C1: resolve the registry tier for this job ("" -> default LOW / echo)
+      // and pass the allowPaid policy. `sel` lives on this stack frame and is
+      // only dereferenced inside aiPipeRun below, which runs synchronously.
+      ModelEntry sel = modelByName(g_modelName);
+      cfg.entry    = &sel;
+      cfg.allowPaid = (AI_ALLOW_PAID != 0);
       cfg.apiBase   = g_apiBase;
       cfg.apiStt    = g_apiStt;
       cfg.apiChat   = g_apiChat;
@@ -962,10 +973,33 @@ void runChatCmd(const char* text) {
   int code = ngPost(url, (const uint8_t*)body, (uint32_t)bodyLen,
                     "application/json", g_chatKey[0] ? g_chatKey : g_apiKey,
                     AI_JSON_CAP, &resp, respLen);
-  char out[AI_TEXT_LEN];
+  // Long replies are clipped to the buffer, not discarded (apiJsonStringSoft):
+  // the old `char out[AI_TEXT_LEN]`=112 made any real answer a "no reply".
+  char* out = (char*)malloc(AI_REPLY_LEN);
+  if (!out) {
+    if (resp) free(resp);
+    logLine("AI", "chat: out of memory");
+    return;
+  }
+  bool truncated = false;
   bool ok = (code > 0 && code < 400 && resp &&
-             apiJsonString((const char*)resp, respLen, "content", out, sizeof(out)));
+             apiJsonStringSoft((const char*)resp, respLen, "content",
+                               out, AI_REPLY_LEN, &truncated));
   if (!ok) {
+    const AiResult cls = aiClassify(code);
+    if (aiResultRetryable(cls)) {
+      // C1: the motivating live case — Groq refused with HTTP -1 (transport)
+      // while the WAN was fine. Never surface that as a bare "AI error": say
+      // the class + the fix (wait out the cooldown / insert a key, or a
+      // pipeline session will fail over to the next provider automatically).
+      if (resp) free(resp);
+      char msg[128];
+      snprintf(msg, sizeof(msg), "chat failed (code %d, %s) - provider refused; a record/PTT session fails over to the next provider",
+               code, aiResultName(cls));
+      logLine("AI", msg);
+      free(out);
+      return;
+    }
     // include the server's error body so 400/401/403/404 are self-explanatory
     char msg[128];
     if (resp) {
@@ -983,13 +1017,16 @@ void runChatCmd(const char* text) {
     }
     logLine("AI", msg);
     if (resp) free(resp);
+    free(out);
     return;
   }
   if (resp) free(resp);
+  if (truncated) logLine("AI", "chat reply clipped to buffer");
   logLine("AI", out);
-  char a[AI_TEXT_LEN + 4];
+  char a[Transcript::kLineLen + 4];
   snprintf(a, sizeof(a), "A: %s", out);
   appendTranscript(a);
+  free(out);
 }
 
 // ---------------------------------------------------------------------------
@@ -1206,10 +1243,20 @@ static bool startThinkJob() {
   // HTTPS connect timeouts and then losing to the THINK deadline.
   const char* sttBase = g_apiStt[0] ? g_apiStt : g_apiBase;
   if (!aiHostReachable(sttBase)) {
-    char probe[AI_BASE_LEN + 32];
-    snprintf(probe, sizeof(probe), "host unreachable: %s", sttBase);
+    // A per-provider TCP/TLS refusal (the live Groq `HTTP -1` on a healthy WAN,
+    // 2026-11-29) looks IDENTICAL to a dead WAN at the probe level. Distinguish
+    // by probing an independent well-known host: if THAT is reachable the WAN
+    // is fine, the refusing provider is the problem, and the STT failover chain
+    // should be allowed to start.
+    if (!aiHostReachable(NET_PING_URL)) {
+      char probe[AI_BASE_LEN + 32];
+      snprintf(probe, sizeof(probe), "host unreachable: %s (WAN probe failed too)", sttBase);
+      logLine("NET", probe);
+      return false;
+    }
+    char probe[AI_BASE_LEN + 48];
+    snprintf(probe, sizeof(probe), "primary STT host refused (%s) but WAN up - STT failover will try next provider", sttBase);
     logLine("NET", probe);
-    return false;
   }
   {  // arm the crash sentinel + record pre-TLS heap so a reset is attributable
     g_rtcInJob = 1;
@@ -1314,7 +1361,7 @@ static void pollThinkNetResult() {
              (unsigned)audioWavLen(),
              bps ? (double)wif.dataSize / (double)bps : 0.0);
     logLine("AI", msg);
-    char u[AI_TEXT_LEN + 4], a[AI_TEXT_LEN + 16];
+    char u[AI_TEXT_LEN + 4], a[Transcript::kLineLen + 32];
     snprintf(u, sizeof(u), "U: %s", g_jobUserText);   // STT transcript (cyan)
     if (g_modelName[0])                                // Phase 2: show which tier replied
       snprintf(a, sizeof(a), "A: (%s) %s", g_modelName, g_jobReplyText);
@@ -1335,8 +1382,16 @@ static void pollThinkNetResult() {
       logLine("AI", m2);
     }
     if (reply) free(reply);
-    char msg[56];
-    snprintf(msg, sizeof(msg), "AI error (code %d) - no reply", code);
+    // C1: keep the failure class in the user-visible message. A TRANSPORT result
+    // (e.g. HTTP -1 connection refused after every eligible provider failed) is
+    // "unreachable/refused", NOT a cryptic "error" — and with failover wired it
+    // only reaches here after the whole chain has genuinely failed.
+    char msg[64];
+    const AiResult cls = aiClassify(code);
+    if (aiResultRetryable(cls))
+      snprintf(msg, sizeof(msg), "AI unreachable (code %d, %s) - all providers failed", code, aiResultName(cls));
+    else
+      snprintf(msg, sizeof(msg), "AI error (code %d) - no reply", code);
     abortSession(msg, now);               // flash warning on the TFT + IDLE
     return;                               // machine already forced to IDLE
   }
@@ -1666,6 +1721,22 @@ void printBootInfo() {
   Serial.println("==============================");
 }
 
+// `buffers`: report THIS build's AI buffer tuning (src/ai_buffers.h) in plain
+// language. Tuning is a compile-time act: edit ai_buffers.h -> rebuild -> flash;
+// the compile checks refuse impossible values. This command shows the result so
+// you never have to guess what a build is configured with.
+void runBuffersCmd() {
+  Serial.println("--- AI buffer tuning (compiled in; edit src/ai_buffers.h) ---");
+  Serial.printf("what you said - STT text   : %u chars\n", (unsigned)AI_TEXT_LEN);
+  Serial.printf("written answer - MAX       : %u chars   <- the master knob\n", (unsigned)AI_REPLY_LEN);
+  Serial.printf("LLM JSON reply body        : %u B (derived: reply x2 + framing)\n", (unsigned)AI_JSON_CAP);
+  Serial.printf("spoken answer - MAX        : %u chars\n", (unsigned)AI_TTS_CHARS);
+  Serial.printf("TTS audio WAV - MAX        : %u B  (~%u s of 16 kHz mono)\n",
+                (unsigned)AI_TTS_WAV_CAP, (unsigned)(AI_TTS_WAV_CAP / 32000UL));
+  Serial.println("To tune: change a number in src/ai_buffers.h, rebuild, flash.");
+  Serial.println("Every setting is checked at compile time - a bad combo won't build.");
+}
+
 void printHelp() {
   Serial.println("S6 assistant commands:");
   Serial.println("  wifi     - join Wi-Fi (retry after a drop)");
@@ -1697,6 +1768,7 @@ void printHelp() {
   Serial.println("  batt     - read battery once");
   Serial.println("  info     - boot info");
   Serial.println("  version  - firmware version of THIS build (dev rule 4)");
+  Serial.println("  buffers  - show AI buffer tuning (written/spoken reply sizes)");
   Serial.println("  log      - dump on-board log ring (last 48 lines, newest first)");
   Serial.println("  help     - this list");
   Serial.println("Also: BOOT tap = scroll chat (read older); BOOT hold = push-to-talk");
@@ -1802,6 +1874,7 @@ void handleSerial() {
           case CMD_BATT:   readBattery(); printBattery(); break;
           case CMD_INFO:   printBootInfo(); break;
           case CMD_VERSION: Serial.printf("Firmware version: %s\n", fwVersionLine()); break;
+          case CMD_BUFFERS: runBuffersCmd(); break;
           case CMD_LOG:    printLogCmd(); break;
           case CMD_HELP:   printHelp(); break;
           case CMD_RECORD: if (g_audioOk) runRecordCmd(); else logLine("AUDIO", "audio unavailable"); break;

@@ -13,6 +13,8 @@
 #include <vector>
 #include "../../src/api.cpp"
 #include "../../src/wav.cpp"
+#include "../../src/model_registry.cpp"
+#include "../../src/ai_client.cpp"
 #include "../../src/ai_pipe.cpp"
 
 // ===========================================================================
@@ -32,8 +34,22 @@ enum MockMode {
   M_OK,          // every hop 200 + well-formed
   M_STT_401,     // STT 401 {"error":"Unauthorized"}
   M_STT_EMPTY,   // STT 200 {} (no "text"/DisplayText/transcript key)
+  M_STT_OVERFLOW,// STT 200 with a transcript LONGER than AI_TEXT_LEN (limit: -921)
   M_LLM_429,     // LLM 429 {"error":"rate limited"}
+  M_LLM_LONG,    // LLM 200 with a 10000-char content (clipped to AI_REPLY_LEN)
+  M_LLM_EXACT,   // LLM 200 content == AI_REPLY_LEN-1 (exact fit, NOT clipped)
+  M_LLM_BODY_TRUNC, // LLM 200 body cut mid-string (transport cap: real failure -933)
   M_TTS_SHORT,   // TTS 200 with a body below the minimum playable length
+  M_TTS_JUST_SMALL, // TTS 200 with exactly kWavHeaderSize+16 bytes (reject boundary)
+  M_TTS_JUST_BIG,   // TTS 200 with exactly kWavHeaderSize+17 bytes (accept boundary)
+  M_TTS_MAX,     // TTS 200 with a WAV filling AI_TTS_WAV_CAP exactly (2 MB)
+  // C1 failover trigger modes: the PRIMARY STT adapter fails retryable and the
+  // fallback adapters answer normally (or all fail) — proves the wiring drives
+  // aiClassify + aiNextSttEligible from device code.
+  M_STT_GROQ_429,      // OpenAI-multipart STT -> 429 ; azure/gcp -> 200
+  M_STT_TRANSPORT,     // OpenAI-multipart STT -> -1 (HTTP -1) ; azure/gcp -> 200
+  M_STT_TRANSPORT_ALL, // every STT adapter -> -1 (whole chain refuses)
+  M_LLM_TRANSPORT,     // LLM -> -1 (transport refusal, the live Groq case)
 };
 static MockMode gMode = M_OK;
 struct Call { std::string url; size_t bodyLen; };
@@ -62,6 +78,29 @@ static int mockRequest(const char* url, uint32_t bodyLen, uint32_t cap,
     switch (gMode) {
       case M_STT_401:   *out = clone("{\"error\":\"Unauthorized\"}", &n); outLen = n; return 401;
       case M_STT_EMPTY: *out = clone("{}", &n);                           outLen = n; return 200;
+      case M_STT_OVERFLOW: {
+        // Transcript LONGER than the 112-char STT buffer: the input side is
+        // strict on purpose (never silently truncate the USER's own question),
+        // so the pipeline must refuse with -921, not deliver a cut question to
+        // the LLM. (B4 limit test.)
+        std::string s = "{\"text\":\"";
+        for (int i = 0; i < 500; i++) s += (char)('a' + (i % 26));
+        s += "\"}";
+        *out = clone(s.c_str(), &n); outLen = n; return 200;
+      }
+      case M_STT_GROQ_429:
+        if (isOpenAiStt) { *out = clone("{\"error\":\"rate limited\"}", &n); outLen = n; return 429; }
+        // azure/gcp answer normally here: the whole point is the hop FAILS OVER.
+        *out = clone(isAzureStt ? "{\"DisplayText\":\"bonjour tout le monde\"}"
+                                : "{\"transcript\":\"hello from gcp\"}", &n);
+        outLen = n; return 200;
+      case M_STT_TRANSPORT:
+        if (isOpenAiStt) return -1;      // the live Groq HTTP -1 connection refusal
+        *out = clone(isAzureStt ? "{\"DisplayText\":\"bonjour tout le monde\"}"
+                                : "{\"transcript\":\"hello from gcp\"}", &n);
+        outLen = n; return 200;
+      case M_STT_TRANSPORT_ALL:
+        return -1;                       // whole chain refuses: raw code must survive
       default: {
         if (isAzureStt) *out = clone("{\"DisplayText\":\"bonjour tout le monde\"}", &n);
         else if (isGcpStt) *out = clone("{\"transcript\":\"hello from gcp\"}", &n);
@@ -72,7 +111,33 @@ static int mockRequest(const char* url, uint32_t bodyLen, uint32_t cap,
     }
   }
   if (isLlm) {
+    if (gMode == M_LLM_TRANSPORT) return -1;   // C1: the live Groq HTTP -1 refusal
     if (gMode == M_LLM_429) { *out = clone("{\"error\":\"rate limited\"}", &n); outLen = n; return 429; }
+    if (gMode == M_LLM_LONG) {
+      // A 10000-char answer: far past AI_REPLY_LEN (8192) + the TTS speak clip
+      // (AI_TTS_CHARS). Exercises BOTH truncation boundaries end-to-end.
+      std::string s = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"";
+      for (int i = 0; i < 10000; i++) s += (char)('a' + (i % 26));
+      s += "\"}}]}";
+      *out = clone(s.c_str(), &n); outLen = n; return 200;
+    }
+    if (gMode == M_LLM_EXACT) {
+      // content is EXACTLY AI_REPLY_LEN-1 chars - a perfect fit, so the parser
+      // must report it COMPLETE (no false "clipped" log). (v1.8.1 + B4 limit.)
+      std::string s = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"";
+      for (int i = 0; i < (int)AI_REPLY_LEN - 1; i++) s += 'q';
+      s += "\"}}]}";
+      *out = clone(s.c_str(), &n); outLen = n; return 200;
+    }
+    if (gMode == M_LLM_BODY_TRUNC) {
+      // Body that a too-small transport cap would cut: the JSON never closes.
+      // The soft parser must NOT mask this as a length clip - it is a genuinely
+      // damaged reply and must fail with -933. (B4 limit test.)
+      std::string s = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"";
+      for (int i = 0; i < 200; i++) s += 'x';
+      // no closing quotes / braces: the download was cut mid-value
+      *out = clone(s.c_str(), &n); outLen = n; return 200;
+    }
     *out = clone("{\"choices\":[{\"message\":{\"role\":\"assistant\","
                  "\"content\":\"The capital of France is Paris.\"}}]}", &n);
     outLen = n;
@@ -84,6 +149,27 @@ static int mockRequest(const char* url, uint32_t bodyLen, uint32_t cap,
       memset(*out, 0, 40);
       outLen = 40;
       return 200;
+    }
+    if (gMode == M_TTS_JUST_SMALL) {                 // EXACTLY at the reject boundary
+      const uint32_t total = kWavHeaderSize + 16;    // guard rejects <= this
+      uint8_t* w = (uint8_t*)malloc(total);
+      memset(w, 0, total);
+      wavBuildHeader(w, 16000, 1, 16, 16);
+      *out = w; outLen = total; return 200;
+    }
+    if (gMode == M_TTS_JUST_BIG) {                   // ONE byte over the boundary: accepted
+      const uint32_t total = kWavHeaderSize + 17;
+      uint8_t* w = (uint8_t*)malloc(total);
+      memset(w, 0, total);
+      wavBuildHeader(w, 16000, 1, 16, 17);
+      *out = w; outLen = total; return 200;
+    }
+    if (gMode == M_TTS_MAX) {                        // a WAV filling AI_TTS_WAV_CAP exactly (2 MB)
+      const uint32_t dat = AI_TTS_WAV_CAP - kWavHeaderSize;
+      uint8_t* w = (uint8_t*)malloc(AI_TTS_WAV_CAP);
+      memset(w, 0, AI_TTS_WAV_CAP);
+      wavBuildHeader(w, 16000, 1, 16, dat);
+      *out = w; outLen = AI_TTS_WAV_CAP; return 200;
     }
     const uint32_t dat = 6400;
     const uint32_t total = kWavHeaderSize + dat;
@@ -129,6 +215,7 @@ static AiPipeCfg baseCfg() {
   AiPipeCfg c{};
   c.apiBase   = "https://api.groq.com/openai/v1";
   c.sttProv   = "";
+  c.sttRegion = "westus";             // non-empty: apiAzureSttUrl() needs it
   c.aiKey     = "gsk_TEST";
   c.sttModel  = "whisper-large-v3-turbo";
   c.chatModel = "openai/gpt-oss-20b";
@@ -136,6 +223,9 @@ static AiPipeCfg baseCfg() {
   c.ttsVoice  = "troy";
   c.sysPrompt = "You are a friendly assistant.";
   c.azureKey  = "AZURE_SPEECH_KEY";
+  // C1: default to the registry LOW tier (null -> echo) + the free-policy gate.
+  c.entry     = nullptr;
+  c.allowPaid = false;
   return c;
 }
 
@@ -147,9 +237,11 @@ static void makeWav(uint8_t* buf, uint32_t* len) {
 }
 
 // Runs the REAL pipeline against the mock transport; returns the HTTP/code.
+// `rtcOut` (nullable) receives the RTC crash-sentinel bytes the pipeline stamps
+// per hop ("STT"/"LLM"/"TTS"), so tests can assert the sentinel is correct.
 static int run(MockMode mode, AiPipeCfg cfg,
                char* user, size_t ucap, char* reply, size_t rcap,
-               uint8_t** wavOut, uint32_t& wavLen) {
+               uint8_t** wavOut, uint32_t& wavLen, char* rtcOut = nullptr) {
   gMode = mode;
   gCalls.clear();
   gLogs.clear();
@@ -165,6 +257,7 @@ static int run(MockMode mode, AiPipeCfg cfg,
   const int code = aiPipeRun(cfg, hop, rtc, mockLog, plat, http,
                              wavbuf, wavLenIn,
                              user, ucap, reply, rcap, wavOut, wavLen);
+  if (rtcOut) { rtcOut[0] = rtc[0]; rtcOut[1] = rtc[1]; rtcOut[2] = rtc[2]; rtcOut[3] = rtc[3]; }
   return code;
 }
 
@@ -191,8 +284,8 @@ void test_pipeline_openai_ok(void) {
   TEST_ASSERT_TRUE(logHas("STT ok (openai)"));
   TEST_ASSERT_TRUE(logHas("LLM ok"));
   TEST_ASSERT_TRUE(logHas("speech ok"));
-  TEST_ASSERT_TRUE(logHas("pipeline ok in"));
-  TEST_ASSERT_TRUE(logHas("pipeline ok in 49 ms (stt +7, llm +7, tts +7)"));
+  TEST_ASSERT_TRUE(logHas("pipeline ok in"));               // total = real wall clock
+  TEST_ASSERT_TRUE(logHas("(stt +7, llm +7, tts +7)"));    // per-hop stays hop-local
   free(wo);
 }
 
@@ -267,6 +360,100 @@ void test_tts_short_body_rejected(void) {
   TEST_ASSERT_TRUE(logHas("TTS failed: code 200"));
 }
 
+// v1.6.0 regression: a genuinely long reply used to return -933 (the 112-byte
+// extract buffer failed) or -941 (the 1 KB TTS body builder failed). Now: the
+// reply is clipped to AI_REPLY_LEN and everything downstream still completes.
+void test_llm_long_reply_survives_pipeline(void) {
+  char u[AI_TEXT_LEN], r[AI_REPLY_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_LLM_LONG, baseCfg(), u, sizeof(u), r, sizeof(r), &wo, wl);
+
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);          // was -933
+  TEST_ASSERT_EQUAL_UINT32(AI_REPLY_LEN - 1, (uint32_t)strlen(r));  // clipped, kept
+  TEST_ASSERT_TRUE(wo != nullptr);                      // TTS still produced audio
+  TEST_ASSERT_TRUE(wl > kWavHeaderSize);
+  // the TTS hop received a body capped at the provider-safe spoken length
+  TEST_ASSERT_TRUE(gCalls[2].bodyLen < AI_TTS_CHARS * 2 + 256);
+  TEST_ASSERT_TRUE(logHas("LLM reply clipped"));
+  TEST_ASSERT_TRUE(logHas("speak text clipped"));
+  free(wo);
+}
+
+// B4 limit test: an STT transcript LONGER than AI_TEXT_LEN (112) must be refused
+// (-921), NOT silently truncated - the user's own question is never cut before
+// it reaches the LLM.
+void test_stt_transcript_overflow_rejected(void) {
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN], rtc[4];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_STT_OVERFLOW, baseCfg(), u, sizeof(u), r, sizeof(r), &wo, wl, rtc);
+
+  TEST_ASSERT_EQUAL_INT(-921, code);
+  TEST_ASSERT_NULL(wo);
+  TEST_ASSERT_TRUE(logHas("STT failed (openai): code 200"));
+  TEST_ASSERT_EQUAL_STRING("STT", rtc);          // sentinel: died in the STT hop
+}
+
+// B4 limit test: an LLM body truncated by the transport (JSON never closes) is a
+// REAL failure - the soft parser must not mask it as a length clip.
+void test_llm_body_truncated_fails_with_sentinel(void) {
+  char u[AI_TEXT_LEN], r[AI_REPLY_LEN], rtc[4];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_LLM_BODY_TRUNC, baseCfg(), u, sizeof(u), r, sizeof(r), &wo, wl, rtc);
+
+  TEST_ASSERT_EQUAL_INT(-933, code);
+  TEST_ASSERT_NULL(wo);
+  TEST_ASSERT_TRUE(logHas("LLM failed: code 200"));
+  TEST_ASSERT_FALSE(logHas("LLM reply clipped"));   // truncation is NOT a clip
+  TEST_ASSERT_EQUAL_STRING("LLM", rtc);             // sentinel: died in the LLM hop
+}
+
+// A reply that fills the reply buffer EXACTLY (AI_REPLY_LEN-1 chars) is complete,
+// not clipped: no truncation log, and the whole text survives to the TTS hop.
+void test_llm_reply_exact_fill(void) {
+  char u[AI_TEXT_LEN], r[AI_REPLY_LEN], rtc[4];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_LLM_EXACT, baseCfg(), u, sizeof(u), r, sizeof(r), &wo, wl, rtc);
+
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);
+  TEST_ASSERT_EQUAL_UINT32(AI_REPLY_LEN - 1, (uint32_t)strlen(r));
+  TEST_ASSERT_FALSE(logHas("LLM reply clipped"));   // exact fit is NOT a clip
+  TEST_ASSERT_TRUE(wo != nullptr);
+  TEST_ASSERT_EQUAL_STRING("TTS", rtc);             // sentinel: finished at the TTS hop
+  free(wo);
+}
+
+// B4 limit test: the exact min-playable boundary of the TTS reply. The guard
+// rejects ttsLen <= kWavHeaderSize+16, so 44+16 must fail (-943) and 44+17 must
+// pass (200).
+void test_tts_min_playable_boundary(void) {
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  int code = run(M_TTS_JUST_SMALL, baseCfg(), u, sizeof(u), r, sizeof(r), &wo, wl);
+  TEST_ASSERT_EQUAL_INT(-943, code);
+  TEST_ASSERT_NULL(wo);
+  TEST_ASSERT_TRUE(logHas("TTS failed: code 200"));
+
+  code = run(M_TTS_JUST_BIG, baseCfg(), u, sizeof(u), r, sizeof(r), &wo, wl);
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);
+  TEST_ASSERT_TRUE(wo != nullptr);
+  TEST_ASSERT_EQUAL_UINT32(kWavHeaderSize + 17, wl);
+  free(wo);
+}
+
+// The BIG end of the voice cap: a WAV that fills AI_TTS_WAV_CAP (2 MB) exactly
+// must be accepted. Proves the 2 MB buffer math end-to-end (ASan checks every
+// byte; if an off-by-one wrote past the cap, the gate fails).
+void test_tts_wav_at_max_cap_accepted(void) {
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_TTS_MAX, baseCfg(), u, sizeof(u), r, sizeof(r), &wo, wl);
+
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);
+  TEST_ASSERT_TRUE(wo != nullptr);
+  TEST_ASSERT_EQUAL_UINT32(AI_TTS_WAV_CAP, wl);
+  free(wo);
+}
+
 void test_hop_logging_has_per_hop_timings(void) {
   char u[AI_TEXT_LEN], r[AI_TEXT_LEN];
   uint8_t* wo = nullptr; uint32_t wl = 0;
@@ -278,7 +465,8 @@ void test_hop_logging_has_per_hop_timings(void) {
   TEST_ASSERT_TRUE(logHas("STT ok (openai): code 200 | +7 ms"));
   TEST_ASSERT_TRUE(logHas("LLM ok: code 200 | +7 ms"));
   TEST_ASSERT_TRUE(logHas("speech ok: 6444 B wav | +7 ms"));
-  TEST_ASSERT_TRUE(logHas("pipeline ok in 49 ms (stt +7, llm +7, tts +7)"));
+  TEST_ASSERT_TRUE(logHas("pipeline ok in"));               // total = real wall clock
+  TEST_ASSERT_TRUE(logHas("(stt +7, llm +7, tts +7)"));    // per-hop stays hop-local
   free(wo);
 }
 
@@ -315,7 +503,129 @@ void test_no_hop_run_when_transport_absent(void) {
   TEST_ASSERT_TRUE(code < 0);                       // no crash, clean negative code
 }
 
-// Unity expects setUp/tearDown to be defined when running custom-main suites
+// ===========================================================================
+// C1 failover wiring (ROADMAP-hardening Track C): the STT hop must drive
+// aiClassify + aiNextEligible + cooldowns from the REAL pipeline code (device
+// code on the build) and complete the session when the primary is refused.
+// ===========================================================================
+
+// A simulated STT 429 on the primary (groq / OpenAI-multipart) FAILS OVER to
+// azure and the full STT->LLM->TTS session completes.
+void test_stt_429_fails_over_to_azure(void) {
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_STT_GROQ_429, baseCfg(), u, sizeof(u), r, sizeof(r), &wo, wl);
+
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);              // session completes
+  TEST_ASSERT_EQUAL_UINT32(4, gCalls.size());               // groq(429)+azure+llm+tts
+  TEST_ASSERT_TRUE(gCalls[0].url.find("api.groq.com") != std::string::npos);
+  TEST_ASSERT_TRUE(gCalls[1].url.find("stt.speech.microsoft.com") != std::string::npos);
+  TEST_ASSERT_TRUE(logHas("STT failed (openai): code 429"));    // attempt was logged
+  TEST_ASSERT_TRUE(logHas("failover: STT groq failed (retryable)"));
+  TEST_ASSERT_TRUE(logHas("STT ok (azure)"));                   // azure answered
+  TEST_ASSERT_EQUAL_STRING("bonjour tout le monde", u);
+  free(wo);
+}
+
+// A simulated TRANSPORT refusal (HTTP -1 = AI_RES_TRANSPORT) on the primary is
+// the live Groq `connection refused` case (2026-11-29): it must also fail over.
+void test_stt_transport_refusal_fails_over_to_azure(void) {
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_STT_TRANSPORT, baseCfg(), u, sizeof(u), r, sizeof(r), &wo, wl);
+
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);              // session completes
+  TEST_ASSERT_TRUE(gCalls[1].url.find("stt.speech.microsoft.com") != std::string::npos);
+  TEST_ASSERT_TRUE(logHas("failover: STT groq failed (transport)"));
+  TEST_ASSERT_TRUE(logHas("STT ok (azure)"));
+  free(wo);
+}
+
+// When EVERY eligible STT adapter is refused, the raw transport code (-1)
+// surfaces — never a fabricated -9xx — and each hop's failover is logged.
+void test_stt_all_candidates_refused_returns_transport(void) {
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_STT_TRANSPORT_ALL, baseCfg(), u, sizeof(u), r, sizeof(r), &wo, wl);
+
+  TEST_ASSERT_EQUAL_INT(-1, code);
+  TEST_ASSERT_NULL(wo);
+  TEST_ASSERT_TRUE(logHas("failover: STT groq failed (transport)"));
+  TEST_ASSERT_TRUE(logHas("failover: STT azure failed (transport)"));
+  TEST_ASSERT_TRUE(logHas("failover: STT gcp failed (transport)"));
+}
+
+// An LLM transport refusal (`HTTP -1`) is classified retryable, the provider is
+// cooled down, and the raw code surfaces — never a fabricated -9xx.
+void test_llm_transport_surfaces_cleanly(void) {
+  char u[AI_TEXT_LEN], r[AI_REPLY_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_LLM_TRANSPORT, baseCfg(), u, sizeof(u), r, sizeof(r), &wo, wl);
+
+  TEST_ASSERT_EQUAL_INT(-1, code);
+  TEST_ASSERT_NULL(wo);
+  TEST_ASSERT_TRUE(logHas("LLM failed: code -1"));
+  TEST_ASSERT_TRUE(logHas("failover: LLM groq retryable (transport)"));
+}
+
+// The tier entry routes each step through aiEndpointFor: oracle -> STT stays on
+// Groq, LLM goes to OpenRouter, TTS follows the tier (Groq backbone).
+void test_tier_entry_routes_llm_to_its_provider(void) {
+  static ModelEntry oracle = modelByName("oracle");
+  AiPipeCfg cfg = baseCfg();
+  cfg.entry    = &oracle;
+  cfg.apiChat  = "https://openrouter.ai/api/v1";
+  cfg.chatKey  = "sk-or-test";
+  cfg.chatModel = oracle.llm;                     // nvidia/...:free
+  char u[AI_TEXT_LEN], r[AI_REPLY_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_OK, cfg, u, sizeof(u), r, sizeof(r), &wo, wl);
+
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);
+  TEST_ASSERT_TRUE(gCalls[0].url.find("api.groq.com") != std::string::npos);   // STT stays Groq
+  TEST_ASSERT_TRUE(gCalls[1].url.find("openrouter.ai") != std::string::npos);  // LLM on OpenRouter
+  TEST_ASSERT_TRUE(gCalls[2].url.find("/audio/speech") != std::string::npos);
+  free(wo);
+}
+
+// The oracle tier's `:free` primary stays ELIGIBLE under allowPaid=false (the
+// model gate, not the provider gate). (Host test guards the C1 policy.)
+void test_oracle_free_model_eligible_under_allow_paid_false(void) {
+  static ModelEntry oracle = modelByName("oracle");
+  AiPipeCfg cfg = baseCfg();
+  cfg.entry    = &oracle;
+  cfg.apiChat  = "https://openrouter.ai/api/v1";
+  cfg.chatKey  = "sk-or-test";
+  cfg.chatModel = oracle.llm;
+  cfg.allowPaid = false;
+  char u[AI_TEXT_LEN], r[AI_REPLY_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_OK, cfg, u, sizeof(u), r, sizeof(r), &wo, wl);
+
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);
+  TEST_ASSERT_TRUE(gCalls[1].url.find("openrouter.ai") != std::string::npos);
+  free(wo);
+}
+
+// A PAID LLM model (the future C3 backup, deepseek) is GATED by allowPaid=false
+// BEFORE any network call: clean -934, no request ever leaves the chip.
+void test_paid_llm_model_gated_when_allow_paid_false(void) {
+  static ModelEntry oracle = modelByName("oracle");
+  AiPipeCfg cfg = baseCfg();
+  cfg.entry     = &oracle;
+  cfg.chatKey   = "sk-or-test";
+  cfg.chatModel = "deepseek/deepseek-v4-flash";   // the paid backup (ai-chain.json)
+  char u[AI_TEXT_LEN], r[AI_REPLY_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_OK, cfg, u, sizeof(u), r, sizeof(r), &wo, wl);
+
+  TEST_ASSERT_EQUAL_INT(-934, code);
+  TEST_ASSERT_NULL(wo);
+  TEST_ASSERT_TRUE(logHas("no eligible provider"));
+  TEST_ASSERT_EQUAL_UINT32(1, gCalls.size());     // STT ran, LLM never attempted
+}
+
+
 // (the lib's non-stub build references them strongly). Empty is correct: this
 // suite keeps all state in file-scope globals that each `run()` call resets.
 void setUp(void) {}
@@ -328,10 +638,24 @@ int main(int argc, char** argv) {
   RUN_TEST(test_pipeline_gcp_ok);
   RUN_TEST(test_stt_401_rejected_with_snippet);
   RUN_TEST(test_stt_missing_text_rejected);
+  RUN_TEST(test_stt_transcript_overflow_rejected);
   RUN_TEST(test_llm_429_surfaces_code_and_body);
+  RUN_TEST(test_llm_long_reply_survives_pipeline);
+  RUN_TEST(test_llm_body_truncated_fails_with_sentinel);
+  RUN_TEST(test_llm_reply_exact_fill);
   RUN_TEST(test_tts_short_body_rejected);
+  RUN_TEST(test_tts_min_playable_boundary);
+  RUN_TEST(test_tts_wav_at_max_cap_accepted);
   RUN_TEST(test_hop_logging_has_per_hop_timings);
   RUN_TEST(test_input_wav_is_uploaded_header_and_all);
   RUN_TEST(test_no_hop_run_when_transport_absent);
+  // C1 failover wiring
+  RUN_TEST(test_stt_429_fails_over_to_azure);
+  RUN_TEST(test_stt_transport_refusal_fails_over_to_azure);
+  RUN_TEST(test_stt_all_candidates_refused_returns_transport);
+  RUN_TEST(test_llm_transport_surfaces_cleanly);
+  RUN_TEST(test_tier_entry_routes_llm_to_its_provider);
+  RUN_TEST(test_oracle_free_model_eligible_under_allow_paid_false);
+  RUN_TEST(test_paid_llm_model_gated_when_allow_paid_false);
   return UNITY_END();
 }

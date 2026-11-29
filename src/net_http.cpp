@@ -7,6 +7,7 @@
 #include "uri.h"
 #include "multipart.h"
 #include "dechunk.h"            // pure chunked-TE decoder (ROADMAP-hardening B1)
+#include "ai_buffers.h"         // AI_TTS_WAV_CAP — the one tuning surface (voice output cap)
 #include <cstring>
 
 // HTTP transport layer moved out of main.cpp (2026-11-29). All timeouts and
@@ -23,7 +24,7 @@ const uint32_t kAiHopTimeoutMs = 10000UL;   // PER AI HOP budget - FAIL FAST
 const char kUA[] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
                    " (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 const uint32_t kMaxGetBytes  = 8 * 1024UL;
-const uint32_t kMaxRespBytes = 512 * 1024UL;
+const uint32_t kMaxRespBytes = AI_TTS_WAV_CAP;   // AI audio (WAV) replies — tuned in ai_buffers.h
 const char kField[]  = "file";
 const char kFile[]   = "speech.wav";
 const char kCtype[]  = "audio/wav";

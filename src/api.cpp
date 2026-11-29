@@ -21,12 +21,27 @@ bool hasFramingByte(const char* s) {
 
 // Value of a JSON string already past the opening quote (json[i] == first char
 // after '"'). Reads a possibly-escaped string into out. Returns the index just
-// past the closing quote, or 0 on an unterminated/too-long string.
-size_t readJsonStringValue(const char* json, size_t len, size_t i,
-                           char* out, size_t cap) {
+// past the closing quote on success; SIZE_MAX when the value is longer than
+// `cap` (out holds a NUL-terminated clip, *truncated = true); or 0 when the
+// input ended before the closing quote (unterminated body - a hard failure).
+size_t readJsonStringValueEx(const char* json, size_t len, size_t i,
+                             char* out, size_t cap, bool& truncated) {
   size_t o = 0;
   bool inEsc = false;
-  while (i < len && o + 1 < cap) {
+  while (i < len) {
+    if (o + 1 >= cap) {
+      // Buffer full. If the value ends RIGHT HERE (this char is a non-escaped
+      // closing quote), it is an EXACT fit - complete, NOT truncated. Only when
+      // more value content follows do we clip and report JG_TRUNCATED (v1.8.1:
+      // an exactly-fitting reply must not be logged as "clipped").
+      if (!inEsc && json[i] == '"') {
+        out[o] = '\0';
+        return i + 1;                          // index just past the closing quote
+      }
+      out[o] = '\0';
+      truncated = true;
+      return SIZE_MAX;
+    }
     char c = json[i++];
     if (inEsc) {
       switch (c) {
@@ -48,7 +63,44 @@ size_t readJsonStringValue(const char* json, size_t len, size_t i,
       out[o++] = c;
     }
   }
-  return 0;  // unterminated or ran out of room
+  return 0;  // unterminated (input exhausted before the closing quote)
+}
+
+enum JsonGet { JG_NONE = 0, JG_OK = 1, JG_TRUNCATED = 2 };
+
+// Locate the first `"key":` and copy its string value into out. JG_TRUNCATED
+// means the value was longer than cap (out has a clip sized to fit).
+JsonGet jsonGetString(const char* json, size_t len, const char* key,
+                      char* out, size_t cap) {
+  if (!json || !key || !out || cap == 0) return JG_NONE;
+  size_t klen = strlen(key);
+  if (klen == 0 || len == 0) return JG_NONE;
+
+  size_t i = 0;
+  while (i + klen + 2 <= len) {
+    if (json[i] == '"' && memcmp(json + i + 1, key, klen) == 0 &&
+        json[i + 1 + klen] == '"') {
+      i += klen + 2;                              // past "key"
+      while (i < len && isspace((unsigned char)json[i])) i++;
+      if (i < len && json[i] == ':') i++;
+      while (i < len && isspace((unsigned char)json[i])) i++;
+      if (i < len && json[i] == '"') {
+        i++;                                       // opening quote
+        bool truncated = false;
+        const size_t end = readJsonStringValueEx(json, len, i, out, cap, truncated);
+        if (end == SIZE_MAX) return JG_TRUNCATED;  // value longer than cap (clip kept)
+        if (end != 0) {
+          char* s = out;
+          while (*s && isspace((unsigned char)*s)) s++;   // trim leading ws too
+          if (s != out) memmove(out, s, strlen(s) + 1);
+          return JG_OK;
+        }
+      }
+      return JG_NONE;  // key present but not a usable string value
+    }
+    i++;
+  }
+  return JG_NONE;
 }
 
 }  // namespace
@@ -143,17 +195,25 @@ bool apiBuildChat(char* out, size_t cap, size_t& outLen,
 bool apiBuildTts(char* out, size_t cap, size_t& outLen,
                  const char* model, const char* voice, const char* text) {
   if (!out || !model || !voice || !text) return false;
-  char txtEsc[1024] = "";
-  if (apiJsonEscape(text, txtEsc, sizeof(txtEsc)) >= sizeof(txtEsc) - 1) return false;
+  // Built INCREMENTALLY (no fixed 1 KB intermediate escape buffer): the body
+  // grows with the text, so the caller can synthesize long replies up to its
+  // own buffer cap (ai_pipe.cpp builds the TTS body in PSRAM). The old fixed
+  // txtEsc[1024] capped the spoken text at ~900 chars and returned -941 above.
   // sample_rate:16000 keeps the TTS WAV at the board's 16 kHz I2S rate. Groq's
   // Orpheus defaults to 24 kHz, which would play 1.5x too fast on the device.
-  int n = snprintf(out, cap,
-                   "{\"model\":\"%s\",\"input\":\"%s\","
-                   "\"voice\":\"%s\",\"response_format\":\"wav\","
-                   "\"sample_rate\":16000}",
-                   model, txtEsc, voice);
+  int n = snprintf(out, cap, "{\"model\":\"%s\",\"input\":\"", model);
   if (n < 0 || (size_t)n >= cap) return false;
-  outLen = (size_t)n;
+  size_t o = (size_t)n;
+  const size_t escCap = cap - o;
+  const size_t escLen = apiJsonEscape(text, out + o, escCap);
+  if (escLen >= escCap) return false;             // escaped text (or its NUL) didn't fit
+  o += escLen;                                    // apiJsonEscape NUL-terminates inside
+  n = snprintf(out + o, cap - o,
+               "\",\"voice\":\"%s\",\"response_format\":\"wav\",\"sample_rate\":16000}",
+               voice);
+  if (n < 0 || (size_t)n >= cap - o) return false;
+  o += (size_t)n;
+  outLen = o;
   return true;
 }
 
@@ -163,33 +223,14 @@ bool apiBuildTts(char* out, size_t cap, size_t& outLen,
 
 bool apiJsonString(const char* json, size_t len, const char* key,
                    char* out, size_t cap) {
-  if (!json || !key || !out || cap == 0) return false;
-  size_t klen = strlen(key);
-  if (klen == 0 || len == 0) return false;
+  return jsonGetString(json, len, key, out, cap) == JG_OK;
+}
 
-  size_t i = 0;
-  while (i + klen + 2 <= len) {
-    if (json[i] == '"' && memcmp(json + i + 1, key, klen) == 0 &&
-        json[i + 1 + klen] == '"') {
-      i += klen + 2;                              // past "key"
-      while (i < len && isspace((unsigned char)json[i])) i++;
-      if (i < len && json[i] == ':') i++;
-      while (i < len && isspace((unsigned char)json[i])) i++;
-      if (i < len && json[i] == '"') {
-        i++;                                       // opening quote
-        size_t end = readJsonStringValue(json, len, i, out, cap);
-        if (end != 0) {
-          char* s = out;
-          while (*s && isspace((unsigned char)*s)) s++;   // trim leading ws too
-          if (s != out) memmove(out, s, strlen(s) + 1);
-          return true;
-        }
-      }
-      return false;  // key present but not a usable string value
-    }
-    i++;
-  }
-  return false;
+bool apiJsonStringSoft(const char* json, size_t len, const char* key,
+                       char* out, size_t cap, bool* truncated) {
+  const JsonGet g = jsonGetString(json, len, key, out, cap);
+  if (truncated) *truncated = (g == JG_TRUNCATED);
+  return g == JG_OK || g == JG_TRUNCATED;
 }
 
 // ---------------------------------------------------------------------------

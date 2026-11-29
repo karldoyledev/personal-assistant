@@ -99,6 +99,7 @@ Send-HttpLogCmd "state"  2
 Send-HttpLogCmd "model atlas" 2      # exercises applyModel detail logging
 Send-HttpLogCmd "chat $Chat" $WaitSec
 Send-HttpLogCmd "ping"   6
+Send-HttpLogCmd "buffers" 2           # report the compiled AI buffer tuning
 Send-HttpLogCmd "model echo" 2       # restore default tier (persisted NVS)
 Start-Sleep -Seconds 1
 
@@ -152,6 +153,8 @@ Assert-Log "live LLM reply"     "\[TXT\] A: .+"
 Assert-Log "no chat failure"    "chat failed" -Must $false   # informational if it failed
 Assert-Log "http GET (ping)"    "GET http://example.com/"
 Assert-Log "http GET response"  "GET http://example.com/ -> HTTP 200"
+Assert-Log "buffers command"    "written answer - MAX"       # buffer tuning surface present
+Assert-Log "no AI length error" "LLM failed|-933|-941|AI error \(code -9" -Must $false
 
 Write-Host "--- log saved ---"
 Write-Host ("    " + $outPath)

@@ -39,6 +39,8 @@ void test_classify_misconfig_and_abort(void) {
 
 void test_classify_transport(void) {
   TEST_ASSERT_EQUAL(AI_RES_TRANSPORT, aiClassify(0));    // timeout / offline
+  TEST_ASSERT_EQUAL(AI_RES_TRANSPORT, aiClassify(-1));   // HTTPC_ERROR_CONNECTION_REFUSED
+                                                        // (live Groq refusal, 2026-11-29)
   TEST_ASSERT_EQUAL(AI_RES_TRANSPORT, aiClassify(-21));
   TEST_ASSERT_TRUE(aiResultRetryable(AI_RES_TRANSPORT));
   TEST_ASSERT_EQUAL_STRING("transport", aiResultName(AI_RES_TRANSPORT));
@@ -191,6 +193,64 @@ void test_cooldown_windows(void) {
   TEST_ASSERT_FALSE(aiInCooldown(c, (Provider)77, now + 1));
 }
 
+// ---------------------------------------------------------------------------
+// C1: STT adapter chain + paid policy (ai-chain.json / ROADMAP-voice §5)
+// ---------------------------------------------------------------------------
+
+void test_stt_kind_names(void) {
+  TEST_ASSERT_EQUAL_STRING("groq", aiSttKindName(AI_STT_GROQ));
+  TEST_ASSERT_EQUAL_STRING("azure", aiSttKindName(AI_STT_AZURE));
+  TEST_ASSERT_EQUAL_STRING("gcp", aiSttKindName(AI_STT_GCP));
+}
+
+void test_stt_chain_eligibility(void) {
+  AiSttCandidate chain[3] = {
+    { AI_STT_GROQ,  /*hasKey*/ true,  /*cd*/ false, /*paid*/ false },
+    { AI_STT_AZURE, /*hasKey*/ true,  /*cd*/ false, /*paid*/ false },
+    { AI_STT_GCP,   /*hasKey*/ false, /*cd*/ false, /*paid*/ false },   // no gcp key
+  };
+  TEST_ASSERT_EQUAL(0, aiNextSttEligible(chain, 3, false, -1));
+  TEST_ASSERT_EQUAL(1, aiNextSttEligible(chain, 3, false, 0));
+  TEST_ASSERT_EQUAL(-1, aiNextSttEligible(chain, 3, false, 1));   // gcp skipped (no key)
+  TEST_ASSERT_EQUAL(-1, aiNextSttEligible(NULL, 1, false, -1));
+  TEST_ASSERT_EQUAL(-1, aiNextSttEligible(chain, 0, false, -1));
+}
+
+void test_stt_chain_skips_cooldown_and_paid(void) {
+  AiSttCandidate chain[3] = {
+    { AI_STT_GROQ,  true, /*cd*/ true,  false },   // cooling down -> skipped
+    { AI_STT_AZURE, true, /*cd*/ false, false },
+    { AI_STT_GCP,   true, /*cd*/ false, /*paid*/ true },   // paid, gated
+  };
+  TEST_ASSERT_EQUAL(1, aiNextSttEligible(chain, 3, false, -1));   // azure only
+  TEST_ASSERT_EQUAL(-1, aiNextSttEligible(chain, 3, false, 1));
+  TEST_ASSERT_EQUAL(2, aiNextSttEligible(chain, 3, true, 1));    // allowPaid opens gcp
+}
+
+void test_stt_cooldown_windows(void) {
+  AiSttCooldowns c = {};
+  const uint32_t now = 5000;
+  TEST_ASSERT_FALSE(aiInSttCooldown(c, AI_STT_GROQ, now));
+  aiNoteSttFailure(c, AI_STT_GROQ, now, 10000);
+  TEST_ASSERT_TRUE(aiInSttCooldown(c, AI_STT_GROQ, now + 9999));
+  TEST_ASSERT_FALSE(aiInSttCooldown(c, AI_STT_GROQ, now + 10000));   // expires
+  aiNoteSttFailure(c, (AiSttKind)77, now, 1000);    // out-of-range ignored
+  TEST_ASSERT_FALSE(aiInSttCooldown(c, (AiSttKind)77, now + 1));
+}
+
+void test_provider_paid_policy(void) {
+  TEST_ASSERT_FALSE(aiProviderPaid(Provider::GROQ));
+  TEST_ASSERT_TRUE(aiProviderPaid(Provider::OPENROUTER));   // per-use paid by policy
+  TEST_ASSERT_FALSE(aiProviderPaid(Provider::GEMINI));
+  // The oracle tier's `:free` models are free DESPITE the openrouter default:
+  // aiModelFree() is the model-level override the C1 gate uses.
+  TEST_ASSERT_TRUE(aiModelFree("nvidia/nemotron-3-ultra-550b-a55b:free"));
+  TEST_ASSERT_TRUE(aiModelFree("x:free"));
+  TEST_ASSERT_FALSE(aiModelFree("deepseek/deepseek-v4-flash"));
+  TEST_ASSERT_FALSE(aiModelFree(nullptr));
+  TEST_ASSERT_FALSE(aiModelFree("openai/gpt-oss-20b"));
+}
+
 int main(int argc, char** argv) {
   UNITY_BEGIN();
   RUN_TEST(test_classify_success);
@@ -209,5 +269,11 @@ int main(int argc, char** argv) {
   RUN_TEST(test_next_eligible_skips_gated);
   RUN_TEST(test_next_eligible_skips_cooldown);
   RUN_TEST(test_cooldown_windows);
+  // C1: STT adapter chain + paid policy
+  RUN_TEST(test_stt_kind_names);
+  RUN_TEST(test_stt_chain_eligibility);
+  RUN_TEST(test_stt_chain_skips_cooldown_and_paid);
+  RUN_TEST(test_stt_cooldown_windows);
+  RUN_TEST(test_provider_paid_policy);
   return UNITY_END();
 }

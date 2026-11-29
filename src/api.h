@@ -51,6 +51,14 @@ bool apiBuildTts(char* out, size_t cap, size_t& outLen,
 bool apiJsonString(const char* json, size_t len, const char* key,
                    char* out, size_t cap);
 
+// Lenient variant for the LLM reply: if the value is LONGER than `cap` it is
+// clipped to cap-1 chars (NUL-terminated) and STILL succeeds; *truncated (may
+// be null) reports the clip. Fails only when the key is missing or the value
+// is not a well-formed/terminated string (e.g. the body itself was truncated
+// at the transport cap) - it never fails just because the answer was long.
+bool apiJsonStringSoft(const char* json, size_t len, const char* key,
+                       char* out, size_t cap, bool* truncated);
+
 // ---- endpoint composition: base + path, tolerant of / slashes ----
 bool apiEndpointUrl(const char* base, const char* path, char* out, size_t cap);
 

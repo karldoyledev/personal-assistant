@@ -5,7 +5,9 @@
 class Transcript {
 public:
   static constexpr unsigned kMaxLines = 8;
-  static constexpr unsigned kLineLen  = 48;
+  // Long replies (AI_REPLY_LEN) wrap in the chat label; the ring stores enough
+  // per line that a real answer is actually readable instead of clipped to 47.
+  static constexpr unsigned kLineLen  = 512;
   static constexpr unsigned kTextCap  = kMaxLines * kLineLen + 1;
 
   explicit Transcript(unsigned capacity = 3);

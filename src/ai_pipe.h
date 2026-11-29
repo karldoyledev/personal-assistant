@@ -11,10 +11,14 @@
 // hopName + rtcHope are the live diagnostics main keeps around (g_aiHop / RTC
 // crash sentinel) so the panic-after-reboot tooling keeps working.
 
+// ALL the tunable text/audio buffer sizes live in ai_buffers.h — the ONE place
+// to configure how long the assistant's answers can be (written + spoken), with
+// plain-English comments and compile-time checks. Read it before tuning.
+#include "ai_buffers.h"
+#include "model_registry.h"   // C1: the pipeline resolves per-step endpoints from the tier entry
+
 #define AI_BASE_LEN   160
 #define AI_KEY_LEN    128
-#define AI_TEXT_LEN   112        // STT / LLM text rendered in the chat
-#define AI_JSON_CAP   (32 * 1024UL)   // STT / LLM JSON replies are small
 #define AI_STT_PATH   "/audio/transcriptions"
 #define AI_CHAT_PATH  "/chat/completions"
 #define AI_TTS_PATH   "/audio/speech"
@@ -24,8 +28,8 @@ struct AiPipeCfg {
   const char* apiStt;       // per-step overrides ("" = use apiBase)
   const char* apiChat;
   const char* apiTts;
-  const char* sttProv;      // ""/auto = OpenAI multipart | "azure" | "gcp"
-  const char* sttRegion;    // Azure region (used only with sttProv==azure)
+  const char* sttProv;      // ""/auto = OpenAI multipart | "azure" | "gcp" (forced FIRST in the STT chain)
+  const char* sttRegion;    // Azure region (used only with the azure STT adapter)
   const char* sttKey;       // per-step keys ("" = fall back to aiKey / azure baked)
   const char* chatKey;
   const char* ttsKey;
@@ -35,7 +39,13 @@ struct AiPipeCfg {
   const char* ttsModel;
   const char* ttsVoice;
   const char* sysPrompt;    // LLM system prompt
-  const char* azureKey;     // baked Azure fallback key (sttProv==azure and no sttKey)
+  const char* azureKey;     // baked Azure fallback key (azure STT and no sttKey)
+  // C1 failover wiring (ROADMAP-hardening Track C): the registry tier selected
+  // for THIS job (null = default LOW / echo) drives per-step endpoints via
+  // aiEndpointFor; allowPaid gates paid fallbacks (ROADMAP-voice §5, default
+  // false = never auto-spend).
+  const ModelEntry* entry;
+  bool allowPaid;
 };
 
 using AiLogFn = void (*)(const char* tag, const char* msg);

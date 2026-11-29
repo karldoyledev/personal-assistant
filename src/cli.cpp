@@ -22,6 +22,7 @@ CliCommand cliParse(const char* line) {
   if (strcmp(buf, "batt") == 0)   return CMD_BATT;
   if (strcmp(buf, "info") == 0)   return CMD_INFO;
   if (strcmp(buf, "version") == 0) return CMD_VERSION;
+  if (strcmp(buf, "buffers") == 0) return CMD_BUFFERS;
   if (strcmp(buf, "help") == 0)   return CMD_HELP;
   if (strcmp(buf, "record") == 0) return CMD_RECORD;
   if (strcmp(buf, "play") == 0)   return CMD_PLAY;

@@ -5,6 +5,7 @@
 #include "esp_heap_caps.h"               // heap_caps_malloc / MALLOC_CAP_SPIRAM
 #include "es8311.h"
 #include "audio_level.h"                 // LevelAccum / LevelStats
+#include "resample.h"                    // mono-16 resampler (TTS WAV rate normalization)
 #include <cstring>
 #include <cstdio>
 
@@ -194,6 +195,65 @@ void audioSetWav(const uint8_t* data, uint32_t len) {
   sWavLen = len;
   sInfo = WavInfo();
   if (sWav) wavParse(sWav, sWavLen, sInfo);
+
+  // Normalize to the board's FIXED 16 kHz mono I2S rate before playback. The
+  // TTS request asks the provider for 16 kHz (apiBuildTts sends
+  // sample_rate:16000) but a provider may ignore it / return a different native
+  // rate (Groq/OpenAI default 24 kHz, Gemini 24 kHz, OpenRouter per-model).
+  // Playing a 24 kHz WAV on the fixed 16 kHz I2S would be 1.5x slow and
+  // wrong-pitched — the "assistant sound is slow / not correct" symptom. If the
+  // WAV isn't already mono 16-bit at 16 kHz, downmix (if stereo) + resample so
+  // speed/pitch are correct regardless of what the server actually sent.
+  // (src/resample.h). We ALWAYS log the parsed format so a wrong-rate/odd-shape
+  // reply is diagnosable instead of just sounding broken.
+  if (sWav && sInfo.sampleRate != 0) {
+    const uint32_t srcRate  = sInfo.sampleRate;
+    const uint16_t ch       = sInfo.channels;
+    const uint16_t bits     = sInfo.bitsPerSample;
+    // Number of interleaved frames in the PCM data (16-bit => 2 bytes/sample).
+    const uint32_t srcFrames = (ch && bits) ? sInfo.dataSize / ((bits / 8) * ch) : 0;
+    if ((ch == 1 || ch == 2) && bits == 16 && srcFrames > 0) {
+      if (ch == 1 && srcRate == SAMPLE_RATE) {
+        char m[72];
+        snprintf(m, sizeof(m), "TTS WAV: %lu Hz mono, 16-bit (already board rate)",
+                 (unsigned long)srcRate);
+        aLog("AUDIO", m);
+      } else {
+        // Need downmix (stereo->mono) and/or resample -> normalized mono 16-bit.
+        const uint32_t outSamples =
+          resampleToMonoCount(srcFrames, ch, srcRate, SAMPLE_RATE);
+        const uint32_t newLen = kWavHeaderSize + outSamples * 2;
+        uint8_t* nb = (uint8_t*)heap_caps_malloc(newLen, MALLOC_CAP_SPIRAM);
+        if (!nb) nb = (uint8_t*)malloc(newLen);       // fallback: internal heap
+        if (nb) {
+          wavBuildHeader(nb, SAMPLE_RATE, 1, 16, outSamples * 2);
+          resampleToMono16((const int16_t*)(sWav + sInfo.dataOffset), srcFrames,
+                           ch, srcRate, SAMPLE_RATE,
+                           (int16_t*)(nb + kWavHeaderSize));
+          free(sWav);                                 // drop the original (we own it)
+          sWav = nb;
+          sWavLen = newLen;
+          sInfo = WavInfo();
+          wavParse(sWav, sWavLen, sInfo);
+          char m[88];
+          snprintf(m, sizeof(m),
+                   "TTS WAV normalized %lu Hz x%u ch (%u bit) -> 16 kHz mono (%u B)",
+                   (unsigned long)srcRate, (unsigned)ch, (unsigned)bits,
+                   (unsigned)newLen);
+          aLog("AUDIO", m);
+        } else {
+          aLog("AUDIO", "resample alloc failed - playing at native rate");
+        }
+      }
+    } else {
+      // Not PCM 16-bit mono/stereo: can't normalize; log so the wrong-speed
+      // cause is diagnosable instead of just sounding broken.
+      char m[64];
+      snprintf(m, sizeof(m), "TTS WAV unsupported format (%u ch, %u bit, %lu Hz)",
+               (unsigned)ch, (unsigned)bits, (unsigned long)srcRate);
+      aLog("AUDIO", m);
+    }
+  }
   sPlayPos = 0;
   checkHeapIntegrity("TTS wav swap");
 }

@@ -87,3 +87,34 @@ struct AiCooldowns { uint32_t until[3]; };
 void aiNoteFailure(AiCooldowns& c, Provider p, uint32_t nowMs, uint32_t backoffMs);
 bool aiInCooldown(const AiCooldowns& c, Provider p, uint32_t nowMs);
 void aiClearCooldown(AiCooldowns& c, Provider p);
+
+// ---- STT adapter chain (Data/ai-chain.json `stt.chain`: groq -> azure -> gcp) ----
+// The OpenAI-compatible STT adapter ("groq") AND the two native adapters
+// (azure / gcp) are all built into the firmware, so the STT hop can fail over
+// across all three. They get a separate kind enum because azure/gcp are NOT
+// OpenAI-shaped and are not members of Provider (which describes the tier's
+// LLM provider).
+enum AiSttKind { AI_STT_GROQ = 0, AI_STT_AZURE, AI_STT_GCP };
+const char* aiSttKindName(AiSttKind k);
+
+struct AiSttCandidate {
+  AiSttKind kind;
+  bool hasKey;
+  bool inCooldown;
+  bool paid;
+};
+// Same "first eligible strictly after `after`" rule as aiNextEligible, but for
+// the STT adapter chain. Pass after=-1 to start at the chain head.
+int aiNextSttEligible(const AiSttCandidate* cand, int n, bool allowPaid, int after);
+
+struct AiSttCooldowns { uint32_t until[3]; };   // one window per AiSttKind
+void aiNoteSttFailure(AiSttCooldowns& c, AiSttKind k, uint32_t nowMs, uint32_t backoffMs);
+bool aiInSttCooldown(const AiSttCooldowns& c, AiSttKind k, uint32_t nowMs);
+
+// ---- provider-level paid policy (ROADMAP-voice §5, `allowPaid=false`) ----
+// GROQ + GEMINI are free tiers. OPENROUTER is "per-use paid" in general — EXCEPT
+// its `:free` model rotation (the oracle tier's primary), which aiModelFree()
+// identifies. The paid gate (= skip when allowPaid=false) must therefore apply
+// to the model, not blindly to the provider.
+bool aiProviderPaid(Provider p);
+bool aiModelFree(const char* model);   // true when the model id is a ":free" rotation member

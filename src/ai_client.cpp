@@ -143,3 +143,58 @@ void aiClearCooldown(AiCooldowns& c, Provider p) {
   const size_t i = (size_t)p;
   if (i < sizeof(c.until) / sizeof(c.until[0])) c.until[i] = 0;
 }
+
+// ---------------------------------------------------------------------------
+// STT adapter chain (Data/ai-chain.json `stt.chain` — groq -> azure -> gcp)
+// ---------------------------------------------------------------------------
+
+const char* aiSttKindName(AiSttKind k) {
+  switch (k) {
+    case AI_STT_GROQ:  return "groq";
+    case AI_STT_AZURE: return "azure";
+    case AI_STT_GCP:   return "gcp";
+  }
+  return "?";
+}
+
+int aiNextSttEligible(const AiSttCandidate* cand, int n, bool allowPaid, int after) {
+  if (!cand || n <= 0) return -1;
+  for (int i = after + 1; i < n; i++) {
+    if (!cand[i].hasKey || cand[i].inCooldown) continue;
+    if (cand[i].paid && !allowPaid) continue;
+    return i;
+  }
+  return -1;
+}
+
+void aiNoteSttFailure(AiSttCooldowns& c, AiSttKind k, uint32_t nowMs, uint32_t backoffMs) {
+  const size_t i = (size_t)k;
+  if (i >= sizeof(c.until) / sizeof(c.until[0])) return;
+  c.until[i] = nowMs + backoffMs;
+}
+
+bool aiInSttCooldown(const AiSttCooldowns& c, AiSttKind k, uint32_t nowMs) {
+  const size_t i = (size_t)k;
+  if (i >= sizeof(c.until) / sizeof(c.until[0])) return false;
+  return c.until[i] > nowMs;
+}
+
+// ---------------------------------------------------------------------------
+// paid policy (ROADMAP-voice §5): GROQ/GEMINI free, OPENROUTER per-use paid
+// ---------------------------------------------------------------------------
+
+bool aiProviderPaid(Provider p) {
+  switch (p) {
+    case Provider::GROQ:      return false;
+    case Provider::OPENROUTER: return true;   // per-use priced (its `:free` models excepted)
+    case Provider::GEMINI:    return false;   // free tier (10 req/day reserve)
+  }
+  return false;
+}
+
+bool aiModelFree(const char* model) {
+  if (!model) return false;
+  // OpenRouter marks its free tier with a literal ":free" suffix; anything else
+  // on a paid provider counts as paid for the allowPaid gate.
+  return strstr(model, ":free") != nullptr;
+}

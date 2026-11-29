@@ -23,6 +23,10 @@ tools/tts_blazor/publish/
 **/__pycache__/
 *.py[cod]
 
+# Serial-relay / command-injection scratch files (one owner; never commit)
+*.log
+*.in
+
 # Runtime/API-key files — the lab reads keys.json; never commit a real one
 # (keys.json.example stays tracked: it is the placeholder template).
 **/keys.json
