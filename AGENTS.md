@@ -3,6 +3,22 @@
 > These are the **must-follow** rules for any AI/agent (or human) making changes here.
 > The full project-wide rules + hardware/tooling live in **[docs/FOUNDATION.md](docs/FOUNDATION.md)**;
 > current state + history live in `docs/STATUS.md` / `docs/CHANGELOG.md`. Read those too.
+>
+> **Mandatory first read:** [`./clinerules.md`](.clinerules.md) + the **`memory-bank/`** files
+> (`projectbrief.md`, `productContext.md`, `systemPatterns.md`, `techContext.md`,
+> `activeContext.md`, `progress.md`). This repo uses a **Memory-bank / context-handoff workflow** —
+> read `memory-bank/` at the start of every task, DO NOT re-scan the repo when
+> `systemPatterns.md` already documents the structure, and when context reaches ~80k–100k
+> tokens (or before ending a task) update `activeContext.md` / `progress.md` and hand off to a
+> fresh task. Ignoring this is what makes sessions balloon.
+
+## 0. Keep sessions small (memory-bank workflow — read `.clinerules.md` first)
+- **At the start of every task, read `memory-bank/` before exploring the codebase.**
+- Do not re-read every doc/source if `systemPatterns.md` already maps the repo.
+- **Checkpoint + hand off** when context hits ~80k–100k tokens (update `memory-bank/activeContext.md`
+  and `memory-bank/progress.md`, then start a fresh task with a short handoff prompt pointing at `memory-bank/`).
+- Treat the memory-bank files as the authoritative summary; read the specific files you'll touch,
+  not the whole repo, on each new task.
 
 ## 1. Sanitizer gate is MANDATORY for memory-touching changes
 

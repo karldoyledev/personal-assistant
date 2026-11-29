@@ -78,6 +78,10 @@ struct AiHttp {
 // negative build/parse code or the failing HTTP code is returned. hopName /
 // rtcHope are updated live so the machine + crash sentinel know which hop was
 // in flight. `http` must be non-null (callers pass aiHttpDevice() or a mock).
+// tierUsed (C2, ROADMAP-hardening Track C): receives the per-question SPOKEN
+// tier that actually answered this question - "" = the default/armed tier,
+// otherwise the canonical registry name found as the leading word of the STT
+// transcript (e.g. "atlas"). Must be non-null; tierCap bounds it.
 int aiPipeRun(const AiPipeCfg& cfg,
               volatile const char*& hopName, char* rtcHope,
               AiLogFn log,
@@ -85,4 +89,5 @@ int aiPipeRun(const AiPipeCfg& cfg,
               const uint8_t* wav, uint32_t wavLen,
               char* userText, size_t userCap,
               char* replyText, size_t replyCap,
-              uint8_t** ttsOut, uint32_t& ttsLen);
+              uint8_t** ttsOut, uint32_t& ttsLen,
+              char* tierUsed, size_t tierCap);

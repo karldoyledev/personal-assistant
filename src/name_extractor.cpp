@@ -3,7 +3,7 @@
 
 namespace {
 
-void copyStr(char* dst, size_t cap, const char* src) {
+void nxCopyStr(char* dst, size_t cap, const char* src) {
   if (!dst || cap == 0) return;
   size_t i = 0;
   while (src && src[i] != '\0' && i + 1 < cap) {
@@ -41,25 +41,25 @@ bool extractName(const char* text, char* name, size_t nameCap,
   }
 
   if (tokLen == 0) {                       // nothing but whitespace
-    copyStr(prompt, promptCap, tokStart);
+    nxCopyStr(prompt, promptCap, tokStart);
     return false;
   }
 
   char tok[16];
   if (tokLen >= sizeof(tok)) {             // too long to be a model alias
-    copyStr(prompt, promptCap, tokStart);
+    nxCopyStr(prompt, promptCap, tokStart);
     return false;
   }
   for (size_t i = 0; i < tokLen; i++) tok[i] = tokStart[i];
   tok[tokLen] = '\0';
 
   if (!modelIsKnown(tok)) {                // not a registered name -> whole text
-    copyStr(prompt, promptCap, tokStart);
+    nxCopyStr(prompt, promptCap, tokStart);
     return false;
   }
 
   const ModelEntry e = modelByName(tok);   // canonical lower-case alias
-  copyStr(name, nameCap, e.name);
-  copyStr(prompt, promptCap, rest);
+  nxCopyStr(name, nameCap, e.name);
+  nxCopyStr(prompt, promptCap, rest);
   return true;
 }

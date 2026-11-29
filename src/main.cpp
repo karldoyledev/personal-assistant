@@ -191,9 +191,9 @@ static char   g_jobReplyText[AI_REPLY_LEN] = "";       // LLM output (worker -> 
 static char   g_apiStt[AI_BASE_LEN]  = "";            // e.g. Groq (free whisper)
 static char   g_apiChat[AI_BASE_LEN] = "";            // e.g. Gemini / OpenRouter
 static char   g_apiTts[AI_BASE_LEN]  = "";            // e.g. OpenAI
-static char   g_sttModel[32]  = AI_STT_MODEL;
-static char   g_chatModel[32] = AI_CHAT_MODEL;
-static char   g_ttsModel[32]  = AI_TTS_MODEL;
+static char   g_sttModel[64]  = AI_STT_MODEL;
+static char   g_chatModel[64] = AI_CHAT_MODEL;
+static char   g_ttsModel[64]  = AI_TTS_MODEL;
 static char   g_ttsVoice[16]  = AI_TTS_VOICE;
 // Native STT provider switch ("" = OpenAI multipart = Groq primary; "azure"/"gcp" = native).
 static char   g_sttProv[12]   = AI_STT_PROV;
@@ -203,6 +203,7 @@ static char   g_sttKey[AI_KEY_LEN]  = "";   // STT/TTS backbone is always Groq (
 static char   g_chatKey[AI_KEY_LEN] = "";   // e.g. OpenRouter for the HARD tier
 static char   g_ttsKey[AI_KEY_LEN]  = "";
 static char   g_modelName[16]       = "";   // selected tier; "" = default LOW (echo)
+static char   g_jobModel[16]        = "";   // C2: tier the LAST pipeline job answered with ("" = default)
 static volatile const char* g_aiHop = "";   // worker diagnostics: STT/LLM/TTS currently in flight
 static volatile uint32_t g_jobStackHw = 0;  // worker stack high-water mark (last job)
 
@@ -223,9 +224,44 @@ static volatile uint32_t g_jobReplyLen = 0;
 static bool   g_netWaitCmd   = false;   // a serial `http`/`post` awaits the result
 static bool   g_stubReplay   = false;   // THINK-stub is a `play` replay (true) vs a failure warning (false)
 
+// Forward declaration: full definition below (serial helper shared by every module).
+// Needed because allocLvDrawBuf() (the LVGL PSRAM framebuffer helper) calls it.
+void logLine(const char* tag, const char* msg);
+
 // --- LVGL display driver state ---
 static lv_disp_draw_buf_t draw_buf;
-static lv_color_t buf[TFT_W * 40];
+// The partial-flush framebuffer is PURE pixel memory (my_disp_flush just pushes
+// it out over SPI) — it has NO DMA-contiguity or stack requirement, so it must
+// NOT occupy precious internal SRAM. Allocate PSRAM-first with an internal-heap
+// fallback (and a tiny static array as the last resort) so the 25 KB stays out
+// of the ~51 KB free internal heap that mbedTLS needs for a TLS session
+// (verified 2026-11-29: every HTTPS call failed MBEDTLS_ERR_SSL_ALLOC_FAILED
+// until this buffer moved to PSRAM — see ROADMAP-models §5.9 #7).
+static lv_color_t* g_lvBuf      = nullptr;  // owned for the session, never freed
+static lv_color_t  g_lvBufSmall[64];        // last-resort fallback (degraded UI)
+static uint32_t    g_lvBufPx    = TFT_W * 40u;   // px count actually handed to LVGL
+
+// Allocate the LVGL partial-flush draw buffer: PSRAM first, then internal heap,
+// then the static small array. Returns the pointer (never null) and sets the
+// px count that the caller must pass to lv_disp_draw_buf_init (it must not
+// exceed the buffer's real capacity — a 64-px fallback cannot take 12,800).
+static lv_color_t* allocLvDrawBuf(void) {
+  static const uint32_t kPx = TFT_W * 40u;          // 12,800 px @ 16 bpp = 25 KB
+  void* p = heap_caps_malloc(kPx * sizeof(lv_color_t), MALLOC_CAP_SPIRAM);
+  if (!p) p = heap_caps_malloc(kPx * sizeof(lv_color_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (!p) {
+    g_lvBufPx = (uint32_t)(sizeof(g_lvBufSmall) / sizeof(g_lvBufSmall[0]));
+    logLine("LVGL", "draw buf: PSRAM+internal full - using tiny fallback");
+    return g_lvBufSmall;
+  }
+  g_lvBufPx = kPx;
+  const bool inPsram = ((uintptr_t)p >= 0x3C000000u && (uintptr_t)p < 0x3E000000u);
+  char m[72];
+  snprintf(m, sizeof(m), "draw buf: %u KB %s", (unsigned)(kPx * sizeof(lv_color_t) / 1024),
+           inPsram ? "PSRAM" : "internal (fallback)");
+  logLine("LVGL", m);
+  return (lv_color_t*)p;
+}
 
 // --- UI objects ---
 static lv_obj_t* scr         = NULL;
@@ -728,12 +764,15 @@ static void netWorker(void* param) {
       cfg.ttsVoice  = g_ttsVoice;
       cfg.sysPrompt = AI_SYS_PROMPT;
       cfg.azureKey  = AI_STT_AZURE_KEY;
+      char tierUsed[16];               // C2: receives the per-question spoken tier (if any)
       code = aiPipeRun(cfg, g_aiHop, g_rtcHope, logLine,
                        aiPlatDevice(), aiHttpDevice(),
                        in->wav, in->wavLen,
                        g_jobUserText, sizeof(g_jobUserText),
                        g_jobReplyText, sizeof(g_jobReplyText),
-                       &reply, replyLen);
+                       &reply, replyLen,
+                       tierUsed, sizeof(tierUsed));   // C2: per-question spoken tier
+      strlcpy(g_jobModel, tierUsed, sizeof(g_jobModel)); // C2: -> A: (tier) transcript label
     }
     if (in->wav) free(in->wav);
     g_jobCode = code;
@@ -810,6 +849,7 @@ static bool netJobStart(NetJobKind kind, const char* url,
   g_jobReplyLen = 0;
   g_jobUserText[0] = '\0';          // S6: clear any prior pipeline text
   g_jobReplyText[0] = '\0';
+  g_jobModel[0] = '\0';             // C2: no stale per-question tier on the next label
   g_jobDone = false;
   g_jobBusy = true;
   if (!g_netWorkerUp || g_jobReady == nullptr) {
@@ -1363,8 +1403,9 @@ static void pollThinkNetResult() {
     logLine("AI", msg);
     char u[AI_TEXT_LEN + 4], a[Transcript::kLineLen + 32];
     snprintf(u, sizeof(u), "U: %s", g_jobUserText);   // STT transcript (cyan)
-    if (g_modelName[0])                                // Phase 2: show which tier replied
-      snprintf(a, sizeof(a), "A: (%s) %s", g_modelName, g_jobReplyText);
+    const char* shownTier = g_jobModel[0] ? g_jobModel : g_modelName;  // C2: spoken tier wins, else the armed default
+    if (shownTier[0])
+      snprintf(a, sizeof(a), "A: (%s) %s", shownTier, g_jobReplyText);
     else
       snprintf(a, sizeof(a), "A: %s", g_jobReplyText);
     appendTranscript(u);
@@ -1669,7 +1710,8 @@ void lvglInit(void) {
   lv_log_register_print_cb(my_print);
 #endif
   lv_init();
-  lv_disp_draw_buf_init(&draw_buf, buf, NULL, TFT_W * 40);
+  g_lvBuf = allocLvDrawBuf();
+  lv_disp_draw_buf_init(&draw_buf, g_lvBuf, NULL, g_lvBufPx);
 
   static lv_disp_drv_t disp_drv;
   lv_disp_drv_init(&disp_drv);

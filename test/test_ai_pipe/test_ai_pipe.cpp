@@ -14,6 +14,7 @@
 #include "../../src/api.cpp"
 #include "../../src/wav.cpp"
 #include "../../src/model_registry.cpp"
+#include "../../src/name_extractor.cpp"
 #include "../../src/ai_client.cpp"
 #include "../../src/ai_pipe.cpp"
 
@@ -34,6 +35,8 @@ enum MockMode {
   M_OK,          // every hop 200 + well-formed
   M_STT_401,     // STT 401 {"error":"Unauthorized"}
   M_STT_EMPTY,   // STT 200 {} (no "text"/DisplayText/transcript key)
+  M_STT_NAME_ATLAS,  // C2: STT text leads with the atlas tier name
+  M_STT_NAME_ORACLE, // C2: STT text leads with the oracle tier name
   M_STT_OVERFLOW,// STT 200 with a transcript LONGER than AI_TEXT_LEN (limit: -921)
   M_LLM_429,     // LLM 429 {"error":"rate limited"}
   M_LLM_LONG,    // LLM 200 with a 10000-char content (clipped to AI_REPLY_LEN)
@@ -52,7 +55,7 @@ enum MockMode {
   M_LLM_TRANSPORT,     // LLM -> -1 (transport refusal, the live Groq case)
 };
 static MockMode gMode = M_OK;
-struct Call { std::string url; size_t bodyLen; };
+struct Call { std::string url; size_t bodyLen; std::string body; };  // body echoed for asserts (C2)
 static std::vector<Call> gCalls;
 
 static uint8_t* clone(const char* s, uint32_t* lenOut) {
@@ -63,10 +66,15 @@ static uint8_t* clone(const char* s, uint32_t* lenOut) {
   return p;
 }
 
-static int mockRequest(const char* url, uint32_t bodyLen, uint32_t cap,
+static int mockRequest(const char* url, const uint8_t* body, uint32_t bodyLen, uint32_t cap,
                        uint8_t** out, uint32_t& outLen) {
   *out = nullptr; outLen = 0;
-  gCalls.push_back({ std::string(url ? url : ""), (size_t)bodyLen });
+  std::string reqBody;                                 // C2: echo the request body so tests can assert it
+  if (body && bodyLen) {
+    const size_t bn = bodyLen < 2048 ? (size_t)bodyLen : 2048;
+    reqBody.assign((const char*)body, bn);
+  }
+  gCalls.push_back({ std::string(url ? url : ""), (size_t)bodyLen, reqBody });
   const bool isOpenAiStt = url && strstr(url, "/audio/transcriptions") != nullptr;
   const bool isAzureStt  = url && strstr(url, ".stt.speech.microsoft.com") != nullptr;
   const bool isGcpStt    = url && strstr(url, "speech.googleapis.com") != nullptr;
@@ -78,6 +86,10 @@ static int mockRequest(const char* url, uint32_t bodyLen, uint32_t cap,
     switch (gMode) {
       case M_STT_401:   *out = clone("{\"error\":\"Unauthorized\"}", &n); outLen = n; return 401;
       case M_STT_EMPTY: *out = clone("{}", &n);                           outLen = n; return 200;
+      case M_STT_NAME_ATLAS:  // C2: a leading tier name in the transcript
+        *out = clone("{\"text\":\"atlas, what is the capital of france?\"}", &n); outLen = n; return 200;
+      case M_STT_NAME_ORACLE: // C2: routes to the HARD / OpenRouter :free tier
+        *out = clone("{\"text\":\"oracle, explain gravity in one sentence\"}", &n); outLen = n; return 200;
       case M_STT_OVERFLOW: {
         // Transcript LONGER than the 112-char STT buffer: the input side is
         // strict on purpose (never silently truncate the USER's own question),
@@ -188,15 +200,15 @@ static int mockRequest(const char* url, uint32_t bodyLen, uint32_t cap,
 
 static int mockPost(const char* url, const uint8_t* body, uint32_t bodyLen, const char* ctype,
                     const char* authKey, uint32_t cap, uint8_t** out, uint32_t& outLen) {
-  (void)body; (void)ctype; (void)authKey;
-  return mockRequest(url, bodyLen, cap, out, outLen);
+  (void)ctype; (void)authKey;
+  return mockRequest(url, body, bodyLen, cap, out, outLen);
 }
 
 static int mockPostHdr(const char* url, const uint8_t* body, uint32_t bodyLen, const char* ctype,
                        const char* hdrName, const char* hdrValue, uint32_t cap,
                        uint8_t** out, uint32_t& outLen) {
-  (void)body; (void)ctype; (void)hdrName; (void)hdrValue;
-  return mockRequest(url, bodyLen, cap, out, outLen);
+  (void)ctype; (void)hdrName; (void)hdrValue;
+  return mockRequest(url, body, bodyLen, cap, out, outLen);
 }
 
 // ===========================================================================
@@ -241,7 +253,8 @@ static void makeWav(uint8_t* buf, uint32_t* len) {
 // per hop ("STT"/"LLM"/"TTS"), so tests can assert the sentinel is correct.
 static int run(MockMode mode, AiPipeCfg cfg,
                char* user, size_t ucap, char* reply, size_t rcap,
-               uint8_t** wavOut, uint32_t& wavLen, char* rtcOut = nullptr) {
+               uint8_t** wavOut, uint32_t& wavLen, char* rtcOut = nullptr,
+               char* tierOut = nullptr, size_t tierCap = 0) {
   gMode = mode;
   gCalls.clear();
   gLogs.clear();
@@ -256,7 +269,8 @@ static int run(MockMode mode, AiPipeCfg cfg,
   *wavOut = nullptr; wavLen = 0;
   const int code = aiPipeRun(cfg, hop, rtc, mockLog, plat, http,
                              wavbuf, wavLenIn,
-                             user, ucap, reply, rcap, wavOut, wavLen);
+                             user, ucap, reply, rcap, wavOut, wavLen,
+                             tierOut, tierCap);
   if (rtcOut) { rtcOut[0] = rtc[0]; rtcOut[1] = rtc[1]; rtcOut[2] = rtc[2]; rtcOut[3] = rtc[3]; }
   return code;
 }
@@ -499,7 +513,8 @@ void test_no_hop_run_when_transport_absent(void) {
   uint32_t wavLenIn = 0;
   makeWav(wavbuf, &wavLenIn);
   const int code = aiPipeRun(baseCfg(), hop, rtc, mockLog, plat, http,
-                             wavbuf, wavLenIn, u, sizeof(u), r, sizeof(r), &wo, wl);
+                             wavbuf, wavLenIn, u, sizeof(u), r, sizeof(r), &wo, wl,
+                             nullptr, 0);   // C2: no tierUsed expected on a transport-less run
   TEST_ASSERT_TRUE(code < 0);                       // no crash, clean negative code
 }
 
@@ -628,6 +643,70 @@ void test_paid_llm_model_gated_when_allow_paid_false(void) {
 
 // (the lib's non-stub build references them strongly). Empty is correct: this
 // suite keeps all state in file-scope globals that each `run()` call resets.
+// ===========================================================================
+// C2 spoken-name routing (ROADMAP-hardening Track C): `name_extractor` is wired
+// into the REAL pipeline — after STT, a leading registry name in the transcript
+// routes THIS question to that tier before the LLM hop (device code, not just a
+// module test). Anonymous questions keep the armed default tier. `tierUsed`
+// reports the tier that actually answered so the transcript can label it.
+// ===========================================================================
+
+// Armed default = LOW/echo model; the spoken "atlas, ..." must win for this
+// question (the C2 one-shot route, the same effective model `model atlas`
+// would arm).
+void test_spoken_atlas_routes_question_to_tier(void) {
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN], tier[16];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_STT_NAME_ATLAS, baseCfg(), u, sizeof(u), r, sizeof(r),
+                       &wo, wl, nullptr, tier, sizeof(tier));
+
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);                    // session completes
+  TEST_ASSERT_EQUAL_STRING("atlas", tier);                        // per-question tier reported
+  TEST_ASSERT_EQUAL_STRING("what is the capital of france?", u);  // leading name stripped
+  // The LLM hop used the ATLAS model, NOT the armed echo (20b) default:
+  TEST_ASSERT_TRUE(gCalls[1].body.find("\"model\":\"openai/gpt-oss-120b\"") != std::string::npos);
+  TEST_ASSERT_TRUE(gCalls[1].body.find("openai/gpt-oss-20b") == std::string::npos);
+  TEST_ASSERT_TRUE(gCalls[1].body.find("what is the capital of france?") != std::string::npos);
+  TEST_ASSERT_TRUE(logHas("tier: spoke \"atlas\" -> atlas"));
+  free(wo);
+}
+
+void test_anonymous_question_stays_on_default_tier(void) {
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN], tier[16];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_OK, baseCfg(), u, sizeof(u), r, sizeof(r),
+                       &wo, wl, nullptr, tier, sizeof(tier));
+
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);
+  TEST_ASSERT_EQUAL_STRING("", tier);                             // no spoken tier -> default
+  TEST_ASSERT_EQUAL_STRING("the capital of france is paris", u);  // full text untouched
+  TEST_ASSERT_TRUE(gCalls[1].body.find("\"model\":\"openai/gpt-oss-20b\"") != std::string::npos);
+  TEST_ASSERT_FALSE(logHas("tier: spoke"));                       // nothing was routed
+  free(wo);
+}
+
+// No persisted OpenRouter base — the routed tier must still hop to ITS OWN
+// provider (base + `:free` model) and stay eligible under allowPaid=false.
+void test_spoken_oracle_routes_to_openrouter_free(void) {
+  AiPipeCfg cfg = baseCfg();
+  cfg.chatKey = "sk-or-test";
+  cfg.allowPaid = false;
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN], tier[16];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_STT_NAME_ORACLE, cfg, u, sizeof(u), r, sizeof(r),
+                       &wo, wl, nullptr, tier, sizeof(tier));
+
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);                    // :free eligible under the free policy
+  TEST_ASSERT_EQUAL_STRING("oracle", tier);
+  TEST_ASSERT_EQUAL_STRING("explain gravity in one sentence", u);
+  TEST_ASSERT_TRUE(gCalls[1].url.find("openrouter.ai") != std::string::npos);
+  TEST_ASSERT_TRUE(gCalls[1].body.find("\"model\":\"nvidia/nemotron-3-ultra-550b-a55b:free\"") != std::string::npos);
+  TEST_ASSERT_TRUE(gCalls[1].body.find("openai/gpt-oss-20b") == std::string::npos);
+  TEST_ASSERT_TRUE(logHas("tier: spoke \"oracle\" -> oracle"));
+  free(wo);
+}
+
+
 void setUp(void) {}
 void tearDown(void) {}
 
@@ -657,5 +736,9 @@ int main(int argc, char** argv) {
   RUN_TEST(test_tier_entry_routes_llm_to_its_provider);
   RUN_TEST(test_oracle_free_model_eligible_under_allow_paid_false);
   RUN_TEST(test_paid_llm_model_gated_when_allow_paid_false);
+  // C2 spoken-name routing
+  RUN_TEST(test_spoken_atlas_routes_question_to_tier);
+  RUN_TEST(test_anonymous_question_stays_on_default_tier);
+  RUN_TEST(test_spoken_oracle_routes_to_openrouter_free);
   return UNITY_END();
 }

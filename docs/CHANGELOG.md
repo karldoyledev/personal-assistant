@@ -9,6 +9,169 @@
 
 ---
 
+## 2026-11-29 — LLM model-name buffer truncation — the oracle HARD-tier fix (v1.10.4)
+
+Source change → version PATCH **1.10.3 → 1.10.4** (buffer-size fix). Found live during the §5.7
+re-verify after the PSRAM fix: the oracle tier now reaches OpenRouter (TLS works) but gets
+`HTTP 400` with `nvidia/nemotron-3-ultra-550b-a5 is...`.
+
+- **Root cause:** the oracle LLM model in the registry is `nvidia/nemotron-3-ultra-550b-a55b:free`
+  (38 chars + NUL = 39 B), but `src/main.cpp` held it in `char g_chatModel[32]`. `runChatModelCmd(e.llm)`
+  → `strlcpy(..., sizeof(g_chatModel))` silently truncated it to `nvidia/nemotron-3-ultra-550b-a5`
+  (31 chars + NUL), which is not a real OpenRouter model → 400 from the provider.
+- **Why it was latent:** host tests feed the mock HTTP layer (truncated name is invisible), and
+  on the board TLS was broken (`MBEDTLS_ERR_SSL_ALLOC_FAILED`, §5.9 #7) so the request never reached
+  a real provider until v1.10.3's PSRAM fix unblocked TLS. This is the exact §1.6 buffer class
+  (caller-supplied buffer too small → silent truncation) caught live.
+- **Fix:** `g_sttModel/g_chatModel/g_ttsModel` `[32] → [64]` (stt/tts still fit in 32 but the three
+  model fields get a uniform, future-proof length; `g_ttsVoice[16]` unchanged — voices are short).
+- **Verification:** `pio run` → **SUCCESS v1.10.4 (build 37)**; `pio test -e native` +
+  `tools\\test_native_san.ps1` (ASan+UBSan — mandatory, buffer sizing touched) → **218/218 PASS**;
+  flashed + **`ask oracle What is 3+3?` → HTTP 200** from OpenRouter `nvidia/nemotron-3-ultra-550b-a55b:free`
+  (full name logged, reply "3 + 3 equals 6") — first successful HARD-tier call. **Models §5.7 end-to-end
+  is now fully verified live: Groq LOW/MEDIUM `HTTP 200` and OpenRouter HARD `HTTP 200`.**
+- Docs: Models §5.7 oracle check marked done; STATUS + memory-bank updated.
+
+---
+
+## 2026-11-29 — LVGL framebuffer to PSRAM — the TLS heap-headroom fix (v1.10.3)
+
+Source change → version PATCH **1.10.2 → 1.10.3** (memory-layout only; requested "don't shrink the TLS
+buffer — free internal RAM instead"). Fixes the proven blocker: every HTTPS call failed
+`MBEDTLS_ERR_SSL_ALLOC_FAILED` (v1.10.2 diagnostic, ROADMAP-models §5.9 #7) because mbedTLS needs ~32 KB
+contiguous internal RAM for its 16 KB in/out record buffers + handshake against only ~51 KB free
+internal heap (RAM 63.4% used).
+
+- **Moved the LVGL partial-flush framebuffer out of internal static RAM into PSRAM.** The old
+  `static lv_color_t buf[TFT_W * 40]` was **25,600 bytes of internal SRAM** doing a pure-pixel job
+  (`my_disp_flush` only `pushColors` it to the TFT — no DMA-contiguity/stack requirement). New
+  `allocLvDrawBuf()`: `heap_caps_malloc(MALLOC_CAP_SPIRAM)` first → internal-heap fallback → tiny
+  static fallback (64 px, and `g_lvBufPx` reports the true px count so `lv_disp_draw_buf_init` can
+  never overrun the fallback). Logs `draw buf: 25 KB PSRAM|internal (fallback)` at boot.
+- **Effect:** free internal heap ~51 KB → ~76 KB, comfortably above the ~32 KB TLS session need —
+  with **no shrink** of any TLS buffer. Same reasoning as the codebase already uses for the audio
+  capture / TTS-WAV / LLM-JSON buffers (all PSRAM-first).
+- **Why not "expand internal SRAM"?** Internal DRAM on the S3 is fixed silicon (~327 KB); you cannot
+  grow it. The 8 MB PSRAM is external (slower, cache-mapped) and works for bulk pixel/payload buffers
+  but not for the things that truly need internal RAM (task stacks — PSRAM stacks wedge the board,
+  v1.5.2; WiFi/lwIP DMA buffers; TLS crypto DMA). So the fix is "PSRAM for what doesn't need SRAM",
+  which is what this change does.
+- **Verification:** `pio run` → **SUCCESS v1.10.3**; `pio test -e native` +
+  `tools\\test_native_san.ps1` (ASan+UBSan — mandatory, this allocates memory) → **218/218 PASS**;
+  flashed + re-probed `https://api.groq.com/...` → **HTTP 200** (first successful live TLS all session).
+- Docs: STATUS + ROADMAP-models §5.9 #7 marked FIXED; memory-bank updated.
+
+---
+
+## 2026-11-29 — mbedTLS error diagnostic for the board-wide port-443 refusal (v1.10.2)
+
+Source change → version PATCH **1.10.1 → 1.10.2** (no behaviour change — only transport-failure
+logging that lets us *tell apart* a network/port block from a cipher/handshake failure).
+
+Request: "is the connection refused because we don't have the correct ciphers?" → traced
+`HTTPClient`'s error mapping and found it collapses EVERY connect-stage failure (TCP refused, DNS,
+TLS handshake/cipher) into a single `-1` (`HTTPC_ERROR_CONNECTION_REFUSED`), while the framework
+suppresses the raw mTLS code at the default log level — so the two cases were indistinguishable in
+the log. Evidence said "not ciphers" (same binary did TLS 200 to Groq at 16:12; every HTTPS host
+fails while HTTP works on the same host), and this change makes that provable.
+
+- **New `net_http.cpp` helper `logTlsFailure()`** — calls `NetworkClientSecure::lastError(buf,size)`
+  (returns the raw mbedTLS error int **and** fills the buffer with `mbedtls_strerror` text) before
+  `http.end()` tears the client down, and logs `tls: <stage> failed: err = <code> (<text>) after +N ms`.
+  Raw-code interpretation (documented at the helper): `-1` = socket `connect()` failed before TLS
+  started (transport/port-443 block, **not** ciphers); `-0x7200` = `MBEDTLS_ERR_SSL_HANDSHAKE_FAILURE`
+  (handshake began); `-0x7780` = fatal alert; `-0x100` = `SSL_ALLOC_FAILED` (heap).
+- **Wired into all three TLS request paths** — `ngHttpGet` (`GET`), `ngPostWav` (`POST(wav)`),
+  `ngPostHdr` (`sendRequest`, the AI STT/LLM/TTS hops) — each fires only when `code < 0 && u.tls`.
+- Deliberately placed in **our `net_http.cpp`**, not the framework's `ssl_client.cpp` (which lives
+  outside the repo and would be wiped on a reinstall).
+- **Verification:** `pio run` → **SUCCESS v1.10.2**; `pio test -e native` + `tools\\test_native_san.ps1`
+  (ASan+UBSan gate — mandatory, this writes buffers) → **218/218 PASS**. Then flashed + live-probed:
+  **root cause proven — `err = -32512 (SSL - Memory allocation failed)` = `MBEDTLS_ERR_SSL_ALLOC_FAILED`**
+  on EVERY https host (Groq, OpenRouter, GitHub, Google, example.com) while `http://example.com` → 200
+  and PC TLS → 200. mbedTLS needs ~32 KB contiguous DMA-capable internal RAM for its 16 KB in/out
+  record buffers + handshake, but the board has only ~51 KB free internal heap → the TLS-session alloc
+  fails in ~30–40 ms *before any network I/O*. **This is a firmware heap-headroom problem — NOT ciphers
+  and NOT a network/port-443 block** (the §5.9 #7 hypothesis is corrected with the live data). It also
+  likely explains the original 19:31 Groq `HTTP -1`. Fix belongs in hardening Track A (TLS buffer
+  sizing / headroom / free-internal-RAM-before-hop); end-to-end voice (§5.7) re-runs once that lands.
+- Docs: Models §5.9 #7 corrected with the proven root cause; STATUS + ROADMAP-models updated.
+
+---
+
+## 2026-11-29 — Models hw-verify attempt (v1.10.1, build 34)
+
+Follow-up to the v1.10.1 prep: flashed + ran the §5.7 acceptance on hardware.
+
+- **Flashed v1.10.1 build 34** to the board (COM4/COM5 drifted during the session — known quirk, relay
+  re-attached on COM5).
+- **Verified live:** `model` (shows default `echo [LOW / groq]` + registry details), `model atlas`
+  → `tier 'atlas' [MEDIUM / groq] armed` (`openai/gpt-oss-120b`), `model oracle` →
+  `tier 'oracle' [HARD / openrouter] armed` (chat base `openrouter.ai`, key `<per-step>` — the OpenRouter
+  key now filled from `SECRETS.md`, no more `hint:` log), `model echo` restores LOW.
+- **`record` proved the C1 STT failover chain on hardware:** Groq → `transport`, cooldown → Azure →
+  `transport`, cooldown → GCP → `transport`, cooldown → `AI unreachable (code -1, transport) - all
+  providers failed`; clean session end, no `PANIC`, no boot loop.
+- **Blocked the remaining end-to-end voice acceptance:** at verify time EVERY outbound HTTPS from the
+  board was refused (`HTTP -1 | 0 B | +25–40 ms` — Groq, OpenRouter, GitHub, Google, even
+  `https://example.com`) while `http://example.com` → 200 and PC-side TLS to GitHub/OpenRouter → 200.
+  New Models §5.9 #7 documents it; the firmware handled every hop per the transport policy (no
+  fabricated `AI error`). Re-run `record`/`ask` when 443 frees.
+- **Docs:** STATUS snapshot + Models row + next-actions updated, ROADMAP-models §5.7 + §5.9 #7,
+  memory-bank updated.
+
+---
+
+## 2026-11-29 — Models hw-verify prep (v1.10.1)
+
+Source change → version PATCH **1.10.0 → 1.10.1** (no behaviour change — only the key config that
+turns the `oracle`/OpenRouter HARD tier on).
+
+Request: "do the next item" → Models hw-verify (ROADMAP-models §5.7).
+
+- **Filled `MODEL_KEY_OPENROUTER` in the git-ignored `src/secrets.h`** (from `SECRETS.md`) — the
+  HARD tier (`oracle`) resolves its LLM to OpenRouter's `:free` rotation, and with the key missing
+  `applyModel` would log `hint: fill src/secrets.h` and the hop would 401. The version gate
+  fingerprints `src/*.h`, so filling the key is a source change → this PATCH bump.
+
+---
+
+## 2026-11-29 — C2 shipped: spoken-name routing wired into the pipeline (ROADMAP-hardening Track C) (v1.10.0)
+
+Source change → version MINOR **1.9.0 → 1.10.0** (user-visible: a leading tier name in the
+spoken question routes THIS question to that tier — "atlas, what is …" behaves like `model atlas`
+for that one question).
+
+Request: "push the next item in roadmap-hardening" → C2 (wire the built-but-never-called
+`name_extractor`).
+
+- **`name_extractor` is now called from device code** — `src/ai_pipe.cpp` runs
+  `extractName(userText,…)` right after the STT hop. A leading registry word ("atlas, what is …")
+  routes THIS question to that tier before the LLM hop — **one-shot**, the persisted default /
+  per-step config is untouched:
+  - the LLM + TTS hops follow the spoken tier: model ids + voice + provider base come from the
+    registry entry (`model <name>` semantics), so "oracle, …" resolves its LLM to OpenRouter's
+    `:free` model under `allowPaid=false`,
+  - the name is stripped so the LLM sees only the question ("what is …"),
+  - anonymous transcripts stay on the armed default (LOW/echo); a transcript that is ONLY a tier
+    name (no question) keeps its full text (degenerate guard).
+- **Transparency:** `aiPipeRun` reports which tier actually answered via a new `tierUsed` out
+  param → `g_jobModel` → the transcript labels it: `A: (atlas) …`. An armed CLI default
+  (`model atlas`) still shows `A: (atlas) …`; anonymous → `A: …`.
+- **Tests:** `test_ai_pipe` +3 (the mock now echoes request bodies so the LLM model can be
+  asserted): spoken "atlas, …" uses the ATLAS model (`openai/gpt-oss-120b`), NOT the armed
+  echo/20b default, with the leading name stripped; anonymous stays on the armed model; spoken
+  "oracle, …" hops to OpenRouter's `:free` model and stays eligible under `allowPaid=false`.
+  `name_extractor`'s private `copyStr` helper renamed `nxCopyStr` so the two modules co-compile
+  in one host translation unit (anonymous namespaces merge when `#include`d).
+- **Verification:** `pio test -e native` → **218/218 PASS (19 suites)**;
+  **`tools\\test_native_san.ps1` (ASan+UBSan gate — mandatory, this change writes text buffers /
+  ownership transfers) → 218/218 PASS**; `pio run` → **SUCCESS v1.10.0 build 33** (RAM 63.4 %,
+  Flash 42.0 %).
+- Docs: ROADMAP-hardening **C2 ✅** (C3 next), STATUS updated, STT-TTS-PIPELINE §6/§7 note,
+  memory-bank updated.
+
+---
 ## 2026-11-29 — C1 shipped: `ai_client` failover wired into the pipeline (ROADMAP-hardening Track C) (v1.9.0)
 
 Source change → version MINOR **1.8.1 → 1.9.0** (user-visible: a provider that is refused/rate-limited no

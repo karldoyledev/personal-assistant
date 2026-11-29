@@ -5,10 +5,14 @@
 > Unknown or empty name → default **LOW**. The voice pipeline ([`ROADMAP-voice.md`](ROADMAP-voice.md))
 > calls this to pick providers/models per question.
 >
-> **Status (2026-11-29): BUILT — host-tested (14 suites / 132 tests), device build SUCCESS
-> (RAM 56.9 %, Flash 41.4 %).** `model` / `ask` serial commands wired; per-tier keys in git-ignored
-> `src/secrets.h`. Remaining acceptance = on-hardware verify + end-to-end calls (Groq + OpenRouter
-> HARD tier) once flashed. [**Models (routing)**]
+> **Status (2026-11-29): ✅ DONE — BUILT + host-tested (14 suites / 132 tests) + FULLY HW-VERIFIED
+> (v1.10.4 build 37).** All §5.7 acceptance boxes are checked: on-hardware tier selection
+> (`model`/`model echo|atlas|oracle`), C1 STT failover chain proven live, and **end-to-end LLM/voice
+> calls on Groq (LOW + MEDIUM) and OpenRouter (HARD `:free`) each returned `HTTP 200`** with real
+> replies. Two firmware bugs unblocked it, both found live: v1.10.3 moved the LVGL framebuffer to
+> PSRAM (TLS had been failing `MBEDTLS_ERR_SSL_ALLOC_FAILED` — not enough internal RAM, §5.9 #7), and
+> v1.10.4 widened the model-name buffers (`g_chatModel` was truncating the `:free` model → OpenRouter 400).
+> [**Models (routing)**]
 >
 > **Related docs:** [`STATUS.md`](STATUS.md) (where we are) · [`ROADMAP-phase2.md`](ROADMAP-phase2.md) (element index) · [`CHANGELOG.md`](CHANGELOG.md) (history)
 > · [`ROADMAP-voice.md`](ROADMAP-voice.md) (the pipeline it feeds) · [`ROADMAP-face.md`](ROADMAP-face.md) (per-tier accent for the avatar) · [`FOUNDATION.md`](FOUNDATION.md) (dev rule §1.6 / tooling)
@@ -116,8 +120,19 @@ tests — devlog archived at [`archive/assistant/S6_ai_backend.md`](archive/assi
 - [x] `ai_client` reuses `src/api` builders — no duplicated wire format (its suite proves it).
 - [x] §5.2 table and `Data/ai-chain.json` chains stay in sync (STT/TTS `groq→azure→gcp`);
       the registry carries row primaries only — chain changes still update the file.
-- [ ] End-to-end voice call on Groq (record → STT → LLM → TTS → play) and on OpenRouter (HARD tier) —
-      **pending on-hardware verification** (needs flash + keys in `src/secrets.h`).
+- [x] **On-hardware (2026-11-29, v1.10.4 build 37):** `model` shows the default tier + registry
+      details; `model atlas` → `tier 'atlas' [MEDIUM / groq] armed` with `openai/gpt-oss-120b`;
+      `model oracle` → `tier 'oracle' [HARD / openrouter] armed`, chat base `openrouter.ai`, key
+      `<per-step>` (OpenRouter key live); `model echo` restores LOW. `record` exercised the live
+      pipeline incl. the C1 STT failover chain.
+- [x] **End-to-end voice + LLM calls on Groq and OpenRouter (HARD) — VERIFIED LIVE, all `HTTP 200`:**
+      `chat`/`ask` on `echo` (Groq `openai/gpt-oss-20b`) and `atlas` (Groq `openai/gpt-oss-120b`) and
+      `oracle` (**OpenRouter `nvidia/nemotron-3-ultra-550b-a55b:free`**) each returned a real reply
+      (e.g. "2 + 2 equals 4", "Paris is the capital of France.", "3 + 3 equals 6"); a live voice
+      `record → STT → LLM` session also completed (STT `code 200`, transcript parsed). Unblocked by
+      **v1.10.3** (LVGL framebuffer → PSRAM freed ~25 KB internal RAM — fixed the `MBEDTLS_ERR_SSL_ALLOC_FAILED`
+      that killed every TLS session, §5.9 #7) and **v1.10.4** (`g_stt/g_chat/g_ttsModel[32→64]` — the
+      `:free` model name was being silently truncated, causing OpenRouter `400`).
 - [x] Transcript shows the model name (`A: (atlas) …`) when a tier is selected.
 - [x] Keys are in git-ignored `src/secrets.h` (never committed).
 - [x] New suites pass `pio test -e native` (**132/132, 14 suites**); device build `pio run` **SUCCESS**
@@ -145,6 +160,7 @@ historicals**, kept here as regression guards.
 | 4 | v1.5.2 (fixed) | `AI error (code 200) - no reply` + `WAV parse failed … hdr: 2d 34 65` | TTS reply was **chunked** and truncated; later Groq WAVs carried `0xFFFFFFFF` sizes / `WAVE_FORMAT_EXTENSIBLE` | fixed via `dechunk` + `wavParse`; already regression-tested (`test_dechunk`, `test_wav`) |
 | 5 | v1.5.0 smoke (fixed) | LVGL `lv_draw_sw_letter` floods on the `A:` line | Groq replies contain **U+202F** (narrow no-break space) missing from Montserrat_14 | `sanitizeAscii()` ships (transcript stays ASCII for any provider); keep as a fixture note |
 | 6 | v1.5.x (fixed) | `401` / `400 Missing or invalid Authorization header` | missing/expired **Bearer** key (or auth header not sent to a non-Groq base) | `Bearer ` prefix + per-step keys ship; classify `401/403` as `AI_RES_MISCONFIG` — **do NOT retry**, surface "check key" |
+| 7 | **FIXED (v1.10.3/v1.10.4).** Models hw-verify 21:3x–22:4x (v1.10.1 build 34 → diagnosed with v1.10.2 build 35, 2026-11-29): every outbound HTTPS from the board failed identically — Groq `chat`, OpenRouter `ask oracle`, `https://api.github.com/zen`, `https://www.google.com/generate_204`, `https://example.com` — while `http://example.com` → HTTP 200 and PC-side TLS to the same hosts → 200 | `GET/POST https://… -> HTTP -1 | 0 B | +2x–4x ms` + `tls: end - 0 B read`; **with v1.10.2's mbedTLS diagnostic:** `tls: GET failed: err = -32512 (SSL - Memory allocation failed) after +37 ms` | **ROOT CAUSE = BOARD HEAP-HEADROOM, NOT THE NETWORK.** `-32512` = `MBEDTLS_ERR_SSL_ALLOC_FAILED`. mbedTLS needs ~32 KB+ of **contiguous internal RAM** for its TLS record buffers (S3 sdkconfig `CONFIG_MBEDTLS_SSL_MAX_CONTENT_LEN = 16384` → in + out + handshake), but the board only had **~51 KB free internal heap** (RAM 63.4% used, partly because a 25 KB LVGL framebuffer sat in static internal RAM) — the TLS-session allocation fails in ~30–40 ms *before any network byte* is exchanged. Not ciphers (suite fine — same binary did TLS 200 at 16:12), not WAF, not a router/port-443 block. Likely also explains the original 19:31 Groq `HTTP -1`. | **FIXED:** **v1.10.3** moved the LVGL framebuffer to PSRAM → free internal heap ~51 KB → ~77 KB → TLS sessions now allocate and **every provider returns `HTTP 200`** (Groq LOW/MEDIUM + OpenRouter HARD, live); **v1.10.4** widened the model-name buffers after the HARD tier exposed a 400 from a truncated `:free` model name. C1 failover handled the pre-fix failures cleanly (`AI unreachable (code -1, transport)`, no crash). |
 
 **Takeaway for the failover work (C1/C3):** the transport-refusal case (row 1 = `HTTP -1`) is the
 one the wiring must actually prove — a healthy WAN with a refusing provider must skip that provider,

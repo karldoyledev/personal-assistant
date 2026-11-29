@@ -24,6 +24,7 @@
 | HTTP(S) transport + body reader (`readReply`, chunked de-chunk) | `src/net_http.{h,cpp}` | platform glue (ESP32 only) |
 | Device platform hooks (clock/alloc/entropy/heap-integrity) | `src/ai_transport.cpp` | ESP32 only |
 | Model-tier routing (echo/atlas/oracle → provider base+model+key) | `src/model_registry.{h,cpp}` | **host-tested** |
+| Leading spoken-name parsing ("atlas, …" → tier + prompt) | `src/name_extractor.{h,cpp}` | **host-tested** (`test/test_name_extractor`) + wired into `ai_pipe.cpp` (C2, v1.10.0) |
 
 `main.cpp` is the glue: the persistent worker snapshots the live config into an
 `AiPipeCfg`, calls `aiPipeRun`, then claims the TTS WAV and plays it (`pollThinkNetResult`).
@@ -239,6 +240,7 @@ and `log` to read the ring when you weren't watching.
 | `[AI] AI unreachable (code -1, transport) - all providers failed` | EVERY eligible provider refused (e.g. `HTTP -1`); this is the only place a transport failure can abort a session now | WAN + `ping` fine → provider-side block; wait out the cooldown · WAN down → reconnect |
 | `[AI] STT failed: no eligible provider (keys / cooldown / paid)` | no chain member is eligible (no keys / in cooldown / gated by `allowPaid=false`) | insert a key (`key <k>`) or wait; a paid-only chain needs `AI_ALLOW_PAID` = 1 |
 | `[NET] netJobStart: … not started` | job refused (wifi/armed/malloc) | see `NETWORK-WORKER-DEBUG-NOTES` |
+| `[AI] tier: spoke "atlas" -> atlas [MEDIUM / groq]` | the STT transcript led with a registered tier name — THIS question was routed to that tier (C2, v1.10.0); one-shot, persisted config untouched | **informational + the fix:** the transcript's `A: (atlas) …` label shows the tier that actually answered; a transcript that is only a tier name stays on the default |
 | `LLM reply clipped to N chars (cap …)` / `speak text clipped to N chars (reply …)` | **informational** — a long answer was truncated at the written or spoken boundary | nothing to fix; the reply is delivered clipped, not dropped |
 
 **Diagnostics are deliberately instrumented** so the board explains itself:
@@ -266,6 +268,11 @@ and `log` to read the ring when you weren't watching.
    after a failure) before a session can abort. `401/403` (bad key → "check key") and `400/413` (the body
    would fail everywhere) do NOT fail over. `allowPaid=false` gates PAID models at the model level — the
    oracle `:free` rotation stays eligible (`aiProviderPaid` × `aiModelFree`).
+
+6. **A leading tier name in the STT transcript routes THIS question to that tier** (C2, v1.10.0):
+   `name_extractor` strips the name and the LLM/TTS hops follow the tier's own model/voice/base —
+   one-shot, the persisted default/per-step config is untouched; anonymous keeps the armed default.
+   The transcript labels the real tier that answered (`A: (atlas) …`).
 
 ---
 

@@ -33,6 +33,28 @@ const size_t kAuthCap = 160;               // bearer header value cap
 
 static void nLog(const char* tag, const char* msg) { if (sLog) sLog(tag, msg); }
 
+// Transport-failure forensic (v1.10.2): HTTPClient collapses EVERY connect-stage
+// failure to -1 (HTTPC_ERROR_CONNECTION_REFUSED), and the framework suppresses
+// the raw mbedTLS error at the default log level — so a network port block and a
+// no-cipher negotiation are indistinguishable in the old log. This helper pulls the
+// raw code + mbedtls_strerror text out of NetworkClientSecure BEFORE http.end()
+// tears the client down. Interpreting the return value once it appears live:
+//   err == -1         -> socket connect() failed; TLS never started (a transport/
+//                         port-443 block, NOT a cipher problem)
+//   err == -0x7200    -> MBEDTLS_ERR_SSL_HANDSHAKE_FAILURE (handshake began)
+//   err == -0x7780    -> MBEDTLS_ERR_SSL_FATAL_ALERT_MESSAGE (server abandoned)
+//   err == -0x100     -> MBEDTLS_ERR_SSL_ALLOC_FAILED (out of heap mid-handshake)
+static void logTlsFailure(NetworkClientSecure& tls, uint32_t tBegin, const char* stage) {
+  char eb[192];
+  eb[0] = '\0';
+  const int err = tls.lastError(eb, sizeof(eb));   // raw mbedTLS code + strerror text
+  eb[sizeof(eb) - 1] = '\0';
+  char m[240];
+  snprintf(m, sizeof(m), "tls: %s failed: err = %d (%s) after +%lu ms",
+           stage, err, eb[0] ? eb : "(no err text)", (unsigned long)(millis() - tBegin));
+  nLog("NET", m);
+}
+
 // All HTTP traffic logging compiles out when LOG_HTTP_INFORMATION is 0. The
 // macro is evaluated at the call site so no snprintf work happens when off.
 #if LOG_HTTP_INFORMATION
@@ -140,6 +162,7 @@ int ngHttpGet(const char* url, uint8_t** out, uint32_t& outLen) {
   else       { ok = http.begin(plain, url); }
   if (!ok) return -902;                        // begin failed
   int code = http.GET();
+  if (code < 0 && u.tls) logTlsFailure(tls, t0, "GET");
   if (code > 0) readReply(http, kMaxGetBytes, out, outLen, kHttpTimeoutMs);
   http.end();
   HTTP_INFO("HTTP", "GET %s -> HTTP %d | %u B | +%lu ms",
@@ -183,6 +206,7 @@ int ngPostWav(const char* url, const uint8_t* wav, uint32_t wavLen,
   http.addHeader("Content-Type", ct);
   int code = http.sendRequest("POST", body, lay.totalLen);
   free(body);
+  if (code < 0 && u.tls) logTlsFailure(tls, t0, "POST(wav)");
   if (code > 0) readReply(http, kMaxRespBytes, out, outLen, kHttpTimeoutMs);
   http.end();
   HTTP_INFO("HTTP", "POST (wav) %s -> HTTP %d | %u B reply | +%lu ms",
@@ -229,6 +253,7 @@ int ngPostHdr(const char* url, const uint8_t* body, uint32_t bodyLen,
   HTTP_INFO("NET", "tls: sendRequest");
   int code = http.sendRequest("POST", const_cast<uint8_t*>(body), bodyLen);
   HTTP_INFO("NET", "HTTP %d after +%lu ms", code, (unsigned long)(millis() - tBegin));
+  if (code < 0 && u.tls) logTlsFailure(tls, tBegin, "sendRequest");
   if (code >= 400) {                      // non-2xx providers: always log it loudly
     char m[56];
     snprintf(m, sizeof(m), ">=400: server rejected request (HTTP %d)", code);

@@ -2,6 +2,7 @@
 #include "api.h"
 #include "wav.h"
 #include "ai_client.h"    // C1: endpoint planning + failover classification/cooldowns
+#include "name_extractor.h"  // C2: leading spoken tier-name extraction from the STT text
 #include <cstddef>
 #include <cstring>
 #include <cstdio>
@@ -198,13 +199,16 @@ int aiPipeRun(const AiPipeCfg& cfg,
               const uint8_t* wav, uint32_t wavLen,
               char* userText, size_t userCap,
               char* replyText, size_t replyCap,
-              uint8_t** ttsOut, uint32_t& ttsLen) {
+              uint8_t** ttsOut, uint32_t& ttsLen,
+              char* tierUsed, size_t tierCap) {
   if (!http.post || !http.postHdr || !plat.nowMs || !plat.alloc)
     return -950;                                  // transport/platform not wired
   uint8_t* resp = nullptr;          // small STT / LLM JSON reply
   uint32_t respLen = 0;
   int code;
-  const ModelEntry& entry = cfg.entry ? *cfg.entry : modelDefault();
+  // Mutable local copy: the STT hop always uses cfg.entry (the tier armed for
+  // THIS job), but C2 may re-route the LLM/TTS hops to a SPOKEN tier below.
+  ModelEntry entry = cfg.entry ? *cfg.entry : modelDefault();
   const uint32_t tStart = plat.nowMs();   // pipeline total
   uint32_t sttMs = 0, llmMs = 0, ttsMs = 0;
   hopName = "";
@@ -276,6 +280,32 @@ int aiPipeRun(const AiPipeCfg& cfg,
     return (code > 0 && code < 400) ? -921 : code;
   }
   code = sttCode;
+  // ---- C2 (ROADMAP-hardening Track C): per-question spoken-name routing ----
+  // The STT transcript may lead with a registry name ("atlas, what is ...?").
+  // name_extractor (pure + host-tested, src/name_extractor.cpp) checks the
+  // leading word; when it names a tier, THIS question is routed to that tier
+  // before the LLM hop — the same effective config `model <name>` would have
+  // applied, but one-shot (the persisted default / per-step globals are
+  // untouched). The name is stripped so the LLM sees only the question;
+  // anonymous stays on the armed default entry (cfg.entry "" -> LOW / echo).
+  // A transcript that is ONLY a tier name has no question to route and keeps
+  // its full text (degenerate guard).
+  char spoke[16];
+  char stripBuf[AI_TEXT_LEN];
+  const bool routed = extractName(userText, spoke, sizeof(spoke),
+                                  stripBuf, sizeof(stripBuf)) && stripBuf[0] != '\0';
+  if (tierUsed) {
+    if (routed) aiStrlcpy(tierUsed, spoke, tierCap);
+    else        tierUsed[0] = '\0';
+  }
+  if (routed) {
+    entry = modelByName(spoke);          // tier drives LLM + TTS for this question
+    aiStrlcpy(userText, stripBuf, userCap); // deliver the question, not the leading name
+    char m[88];
+    snprintf(m, sizeof(m), "tier: spoke \"%s\" -> %s [%s / %s]",
+             spoke, entry.name, tierName(entry.tier), providerName(entry.provider));
+    if (log) log("AI", m);
+  }
 
 
 
@@ -288,9 +318,16 @@ int aiPipeRun(const AiPipeCfg& cfg,
   const uint32_t llm0 = plat.nowMs();
   hopName = "LLM";
   if (rtcHope) { rtcHope[0]='L'; rtcHope[1]='L'; rtcHope[2]='M'; rtcHope[3]='\0'; }
+  // C2: a SPOKEN tier routes this question's LLM step to the tier's own model +
+  // provider base (`model <name>` semantics); without one, the runtime per-step
+  // override wins (C1 semantics: cfg.chatModel / cfg.apiChat first).
   const char* chatModel =
-      (cfg.chatModel && cfg.chatModel[0]) ? cfg.chatModel : aiStepModel(entry, AI_STEP_LLM);
-  const char* chatBase = (cfg.apiChat && cfg.apiChat[0]) ? cfg.apiChat : cfg.apiBase;
+      routed ? aiStepModel(entry, AI_STEP_LLM)
+             : ((cfg.chatModel && cfg.chatModel[0]) ? cfg.chatModel
+                                                    : aiStepModel(entry, AI_STEP_LLM));
+  const char* chatBase =
+      (cfg.apiChat && cfg.apiChat[0]) ? cfg.apiChat
+      : (routed ? providerBaseUrl(entry.provider) : cfg.apiBase);
   const char* chatKey = (cfg.chatKey && cfg.chatKey[0]) ? cfg.chatKey : cfg.aiKey;
   if (!chatBase || chatBase[0] == '\0' || !chatKey || chatKey[0] == '\0') {
     if (log) log("AI", "LLM failed: no chat base or key configured");
@@ -363,10 +400,15 @@ int aiPipeRun(const AiPipeCfg& cfg,
   hopName = "TTS";
   if (rtcHope) { rtcHope[0]='T'; rtcHope[1]='T'; rtcHope[2]='S'; rtcHope[3]='\0'; }
   AiCooldowns ttsCds = {};
+  // Same rule for the TTS hop: a spoken tier brings its own id + voice.
   const char* ttsModel =
-      (cfg.ttsModel && cfg.ttsModel[0]) ? cfg.ttsModel : aiStepModel(entry, AI_STEP_TTS);
+      routed ? aiStepModel(entry, AI_STEP_TTS)
+             : ((cfg.ttsModel && cfg.ttsModel[0]) ? cfg.ttsModel
+                                                  : aiStepModel(entry, AI_STEP_TTS));
   const char* ttsVoice =
-      (cfg.ttsVoice && cfg.ttsVoice[0]) ? cfg.ttsVoice : aiStepVoice(entry, AI_STEP_TTS);
+      routed ? aiStepVoice(entry, AI_STEP_TTS)
+             : ((cfg.ttsVoice && cfg.ttsVoice[0]) ? cfg.ttsVoice
+                                                  : aiStepVoice(entry, AI_STEP_TTS));
   // Speak only what the provider accepts: Orpheus (and OpenAI-compatible TTS)
   // cap input tokens, while the WRITTEN reply (AI_REPLY_LEN) may be longer. The
   // full reply is kept for the transcript; only the spoken text is clipped here.

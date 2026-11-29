@@ -9,8 +9,9 @@
 >
 > **Status (2026-11-29): ACTIVE.** Tracks A (memory) + B (testing) are the priority; **A1 + A2 shipped in
 > v1.5.3 (build 16)**, then **A3 + B1 shipped in v1.5.4 (build 18)**, and **B2 (the ASan/UBSan gate) shipped
-> as dev-tooling** (llvm-mingw clang; `pio test -e native_san` → **215/215 PASS**). **Track C: C1 (wire the
-> failover) shipped in v1.9.0; C2 (spoken-name routing) is next.** Each item has an ID, a
+> as dev-tooling** (llvm-mingw clang; `pio test -e native_san` → **218/218 PASS**). **Track C: C1 (wire the
+> failover) shipped in v1.9.0 · **C2 (spoken-name routing) shipped in v1.10.0** · **C3 (mid-pipeline failover
+> policy) is next.** Each item has an ID, a
 > priority, an effort estimate and a measurable acceptance criterion — see the sections below. Current
 > state → [`STATUS.md`](STATUS.md) · history → [`CHANGELOG.md`](CHANGELOG.md) · rules →
 > [`FOUNDATION.md`](FOUNDATION.md) · pipeline spec → [`STT-TTS-PIPELINE.md`](STT-TTS-PIPELINE.md).
@@ -106,7 +107,7 @@ flowchart LR
 | ID | Item | Priority | Effort | Status | Acceptance |
 |---|---|---|---|---|---|
 | **C1** | **Wire `ai_client` into the pipeline — done.** The STT hop now runs the real failover chain `groq → azure → gcp` (`aiNextSttEligible` + `AiSttCooldowns`, all three adapters already built-in), the LLM/TTS hops resolve endpoints via `aiEndpointFor` per tier and classify responses (`aiClassify`), retryable results cool the provider down, and paid fallbacks are gated by `allowPaid=false` at the MODEL level (`aiProviderPaid` + `aiModelFree`: the oracle `:free` rotation stays eligible, the `deepseek` paid backup is blocked pre-call). Preflight no longer mistakes a per-provider TCP refusal for dead WAN (independent WAN probe). The motivating Groq `HTTP -1` (2026-11-29, Models §5.9 #1): an STT `-1` now completes via azure; only after EVERY eligible provider fails does a clear `AI unreachable (code -1, transport)` surface. | P1 | L | ✅ **DONE v1.9.0** | host-proven: simulated STT **429** AND simulated **transport refusal (`AI_RES_TRANSPORT`)** each fail over to azure and the session completes (`test_ai_pipe` +7); `aiClassify`/`aiNextEligible` called from `ai_pipe.cpp` (device code, not just tests); an `HTTP -1` is never a fabricated-`AI error` (raw code + class logged; `chat` and the THINK-result message show `transport`); oracle `:free` eligible under `allowPaid=false`, paid `deepseek` gated (`-934`, no network call); STT-TTS-PIPELINE §6/§7 updated; `pio test -e native` + sanitizer gate **215/215** |
-| **C2** | **Wire `name_extractor` from the STT text**: `extractName(userText)` → per-question tier routing before the LLM hop, anonymous → LOW (`echo`), so speaking "atlas, …" behaves like the CLI `model atlas`. | P1 | M | ⬜ TODO | Speak "atlas, what is …" → transcript shows `A: (atlas) …`; "what is …" → default tier; `name_extractor` referenced from device code |
+| **C2** | **Wire `name_extractor` from the STT text — done.** `aiPipeRun` now calls `extractName(userText)` after the STT hop: a leading registry name routes THIS question to that tier (LLM+TTS model/voice/provider-base follow the tier — the same effective config `model <name>` applies, one-shot; the persisted default/per-step config is untouched), anonymous → the armed default (LOW `echo`), and a transcript that is only a tier name stays on the default. The tier that actually answered is reported via `tierUsed` out → transcript `A: (atlas) …`. | P1 | M | ✅ **DONE v1.10.0** | Speak "atlas, what is …" → transcript shows `A: (atlas) …`; "what is …" → default tier; `name_extractor` referenced from device code (`src/ai_pipe.cpp`; `test_ai_pipe` +3: atlas model beats the armed echo default, anonymous default, oracle → OpenRouter `:free` under `allowPaid=false`); `pio test -e native` + sanitizer gate **218/218** |
 | **C3** | **Decide + implement mid-pipeline failover policy within the THINK budget** (per-hop retry vs abort-on-first-failure, cooldown reset timing, `THINK_TIMEOUT_MS` 40 s budget guard) and document it. **Apply the ROADMAP-models §5.9 lessons:** `429/5xx/transport` (incl. Groq `HTTP -1` connection-refused) = retry/failover at the hop level; `401/403` = misconfig, surface "check key", no retry; `400/413` = abort (next provider fails identically). | P2 | M | ⬜ TODO | A concise policy block in STT-TTS-PIPELINE §6/§7 that maps every `aiClassify` bucket to an action; a live hop failure behaves per the policy (verify via Models §5.7 hw-verify + the C1 simulated-429/transport tests) |
 
 ---
@@ -125,7 +126,7 @@ flowchart LR
 
 1. ✅ **B1** (biggest test gap) + **A3** (broaden the heap gate) — **done, v1.5.4**.
 2. ✅ **B2** (ASan/UBSan gate) — **done** — `tools\test_native_san.ps1`, **215/215 clean** (B4 in v1.8.1 too).
-3. ✅ **C1** (wire the built `ai_client` failover) — **done, v1.9.0** · **C2** (wire `name_extractor` spoken-name routing) — **NEXT**. The user-visible resilience win.
+3. ✅ **C1** (wire the built `ai_client` failover) — **done, v1.9.0** · ✅ **C2** (wire `name_extractor` spoken-name routing) — **done, v1.10.0** · **C3** (mid-pipeline failover policy) — **NEXT**. The user-visible resilience + name-routing win.
 4. **A5 + B5** (leak tripwire + live gate) together in one smoke-test run.
 5. **A4, A6, A7, A8, B3, B4, C3** — as effort allows.
 
