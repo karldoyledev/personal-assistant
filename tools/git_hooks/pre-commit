@@ -1,0 +1,45 @@
+#!/bin/sh
+# pre-commit secret guard - repo tooling (AGENTS.md rule 5 / FOUNDATION 1.6)
+# Local half of the defence; GitHub Push Protection is the remote half.
+# Wired via:  git config core.hooksPath tools/git_hooks
+#
+# Blocks:
+#   1. files that are git-ignored by design (SECRETS.md / secrets.h / keys.json
+#      / AI_API_NOTES.md) being staged, e.g. via `git add -f`;
+#   2. staged CONTENT matching real API-key shapes (Groq gsk_, Google AIza,
+#      Gemini AQ., OpenRouter sk-or-v1-, GitHub ghp_, Slack xox, AWS AKIA).
+#      Short samples and the placeholder keys.json.example deliberately do NOT
+#      match, so they stay committable.
+set -u
+
+PATTERN='gsk_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|sk-or-v1-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AQ\.[A-Za-z0-9_.-]{20,}'
+
+# Never-commit files (git-ignored by design; catches `git add -f` slips).
+FORBIDDEN='(^|/)(SECRETS\.md|AI_API_NOTES\.md|secrets\.h|keys\.json)$'
+
+FAIL=0
+
+# 1) Forbidden filename check (only when something is actually staged)
+names=$(git diff --cached --name-only -z | tr '\0' '\n')
+if [ -n "$names" ]; then
+  bad=$(printf '%s\n' "$names" | grep -E "$FORBIDDEN")
+  if [ -n "$bad" ]; then
+    echo "pre-commit: BLOCKED - secret-holder file(s) staged (force-add?):"
+    printf '%s\n' "$bad"
+    echo "  Secrets live only in git-ignored src/secrets.h / SECRETS.md (AGENTS.md rule 5)."
+    echo "  Undo with:  git rm --cached <file>"
+    FAIL=1
+  fi
+fi
+
+# 2) Staged-content scan (index blobs)
+hits=$(git grep --cached -n -E "$PATTERN" -- 2>/dev/null)
+if [ -n "$hits" ]; then
+  echo "pre-commit: BLOCKED - likely live API key(s) in staged content:"
+  printf '%s\n' "$hits"
+  echo "  Move keys to git-ignored src/secrets.h / SECRETS.md; never commit values."
+  FAIL=1
+fi
+
+[ "$FAIL" -ne 0 ] && exit 1
+exit 0

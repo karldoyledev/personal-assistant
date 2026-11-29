@@ -22,3 +22,9 @@ tools/tts_blazor/publish/
 # Python tooling caches
 **/__pycache__/
 *.py[cod]
+
+# Runtime/API-key files — the lab reads keys.json; never commit a real one
+# (keys.json.example stays tracked: it is the placeholder template).
+**/keys.json
+.env
+.env.*

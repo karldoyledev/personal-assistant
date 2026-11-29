@@ -27,6 +27,12 @@ no rotation required, but the keys must not sit in the repo for the next push.
 - Repo hygiene (`.gitignore`): `.NET` build artifacts
   (`tools/tts_blazor/**/bin`, `**/obj`, `publish/`, `.vs/`) and Python caches
   (`**/__pycache__/`, `*.py[cod]`).
+- **Local pre-commit secret guard (new, committed):** `tools/git_hooks/pre-commit`,
+  wired via repo-local `core.hooksPath`. Blocks (a) secret-holder files staged via
+  `git add -f` (`SECRETS.md`, `AI_API_NOTES.md`, `secrets.h`, any `keys.json`) and
+  (b) staged content matching real API-key shapes. `.gitignore` now also excludes
+  **any** `keys.json` and `.env*`. New `.gitattributes` pins hook files to LF so
+  the Git-for-Windows `sh` shebang works.
 
 ---
 

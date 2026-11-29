@@ -1,0 +1,3 @@
+# Repo tooling hooks run via Git-for-Windows sh — force LF so the shebang works
+# (core.autocrlf would otherwise rewrite these to CRLF and break hook execution).
+tools/git_hooks/** text eol=lf
