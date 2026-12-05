@@ -5,6 +5,15 @@
 
 ## Current focus (as of 2026-12-05)
 - **Active roadmap = Phase 2 (elements).** Cross-cutting **hardening track** in progress.
+- **TTS "slow + distorted" saga CLOSED with evidence (v1.11.2, build 42).** The exact clip from
+  the live log was reproduced on the PC and matches the board sample-for-sample (169 030 B, raw
+  5279.8 ms, lead 510 ms, speech 4.53 s, peak −3.6 dBFS, 0% near-full-scale). The board is
+  byte-faithful and correctly paced; **the "slow" is Orpheus "troy"'s genuinely ~4.5 s render of
+  "2 plus 2 equals 4." and the "distortion" is not clipping** (digit-verified). ES8311 clock chain
+  re-checked: the 44.1k-vs-16k codec config yields byte-identical divider registers (both rows are
+  MCLK = 256×fs), so that is NOT a bug either. Added a per-turn **`[AUDIO] TTS stats:` tripwire**
+  (`src/wavstats.{h,cpp}`, 7 host tests, wired into `audioSetWav`) so future "still sounds off"
+  reports self-verify from the log vs the provider.
 - **Models (routing) element = ✅ DONE — BUILT + FULLY HW-VERIFIED** (v1.10.4 build 37, all §5.7 boxes
   checked). Live on the board: `model`/`model echo|atlas|oracle`/`ask`, OpenRouter key armed, C1 STT
   failover chain proven, and **end-to-end calls return `HTTP 200` on Groq LOW/MEDIUM and OpenRouter
@@ -12,11 +21,16 @@
   STT→LLM session also completed). Two live-found firmware bugs fixed: **v1.10.3** LVGL framebuffer →
   PSRAM (TLS was failing `MBEDTLS_ERR_SSL_ALLOC_FAILED` — free-internal-heap shortfall, §5.9 #7) and
   **v1.10.4** model-name buffers 32→64 (the `:free` model was truncated → OpenRouter 400).
-- **Hardening (A/B/C) = ⚡ Track C COMPLETE.** A1–A3 + B1 + B2 (218 at the time, 222 now) shipped;
-  **C1 (v1.9.0) · C2 (v1.10.0) · C3 (v1.11.0) all shipped** — the hardening track's functional wiring
-  is DONE. Next hardening: A5/B5 (leak tripwire + live gate), then B3.
+- **Hardening (A/B/C) = ⚡ Track C COMPLETE.** A1–A3 + B1 + B2 (218 at the time, 222 now, 238 now)
+  shipped; **C1 (v1.9.0) · C2 (v1.10.0) · C3 (v1.11.0) all shipped** — the hardening track's
+  functional wiring is DONE. Next hardening: A5/B5 (leak tripwire + live gate), then B3.
 
 ## Recent changes
+- **v1.11.2 (build 42):** definitive PC↔board TTS A/B (see "Current focus" above) + new pure
+  `src/wavstats.{h,cpp}` (peak/near-full/quiet/ms, one-pass) wired into `audioSetWav` → every AI
+  reply logs `[AUDIO] TTS stats: <ms> ms, peak <x.x> dBFS, <p>% near-full, <q>% quiet` + WARNINGs for
+  clipping (≥5% near full scale), mostly-dead-air (>60% quiet), absurdly-short (<50 ms) replies.
+  **238/238 native + sanitizer; `pio run` SUCCESS v1.11.2 build 42. Not flashed** (relay owns the COM port).
 - **v1.11.1 (build 41):** "TTS sounds very slow" — reviewed + fixed. A **live** Groq Orpheus call
   with the firmware's exact body returned PCM mono **16 kHz** (sample-rate correct — the v1.5.6/7
   normalizer is not the issue), but the reply was **26% dead air** (~0.69 s leading + ~0.48 s

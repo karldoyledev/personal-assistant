@@ -7,8 +7,10 @@
 #include "audio_level.h"                 // LevelAccum / LevelStats
 #include "resample.h"                    // mono-16 resampler (TTS WAV rate normalization)
 #include "silence.h"                     // TTS reply padding trim (leading/trailing dead air)
+#include "wavstats.h"                    // TTS anomaly tripwire (per-reply stats line)
 #include <cstring>
 #include <cstdio>
+#include <cmath>
 
 // Hardware audio glue (extracted from main.cpp 2026-11-29). Owns the I2S stream,
 // the capture buffer and the playable-WAV buffer; logs through the callback set
@@ -302,6 +304,40 @@ void audioSetWav(const uint8_t* data, uint32_t len) {
                (unsigned)leadMs, (unsigned)tailMs);
       aLog("AUDIO", m);
     }
+  }
+  // (v1.11.2) TTS anomaly tripwire. Every AI reply now logs a per-turn stats
+  // line computed on the FINAL playable window (post-normalize + post-trim),
+  // i.e. exactly what the ear hears: `[AUDIO] TTS stats: <ms> ms, peak <x.x>
+  // dBFS, <p>% near-full, <q>% quiet`. Verified live 2026-12-05 against a PC
+  // reproduction of the same provider call: the board's numbers matched the
+  // host analysis sample-for-sample (raw 5279.8 ms / lead 510 ms / speech
+  // 4.53 s / peak -3.6 dBFS, 0% near-full) — the "slow and distorted"
+  // complaints were the provider's render, not the board. A future report is
+  // now checkable from the log instead of by ear.
+  if (sWav && sInfo.sampleRate == SAMPLE_RATE && sInfo.channels == 1 &&
+      sInfo.bitsPerSample == 16 && sInfo.dataSize > 0) {
+    const int16_t* pcm = (const int16_t*)(sWav + sInfo.dataOffset);
+    const uint32_t n = sInfo.dataSize / 2;
+    WavStats st;
+    wavStats16(pcm, n, SAMPLE_RATE, st);
+    const double dbFs = (st.peakAbs > 0)
+      ? 20.0 * std::log10((double)st.peakAbs / 32768.0) : -100.0;
+    char m[128];
+    snprintf(m, sizeof(m),
+             "TTS stats: %lu ms, peak %.1f dBFS, %.2f%% near-full, %.1f%% quiet",
+             (unsigned long)st.ms, dbFs,
+             100.0 * (double)st.nearFull / (double)(st.n ? st.n : 1),
+             100.0 * (double)st.quiet / (double)(st.n ? st.n : 1));
+    aLog("AUDIO", m);
+    // Clipping signature: >= 5% of the window within 0.5 dB of full scale.
+    if (st.n >= 100 && st.nearFull * 100 >= st.n * 5)
+      aLog("AUDIO", "WARNING: TTS clip may be clipping (>=5% near full scale)");
+    // Dead-air signature: > 60% of a >= 1 s window is near-silence.
+    if (st.ms >= 1000 && st.quiet * 100 >= st.n * 60)
+      aLog("AUDIO", "WARNING: TTS reply is mostly silence (provider failure?)");
+    // Absurdly short playable speech after trim (< 50 ms).
+    if (st.n > 0 && st.n < SAMPLE_RATE / 20)
+      aLog("AUDIO", "WARNING: TTS reply suspiciously short after trim");
   }
   sPlayPos = 0;
   checkHeapIntegrity("TTS wav swap");

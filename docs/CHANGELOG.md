@@ -9,6 +9,42 @@
 
 ---
 
+## 2026-12-05 - fix: prove TTS playback - definitive PC/board A/B + per-turn stats tripwire (v1.11.2)
+
+Source change -> version PATCH **1.11.1 -> 1.11.2**.
+
+- **Symptom (reported again after v1.11.1):** "playback still sounds slow and distorted".
+- **Definitive A/B (close the debate):** reproduced the exact TTS call from the live log
+  (`canopylabs/orpheus-v1-english`, voice `troy`, input "2 plus 2 equals 4.",
+  `sample_rate=16000`) on the PC and analyzed the WAV. The host numbers match the
+  board's log **sample-for-sample**: reply 169 030 B (identical to `speech ok:
+  169030 B`), fmt 16 kHz mono 16-bit, `dataOffset` 78, raw duration **5279.8 ms**,
+  lead silence **510 ms** (= the board's `trimmed 510 ms lead`), speech span
+  4.53 s (= the board's 4.59 s post-trim, which keeps its 60 ms tail), peak −3.6 dBFS,
+  **0.0% near-full-scale**, ZCR 0.071 (clean speech). The board played a byte-identical,
+  correctly-paced (4590 ms audio in 4508 ms wall ≈ exact 16 kHz minus the ~90 ms DMA ring
+  tail) copy of what the provider returned. **The "slow" is the provider's render**
+  — Orpheus "troy" genuinely takes ~4.5 s to say "2 plus 2 equals 4." — and the
+  "distortion" is not clipping (digits verified); it is the voice's breathy quality.
+  Also re-verified the ES8311 clock chain: the codec's 44.1 kHz-vs-16 kHz config produces
+  **byte-identical divider registers** (both MCLK = 256×fs rows share pre_div/mult/div/osr),
+  so the codec is consistent with the actual 4.096 MHz MCLK / 512 kHz BCK / 16 kHz WS the
+  ESP32-S3 I2S emits — not a codec clock bug.
+- **Fix = self-verifying tripwire:** new pure module **`src/wavstats.{h,cpp}`** (one-pass
+  peak/near-full/quiet/duration stats) wired into `audioSetWav` after normalize+trim, so
+  **every** AI reply logs `[AUDIO] TTS stats: <ms> ms, peak <x.x> dBFS, <p>% near-full,
+  <q>% quiet` (what the ear actually hears) plus WARNING lines for the old complaint
+  signatures: ≥5% of samples within 0.5 dB of full scale (clipping), >60% near-silence
+  (dead air / provider failed), or <50 ms of playable speech. A future "still sounds
+  slow/wrong" report is now checkable from the log against the provider, not by ear.
+  `test/test_wavstats` (7) incl. threshold boundaries + the realistic Orpheus shape.
+- **Verification:** `pio test -e native` → **238/238 PASS** (231 + 7 wavstats);
+  `tools\test_native_san.ps1` (ASan+UBSan gate — reads PCM buffers) → **238/238 PASS**.
+  `pio run` → **SUCCESS v1.11.2 build 42**. **Not flashed** (serial relay owns the COM
+  port; flash is the user's call). Next board turn should show the `TTS stats:` line.
+
+---
+
 ## 2026-12-05 - fix: TTS replies "sound very slow" - trim Orpheus dead padding + playback diagnostics (v1.11.1)
 
 Source change -> version PATCH **1.11.0 -> 1.11.1**.

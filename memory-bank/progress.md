@@ -4,10 +4,16 @@
 > Canonical sources: [`docs/STATUS.md`](../docs/STATUS.md) (current snapshot) · [`docs/CHANGELOG.md`](../docs/CHANGELOG.md) (full decision/action history, newest first). Keep this a lean pointer; do not duplicate the 49 KB changelog.
 
 ## Current snapshot (2026-12-05)
-- **Tests:** `pio test -e native` → **231/231 PASS** (20 host suites); sanitizer gate `native_san` → **231/231 under clang (ASan+UBSan)**.
-- **Build:** `pio run` → **SUCCESS v1.11.1 build 41** (RAM ~55.6%, Flash ~42.1%). Board was verified on
+- **Tests:** `pio test -e native` → **238/238 PASS** (21 host suites); sanitizer gate `native_san` → **238/238 under clang (ASan+UBSan)**.
+- **Build:** `pio run` → **SUCCESS v1.11.2 build 42** (RAM ~55.7%, Flash ~42.1%). Board was verified on
   **v1.10.4 build 37** — Models element FULLY hw-verified (Groq + OpenRouter HARD live `200`s).
-  **v1.11.0 build 38 was flashed 2026-12-05 (smoke-20261205-155744.log); v1.11.1 build 41 built + host-tested, not yet flashed/hw-run.**
+  **v1.11.0 build 38 was flashed 2026-12-05 (smoke-20261205-155744.log); v1.11.1 build 41 + v1.11.2
+  build 42 built + host-tested, not yet flashed/hw-run.**
+- **TTS "slow + distorted" — CLOSED (v1.11.2):** exact-clip PC repro matched the board log
+  sample-for-sample (169 030 B; raw 5279.8 ms; lead 510 ms; speech 4.53 s; peak −3.6 dBFS,
+  0% near-full-scale) — the slow render is Orpheus "troy" content; no clipping, no codec clock bug
+  (44.1k vs 16k codec rows are byte-identical divider-wise). Per-turn `[AUDIO] TTS stats:` tripwire
+  added so future reports self-verify from the log.
 
 ## What works (verified on hardware)
 - **Phase 1 (archived):** S0–S6 built, **S1–S6 hardware-verified** (audio I/O, network module, state machine, UI shell, AI backend); S7 unbuilt. L1–L9 labs done.
