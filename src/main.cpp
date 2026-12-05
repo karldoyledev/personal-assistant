@@ -124,6 +124,11 @@ TFT_eSPI tft = TFT_eSPI();
 #define AI_CHAT_MODEL "openai/gpt-oss-120b"
 #define AI_TTS_MODEL  "canopylabs/orpheus-v1-english"
 #define AI_TTS_VOICE  "troy"
+// (v1.14.0) Default Orpheus delivery direction for TTS. Verifiable live the
+// session it was chosen (2026-12-05): the same text renders 5.28 s plain vs
+// 3.12 s with "[fast] " (-41%). The runtime `ttshint` command overrides this
+// and persists to NVS. Empty = use the provider's default cadence.
+#define AI_TTS_SPEED_HINT "[fast] "
 // Native STT fallback providers (Azure/GCP are NOT OpenAI-compatible, so the
 // pipeline needs real adapters — see src/api.h). `sttprov ""` (default) keeps
 // the OpenAI multipart path (Groq or whatever `apistt` points at, incl. the
@@ -195,6 +200,8 @@ static char   g_sttModel[64]  = AI_STT_MODEL;
 static char   g_chatModel[64] = AI_CHAT_MODEL;
 static char   g_ttsModel[64]  = AI_TTS_MODEL;
 static char   g_ttsVoice[16]  = AI_TTS_VOICE;
+static char   g_ttsHint[24]   = AI_TTS_SPEED_HINT;   // (v1.14.0) Orpheus direction, `ttshint` cmd, NVS
+static int    g_spkVolume     = 90;                  // (v1.14.0) codec output 0..100, `volume` cmd, NVS
 // Native STT provider switch ("" = OpenAI multipart = Groq primary; "azure"/"gcp" = native).
 static char   g_sttProv[12]   = AI_STT_PROV;
 static char   g_sttRegion[32] = AI_STT_REGION;
@@ -771,6 +778,7 @@ static void netWorker(void* param) {
       cfg.chatModel = g_chatModel;
       cfg.ttsModel  = g_ttsModel;
       cfg.ttsVoice  = g_ttsVoice;
+      cfg.ttsHint   = g_ttsHint;
       cfg.sysPrompt = AI_SYS_PROMPT;
       cfg.azureKey  = AI_STT_AZURE_KEY;
       // C3: the pipeline enforces the SAME wall-clock THINK budget the machine
@@ -905,6 +913,10 @@ static void aiConfigLoad() {
   s = p.getString("sp",   String(g_sttProv));  if (s.length()) strlcpy(g_sttProv,   s.c_str(), sizeof(g_sttProv));
   s = p.getString("sr",   String(g_sttRegion));if (s.length()) strlcpy(g_sttRegion, s.c_str(), sizeof(g_sttRegion));
   s = p.getString("post", String(g_postUrl));  if (s.length()) strlcpy(g_postUrl,  s.c_str(), sizeof(g_postUrl));
+  // (v1.14.0) hint: only restore when the key EXISTS so a stored "" (hint
+  // disabled) survives a reboot instead of silently reverting to the default.
+  if (p.isKey("dh")) { s = p.getString("dh", ""); strlcpy(g_ttsHint, s.c_str(), sizeof(g_ttsHint)); }
+  g_spkVolume = p.getInt("vl", g_spkVolume);   if (g_spkVolume < 0 || g_spkVolume > 100) g_spkVolume = 90;
   p.end();
 }
 
@@ -927,6 +939,8 @@ static void aiConfigSave() {
   p.putString("sp",   g_sttProv);
   p.putString("sr",   g_sttRegion);
   p.putString("post", g_postUrl);
+  p.putString("dh",   g_ttsHint);
+  p.putInt("vl",      g_spkVolume);
   p.end();
 }
 
@@ -980,6 +994,51 @@ void runTtsModelCmd(const char* m) {
 void runVoiceCmd(const char* v) {
   strlcpy(g_ttsVoice, (v && v[0]) ? v : AI_TTS_VOICE, sizeof(g_ttsVoice));
   logLine("AI", g_ttsVoice);
+  aiConfigSave();
+}
+
+// (v1.14.0) `ttshint [fast|cheerful|excited|whispers|slow|none]` — runtime
+// Orpheus delivery direction for the SPOKEN text (the v1.13.0 cadence hint,
+// now user-tunable + NVS-persisted so it can be A/B'd on hardware without a
+// rebuild). Only the provider's DOCUMENTED bracket tags are accepted (an
+// unknown "[x] " would otherwise be spoken literally by the TTS model).
+void runTtsHintCmd(const char* v) {
+  static const char* const kDirs[] = {
+    "fast", "cheerful", "excited", "whispers", "laughs", "sighs",
+    "angry", "sad", "yells", "slow"
+  };
+  if (!v || !v[0] || strcmp(v, "none") == 0 || strcmp(v, "off") == 0) {
+    g_ttsHint[0] = '\0';
+    logLine("AI", "tts hint = none (provider default cadence)");
+    aiConfigSave();
+    return;
+  }
+  for (size_t i = 0; i < sizeof(kDirs) / sizeof(kDirs[0]); i++) {
+    if (strcasecmp(v, kDirs[i]) == 0) {
+      snprintf(g_ttsHint, sizeof(g_ttsHint), "[%s] ", kDirs[i]);
+      logLine("AI", g_ttsHint);
+      aiConfigSave();
+      return;
+    }
+  }
+  logLine("AI", "unknown tts hint (try fast | cheerful | excited | whispers | slow | none)");
+}
+
+// (v1.14.0) `volume [0-100]` — live codec output DAC volume, NVS-persisted.
+// The speaker level is the last unverified variable in the "sounds natural
+// like the PC" path (the TTS track peaks ~-1.8 dBFS; at volume 90 the codec +
+// amp can add grit), so tune it by ear without a rebuild.
+void runVolumeCmd(const char* v) {
+  if (!v || !v[0]) {
+    char m[48];
+    snprintf(m, sizeof(m), "output volume = %d", g_spkVolume);
+    logLine("AUDIO", m);
+    return;
+  }
+  const int n = atoi(v);
+  if (n < 0 || n > 100) { logLine("AUDIO", "volume 0..100"); return; }
+  g_spkVolume = n;
+  audioSetVolume(g_spkVolume);
   aiConfigSave();
 }
 
@@ -1811,6 +1870,8 @@ void printHelp() {
   Serial.println("  sttregion <r>- Azure STT region (default northeurope; used only with sttprov azure)");
   Serial.println("  ttsmodel <m> - TTS model (canopylabs/orpheus-v1-english for Groq)");
   Serial.println("  voice <v>    - TTS voice (alloy / troy / hannah ...)");
+  Serial.println("  ttshint <d>  - TTS delivery: fast|cheerful|excited|whispers|slow|none (persists)");
+  Serial.println("  volume <0-100> - live speaker/codec output gain (persists; 90 default)");
   Serial.println("  chat <text>  - test the LLM step (prints the reply)");
   Serial.println("  model     - show the model tier registry + current tier");
   Serial.println("  model <m> - switch tier: echo | atlas | oracle (writes NVS)");
@@ -2039,6 +2100,20 @@ void handleSerial() {
             runVoiceCmd(rest.isEmpty() ? nullptr : rest.c_str());
             break;
           }
+          case CMD_TTSHINT: {                    // (v1.14.0) TTS delivery direction
+            String rest = raw;
+            if (rest.startsWith("ttshint ")) { rest = rest.substring(7); rest.trim(); }
+            else rest = "";
+            runTtsHintCmd(rest.isEmpty() ? nullptr : rest.c_str());
+            break;
+          }
+          case CMD_VOLUME: {                     // (v1.14.0) live codec output gain
+            String rest = raw;
+            if (rest.startsWith("volume ")) { rest = rest.substring(7); rest.trim(); }
+            else rest = "";
+            runVolumeCmd(rest.isEmpty() ? nullptr : rest.c_str());
+            break;
+          }
           case CMD_STTPROV: {                 // native STT provider switch
             String rest = raw;
             if (rest.startsWith("sttprov ")) { rest = rest.substring(8); rest.trim(); }
@@ -2191,6 +2266,9 @@ void setup() {
   // a few seconds; the board still boots fine offline (type `wifi` later).
   strlcpy(g_postUrl, NET_POST_URL, sizeof(g_postUrl));
   aiConfigLoad();                   // S6: restore persisted api/key/models/post from NVS
+  // (v1.14.0) restore the persisted codec output gain (audioInit's built-in 90
+  // is the power-on default; a saved `volume` value wins over it).
+  if (g_audioOk) audioSetVolume(g_spkVolume);
   WiFi.onEvent(onWiFiEvent);
 
   wifiConnect();

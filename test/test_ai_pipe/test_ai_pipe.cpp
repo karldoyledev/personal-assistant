@@ -362,6 +362,55 @@ void test_tts_body_carries_speed_hint_but_reply_is_clean(void) {
   free(wo);
 }
 
+// v1.14.0: cfg.ttsHint overrides the module default direction (the `ttshint`
+// serial command path) — the TTS body must carry the runtime-selected tag.
+void test_tts_hint_override_via_cfg(void) {
+  AiPipeCfg cfg = baseCfg();
+  cfg.ttsHint = "[cheerful] ";            // runtime `ttshint cheerful`
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_OK, cfg, u, sizeof(u), r, sizeof(r), &wo, wl);
+
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);
+  TEST_ASSERT_TRUE(gCalls[2].body.find("\"input\":\"[cheerful] The capital of France is Paris.\"")
+                   != std::string::npos);
+  TEST_ASSERT_NULL(strstr(r, "[cheerful]"));            // written reply stays clean
+  free(wo);
+}
+
+// v1.14.0: an EXPLICIT empty cfg.ttsHint disables the direction entirely —
+// the provider hears the plain reply, no bracket tag at all.
+void test_tts_hint_disabled_when_empty(void) {
+  AiPipeCfg cfg = baseCfg();
+  cfg.ttsHint = "";                         // runtime `ttshint none`
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_OK, cfg, u, sizeof(u), r, sizeof(r), &wo, wl);
+
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);
+  const std::string& body = gCalls[2].body;
+  TEST_ASSERT_TRUE(body.find("\"input\":\"The capital of France is Paris.\"") != std::string::npos);
+  TEST_ASSERT_FALSE(body.find("\"input\":\"[") != std::string::npos);  // no direction tag at all
+  free(wo);
+}
+
+// v1.14.0: the direction is Orpheus-specific — a NON-Orpheus TTS model must
+// never receive the bracket tag (it would be spoken literally).
+void test_tts_hint_not_applied_to_non_orpheus(void) {
+  AiPipeCfg cfg = baseCfg();
+  cfg.ttsHint  = "[fast] ";
+  cfg.ttsModel = "elevenlabs/flash-v2";     // a future non-Orpheus provider
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_OK, cfg, u, sizeof(u), r, sizeof(r), &wo, wl);
+
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);
+  const std::string& body = gCalls[2].body;
+  TEST_ASSERT_FALSE(body.find("[fast]") != std::string::npos);
+  TEST_ASSERT_TRUE(body.find("\"input\":\"The capital of France is Paris.\"") != std::string::npos);
+  free(wo);
+}
+
 
 void test_pipeline_azure_ok(void) {
   AiPipeCfg cfg = baseCfg();
@@ -930,6 +979,9 @@ int main(int argc, char** argv) {
   UNITY_BEGIN();
   RUN_TEST(test_pipeline_openai_ok);
   RUN_TEST(test_tts_body_carries_speed_hint_but_reply_is_clean);
+  RUN_TEST(test_tts_hint_override_via_cfg);
+  RUN_TEST(test_tts_hint_disabled_when_empty);
+  RUN_TEST(test_tts_hint_not_applied_to_non_orpheus);
   RUN_TEST(test_pipeline_azure_ok);
   RUN_TEST(test_pipeline_gcp_ok);
   RUN_TEST(test_stt_401_rejected_with_snippet);

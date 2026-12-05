@@ -9,6 +9,46 @@
 
 ---
 
+## 2026-12-05 - feat: runtime voice-naturalness knobs - `ttshint <direction>` + `volume <0-100>` (v1.14.0)
+
+Source change -> version MINOR **1.13.0 -> 1.14.0** (two new user-visible serial
+commands, NVS-persisted: the v1.13.0 cadence hint is now runtime-tunable and the
+codec output gain is now live-settable).
+
+- **Symptom / context:** after v1.13.0 the replies are quicker but "still not natural like it does
+  on the pc". The v1.13.0 live board log (`smoke-20261205-181400.log`) proves the digital path is
+  byte-exact and correctly paced: `[AUDIO] TTS WAV: 16000 Hz mono, 16-bit (already board rate)`,
+  `[AUDIO] TTS stats: 2360 ms, peak -1.8 dBFS, 0.00% near-full, 14.6% quiet`, `playback done: 2360 ms
+  audio in 2291 ms wall` (the ~69 ms gap is the DMA-ring tail, not a clock error), no short I2S
+  writes. The PC (Persona Lab) plays the same 16 kHz WAV at its native rate, so the digital signal
+  is identical — the audible difference is the ANALOG chain (tiny speaker, codec + amp, and the
+  gain staging: the [fast] TTS track peaks **-1.8 dBFS**, and the codec output runs at 90/100).
+- **Remaining variable = gain staging + delivery/voice choice, and it needed to be tunable on
+  hardware without a rebuild (an ear can't be unit-tested).** Spectral analysis of the current
+  renders (centroid 1902-2165 Hz, 0% near-full) shows none is "robotic" in the sample domain.
+- **Fix = two runtime knobs (both NVS-persisted):**
+  1. **`ttshint <fast|cheerful|excited|whispers|slow|none>`** — makes the v1.13.0 `TTS_SPEED_HINT`
+     runtime-selected: `AiPipeCfg.ttsHint` (null -> module default "[fast] ", "" -> disabled) is
+     prepended to the SPOKEN text in the TTS hop, still gated on the Orpheus model id so a future
+     non-Orpheus provider never speaks the tag literally. Only the provider's documented directions
+     are accepted (an unknown "[x]" would be spoken). Wired through `cli` (CMDs TESTED in test_cli),
+     `runTtsHintCmd`, NVS key `dh` (loaded only when present so a stored "" survives reboot).
+  2. **`volume <0-100>`** — live ES8311 DAC output gain via new `audioSetVolume()` in audio_io
+     (create/set/delete handle, same pattern as the mic-gain setup; log `[AUDIO] output volume = N`),
+     applied at boot after `aiConfigLoad`, persisted NVS key `vl`, default stays 90 (L6's tuning for
+     the quiet mic echo). The idea: TTS peaks at -1.8 dBFS, so dropping to ~70 often removes analog-
+     stage grit on transients.
+- **Tests:** test_cli +4 (`ttshint cheerful`/`ttshint none`/`volume 70`/bare `volume` parse);
+  test_ai_pipe +3 (`cfg.ttsHint` override carries `[cheerful]` in the TTS body while the written
+  reply stays clean; explicit "" disables the tag entirely; a non-Orpheus ttsModel never gets the
+  tag). `pio test -e native` **250/250 PASS**; `tools\\test_native_san.ps1` (mandatory — writes
+  buffers) **250/250 PASS**; `pio run` -> see `build_info/last_build.txt` (expected v1.14.0).
+- **Next on hardware (by ear, no rebuild):** boot, then A/B `volume 70` vs `volume 90`, and
+  `ttshint none|cheerful|excited` vs the default `fast` — the combination of gain + direction/
+  voice is the last un-provable-in-code variable; the winners can then be baked as defaults.
+
+---
+
 ## 2026-12-05 - fix: "still slow and distorted" - Orpheus "[fast]" cadence hint on the TTS hop (v1.13.0)
 
 Source change -> version MINOR **1.12.0 -> 1.13.0** (user-visible: replies now speak at the

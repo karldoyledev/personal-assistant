@@ -49,6 +49,8 @@ CliCommand cliParse(const char* line) {
   if (strcmp(buf, "ask") == 0)      return CMD_ASK;
   if (strcmp(buf, "sttprov") == 0)  return CMD_STTPROV;
   if (strcmp(buf, "sttregion") == 0) return CMD_STTREGION;
+  if (strcmp(buf, "ttshint") == 0)  return CMD_TTSHINT;
+  if (strcmp(buf, "volume") == 0)   return CMD_VOLUME;
   if (strcmp(buf, "log") == 0)      return CMD_LOG;
   return CMD_UNKNOWN;
 }

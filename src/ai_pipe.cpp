@@ -491,11 +491,14 @@ int aiPipeRun(const AiPipeCfg& cfg,
   // cap input tokens, while the WRITTEN reply (AI_REPLY_LEN) may be longer. The
   // full reply is kept for the transcript; only the spoken text is clipped here.
   const size_t replyChars = strlen(replyText);
-  // (v1.13.0) Orpheus cadence hint: prepended to the SPOKEN text only (never
-  // the written reply/transcript) and counted against AI_TTS_CHARS so a
-  // max-length reply still speaks AI_TTS_CHARS worth of real words. See the
-  // TTS_SPEED_HINT comment for the live 41% duration evidence.
-  const char* ttsHint = strstr(ttsModel, "orpheus") ? TTS_SPEED_HINT : "";
+  // (v1.13.0/v1.14.0) Orpheus cadence hint: prepended to the SPOKEN text only
+  // (never the written reply/transcript) and counted against AI_TTS_CHARS so a
+  // max-length reply still speaks AI_TTS_CHARS worth of real words. cfg.ttsHint
+  // (nullable) overrides the module default TTS_SPEED_HINT; "" disables.
+  // See the TTS_SPEED_HINT comment for the live 41% duration evidence.
+  const char* ttsHint = "";
+  if (strstr(ttsModel, "orpheus"))
+    ttsHint = (cfg.ttsHint != nullptr) ? cfg.ttsHint : TTS_SPEED_HINT;
   const size_t hintLen = strlen(ttsHint);
   size_t speakChars = replyChars > AI_TTS_CHARS ? AI_TTS_CHARS : replyChars;
   if (speakChars + hintLen > AI_TTS_CHARS) speakChars = AI_TTS_CHARS - hintLen;

@@ -208,7 +208,11 @@ Source: Freenove tutorial sketches (FNK0104AB branch) & schematics.
 - S6 AI config (via the monitor): `api <url>` sets the OpenAI-compatible base;
   `apistt`/`apichat`/`apitts <url>` override a single step (empty = use `api`);
   `key <k>` sets/clears the Bearer key; `chatmodel`/`sttmodel`/`ttsmodel`/`voice`
-  override model names; `chat <text>` tests just the LLM step. Provider presets:
+  override model names; `chat <text>` tests just the LLM step. Voice feel:
+  `ttshint <d>` picks the Orpheus delivery direction (`fast`/`cheerful`/`excited`/
+  `whispers`/`slow`/`none`, NVS) and `volume <0-100>` sets the live codec output
+  gain (NVS) — the two knobs for A/B'ing "sounds natural" on hardware by ear.
+  Provider presets:
   **Groq** (`api https://api.groq.com/openai/v1`, `sttmodel whisper-large-v3-turbo`,
   `chatmodel openai/gpt-oss-20b`, `ttsmodel canopylabs/orpheus-v1-english`,
   `voice troy`) covers STT+LLM+TTS; **Gemini** free = `apichat

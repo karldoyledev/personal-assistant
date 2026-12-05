@@ -39,6 +39,13 @@ struct AiPipeCfg {
   const char* ttsModel;
   const char* ttsVoice;
   const char* sysPrompt;    // LLM system prompt
+  // (v1.14.0) Orpheus cadence/delivery direction for this job's TTS hop.
+  // NULL -> module default (TTS_SPEED_HINT "[fast] "); "" -> no direction;
+  // otherwise the provider's documented bracket tag text (e.g. "[fast] ",
+  // "[cheerful] "). main owns the live string (g_ttsHint, `ttshint` command,
+  // NVS-persisted) and passes it here; the hop still gates on the Orpheus
+  // model id so a future non-Orpheus provider never speaks the tag literally.
+  const char* ttsHint;
   const char* azureKey;     // baked Azure fallback key (azure STT and no sttKey)
   // C1 failover wiring (ROADMAP-hardening Track C): the registry tier selected
   // for THIS job (null = default LOW / echo) drives per-step endpoints via

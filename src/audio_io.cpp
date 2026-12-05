@@ -131,6 +131,23 @@ bool audioInit(void) {
   return true;
 }
 
+// (v1.14.0) Live codec output volume (the `volume` serial command). The codec
+// register write needs an ES8311 handle; create/use/drop it here (same cheap
+// pattern as the mic-gain step in audioInit — es8311_create is a tiny calloc,
+// the I2C driver is already installed). Safe before/after sOK.
+void audioSetVolume(int vol) {
+  if (vol < 0) vol = 0;
+  if (vol > 100) vol = 100;
+  es8311_handle_t h = es8311_create(I2C_NUM_0, ES8311_ADDRRES_0);
+  if (h) {
+    es8311_voice_volume_set(h, vol, NULL);
+    es8311_delete(h);
+  }
+  char m[48];
+  snprintf(m, sizeof(m), "output volume = %d", vol);
+  aLog("AUDIO", m);
+}
+
 // ---------------------------------------------------------------------------
 // capture: growable PSRAM buffer, streaming read while the caller says we are
 // listening (machine state stays in main.cpp).

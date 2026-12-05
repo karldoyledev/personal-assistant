@@ -4,19 +4,18 @@
 > Canonical sources: [`docs/STATUS.md`](../docs/STATUS.md) (current snapshot) · [`docs/CHANGELOG.md`](../docs/CHANGELOG.md) (full decision/action history, newest first). Keep this a lean pointer; do not duplicate the 49 KB changelog.
 
 ## Current snapshot (2026-12-05)
-- **Tests:** `pio test -e native` → **247/247 PASS** (21 host suites); sanitizer gate `native_san` → **247/247 under clang (ASan+UBSan)**.
-- **Build:** `pio run` → **SUCCESS v1.13.0 build 44** (RAM ~55.6%, Flash ~42.2%). Board was verified on
+- **Tests:** `pio test -e native` → **250/250 PASS** (21 host suites); sanitizer gate `native_san` → **250/250 under clang (ASan+UBSan)**.
+- **Build:** `pio run` → **SUCCESS v1.14.0 build 45** (RAM ~55.6%, Flash ~42.2%). Board was verified on
   **v1.10.4 build 37** — Models element FULLY hw-verified (Groq + OpenRouter HARD live `200`s).
   **v1.11.0 build 38 (smoke-20261205-155744.log) + v1.11.2 build 42 (smoke-20261205-173416.log)
-  flashed 2026-12-05; v1.12.0 build 43 + v1.13.0 build 44 built + host-tested, not yet flashed/hw-run.**
-- **TTS "slow + distorted" — RE-INVESTIGATED (v1.13.0):** the earlier "provider render" conclusion was
-  confirmed with a LIVE A/B AND shown to be fixable: the plain request is deterministic (two draws
-  byte-identical — 169 030 B / 5 279 ms for "2 plus 2 equals 4.", voice `troy`), and the documented
-  `[fast]` direction cuts it to 3 119 ms (−41%) with a clean shape. **Fix:** `TTS_SPEED_HINT "[fast] "`
-  prepended to the Orpheus-gated spoken text in the TTS hop (never the transcript). The 2.045×-length
-  pause-packed draws (10.1 s / 52.7% quiet) are the separate non-determinism the **v1.12.0 anomaly
-  retry catches — but neither build 43 nor 44 is flashed yet** (board still runs v1.11.2).
-  247/247 native + sanitizer; build 44 not flashed.
+  flashed 2026-12-05; v1.13.0 build 44 flashed 2026-12-05 (smoke-20261205-181400.log — `[fast]`
+  cadence hint live, pacing verified); v1.14.0 build 45 built + host-tested, not yet flashed.**
+- **Voice naturalness: digital path PROVEN + tunable now.** The v1.13.0 live turn logged
+  `playback done: 2360 ms audio in 2291 ms wall` (DMA-ring tail, not a clock error), peak −1.8 dBFS,
+  0% near-full — the SAME 16 kHz WAV the PC plays, so "not natural vs PC" = the analog chain
+  (speaker/codec/gain) + delivery/voice choice. **v1.14.0 = `ttshint <d>` (runtime Orpheus
+  direction, NVS) + `volume <0-100>` (live codec gain, NVS) for by-ear A/B.** The 2.045×-length
+  "pause-packed" draws are covered by the v1.12.0 anomaly retry (build 43 unflashed until 45 lands).
 
 ## What works (verified on hardware)
 - **Phase 1 (archived):** S0–S6 built, **S1–S6 hardware-verified** (audio I/O, network module, state machine, UI shell, AI backend); S7 unbuilt. L1–L9 labs done.

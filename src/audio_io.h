@@ -28,6 +28,11 @@ void audioSetLog(AudioLogFn fn);          // wire to main.cpp's logLine
 // --- bring-up ---
 bool audioInit();                          // ES8311 + I2S 16k mono; false = unavailable
 bool audioReady();
+// (v1.14.0) Live codec output DAC volume 0..100 (clamped). Safe to call any
+// time after boot — re-creates a short-lived ES8311 handle (same pattern as
+// the mic-gain setup in audioInit). Used by the `volume` serial command so the
+// speaker level can be A/B'd on hardware without a rebuild.
+void audioSetVolume(int vol);
 
 // --- capture ---
 void audioCaptureStart();

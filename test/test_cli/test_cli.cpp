@@ -65,6 +65,10 @@ void test_argument_commands_parse_by_first_token(void) {
   TEST_ASSERT_EQUAL(CMD_STTREGION, cliParse("sttregion westus"));
   TEST_ASSERT_EQUAL(CMD_TTSMODEL, cliParse("ttsmodel canopylabs/orpheus-v1-english"));
   TEST_ASSERT_EQUAL(CMD_VOICE, cliParse("voice troy"));
+  TEST_ASSERT_EQUAL(CMD_TTSHINT, cliParse("ttshint cheerful"));   // v1.14.0
+  TEST_ASSERT_EQUAL(CMD_TTSHINT, cliParse("ttshint none"));
+  TEST_ASSERT_EQUAL(CMD_VOLUME, cliParse("volume 70"));           // v1.14.0
+  TEST_ASSERT_EQUAL(CMD_VOLUME, cliParse("volume"));
   TEST_ASSERT_EQUAL(CMD_MODEL, cliParse("model"));
   TEST_ASSERT_EQUAL(CMD_MODEL, cliParse("MODEL oracle"));
   TEST_ASSERT_EQUAL(CMD_ASK, cliParse("ask atlas what is 2+2"));

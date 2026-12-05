@@ -9,6 +9,7 @@ enum CliCommand {
   CMD_API, CMD_KEY, CMD_APISTT, CMD_APICHAT, CMD_APITTS,  // S6 AI config
   CMD_CHATMODEL, CMD_STTMODEL, CMD_TTSMODEL, CMD_VOICE, CMD_CHAT,  // AI models + test
   CMD_STTPROV, CMD_STTREGION,  // native STT provider switch (azure/gcp region)
+  CMD_TTSHINT, CMD_VOLUME,  // (v1.14.0) TTS delivery direction + codec output gain
   CMD_MODEL, CMD_ASK,        // Phase 2 Models: registry tier select (model <name>) + one-shot ask
   CMD_LOG,           // dump the on-board log ring (last 48 lines, newest first)
   CMD_UNKNOWN

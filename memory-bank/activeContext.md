@@ -5,20 +5,16 @@
 
 ## Current focus (as of 2026-12-05)
 - **Active roadmap = Phase 2 (elements).** Cross-cutting **hardening track** in progress.
-- **TTS "slow + distorted" — RE-INVESTIGATED with live data (v1.13.0, build 44).**
-  Root cause chain (all verified this session): **digital chain correct** (WAV 16 kHz mono, clean,
-  correct pace, no clipping — 0.00% near-full-scale; codec clock ratio + mono-left slot verified);
-  **the "slow" is Groq Orpheus's DEFAULT CADENCE, deterministic**: the exact firmware request
-  ("2 plus 2 equals 4.", voice `troy`) returns **169 030 B / 5 279 ms** (two draws byte-identical;
-  matches the v1.11.2 PC analysis of 5279.8 ms exactly) — a human takes ~1.5–2 s to say that.
-  The documented `[fast]` vocal direction cuts it to **3 119 ms (−41%)** live. Fixed: the TTS hop
-  now prepends `TTS_SPEED_HINT "[fast] "` to the SPOKEN text only (Orpheus-gated, counts toward
-  `AI_TTS_CHARS`, never in the transcript). The 2.045×-length "pause-packed" draws (10.1 s / 52.7%
-  quiet) are the separate non-determinism that the **v1.12.0 anomaly retry already catches — but
-  builds 43/44 are NOT flashed** (board still runs v1.11.2, which also predates the anomaly retry).
-  "Distorted" is NOT digital clipping; it's the breathy `troy` texture + likely analog-chain
-  overdrive at codec volume 90 (flagged, not changed). **247/247 native + sanitizer; `pio run`
-  SUCCESS v1.13.0 build 44. Not flashed.**
+- **Voice naturalness — v1.13.0 shipped + v1.14.0 (build 45) adds runtime tuning knobs.**
+  The user's feedback loop closed: v1.13.0's `[fast]` hint made replies quicker; the v1.13.0 live
+  log (smoke-20261205-181400.log) PROVES the digital path is byte-exact + correctly paced
+  (`[AUDIO] TTS stats: 2360 ms, peak -1.8 dBFS, 0.00% near-full, 14.6% quiet`; `playback done:
+  2360 ms audio in 2291 ms wall`, no short I2S writes) — the same 16 kHz WAV the PC plays, so
+  "not natural vs PC" is the ANALOG chain (tiny speaker, codec, and gain staging: TTS peaks
+  -1.8 dBFS at codec volume 90). **v1.14.0 = `ttshint <direction>` (runtime Orpheus delivery:
+  fast/cheerful/excited/whispers/slow/none, NVS) + `volume <0-100>` (live codec gain via new
+  `audioSetVolume()`, NVS) — A/B on hardware by ear, no rebuild.** 250/250 native+sanitizer;
+  build 45 not flashed.
 - **Models (routing) element = ✅ DONE — BUILT + FULLY HW-VERIFIED** (v1.10.4 build 37, all §5.7 boxes
   checked). Live on the board: `model`/`model echo|atlas|oracle`/`ask`, OpenRouter key armed, C1 STT
   failover chain proven, and **end-to-end calls return `HTTP 200` on Groq LOW/MEDIUM and OpenRouter
@@ -31,12 +27,18 @@
   functional wiring is DONE. Next hardening: A5/B5 (leak tripwire + live gate), then B3.
 
 ## Recent changes
-- **v1.13.0 (build 44):** TTS "still slow + distorted" — re-investigated with a LIVE provider A/B
-  (see "Current focus"): the plain request is byte-identical/5.28 s (deterministic slow), the `[fast]`
-  direction is 3.12 s. New `TTS_SPEED_HINT "[fast] "` prepended to the ORPHEUS-gated spoken text in
-  the ai_pipe TTS hop (never the transcript; counts toward `AI_TTS_CHARS`); +1 host test
-  (`test_tts_body_carries_speed_hint_but_reply_is_clean`). **247/247 native + sanitizer; `pio run`
-  SUCCESS v1.13.0 build 44. Not flashed.** Volume 90 untouched (L6 mic-echo tuning) — flagged.
+- **v1.14.0 (build 45):** `ttshint <d>` + `volume <0-100>` — runtime voice-naturalness knobs.
+  `AiPipeCfg.ttsHint` (null→"[fast] " default, ""→disabled, Orpheus-gated) replaces the hard-coded
+  hint; `audioSetVolume()` (create/set/delete ES8311 handle) is wired to `volume` + boot restore +
+  NVS `dh`/`vl`. test_cli +4, test_ai_pipe +3 (override/disable/non-Orpheus). **250/250 native +
+  sanitizer; `pio run` SUCCESS v1.14.0 build 45. Not flashed.** A/B on hardware: `volume 70`,
+  `ttshint none|cheerful|excited`.
+- **v1.13.0 (build 44, FLASHED 2026-12-05, smoke-20261205-181400.log):** TTS "still slow +
+  distorted" — re-investigated with a LIVE provider A/B: the plain request is byte-identical/5.28 s
+  (deterministic slow), the `[fast]` direction is 3.12 s. New `TTS_SPEED_HINT "[fast] "` prepended to
+  the ORPHEUS-gated spoken text in the ai_pipe TTS hop (never the transcript; counts toward
+  `AI_TTS_CHARS`); +1 host test. Board's live turn: quicker + clean, paced exactly (see Current
+  focus). Volume 90 untouched (L6 mic-echo tuning) — made tunable in v1.14.0 instead.
 - **v1.12.0 (build 43):** TTS content-anomaly retry — `wavAnomalous()` (wavstats.h: <40 ms PCM,
   >=90% silent >=250 ms, or >45% dead air >=2 s) wired into the ai_pipe TTS hop: a broken 2xx WAV
   (the 2×-length Orpheus draw) is re-POSTed once (same body, budget-guarded) before playback;
