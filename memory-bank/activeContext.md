@@ -3,17 +3,23 @@
 > **Purpose:** where the project is right now — current focus, recent changes, next steps.
 > **UPDATES MOST FREQUENTLY** (every session). Canonical source of truth: [`docs/STATUS.md`](../docs/STATUS.md) — keep this file a pointer; do not duplicate it.
 
-## Current focus (as of 2026-12-05)
-- **Active roadmap = Phase 2 (elements).** Cross-cutting **hardening track** in progress.
-- **Voice naturalness — A/B in progress on v1.14.0 (flashed); misfire found; v1.14.1 built.**
-  v1.14.0 (build 45) added `ttshint <direction>` + `volume <0-100>`. The live by-ear A/B so far:
-  fast=robotic, none=slow/stretched, cheerful=better-flow-but-robotic, hannah+cheerful=really slow —
-  and the "really slow" turned out to be a REAL BUG: the v1.12.0 anomaly retry misfired on hannah's
-  natural 46-54% quiet (byte-identical re-render, hop 9.48 s). **v1.14.1 (build 46)** fixes it with a
-  per-char cadence bound (`wavAnomalous(st, rate, inputChars)`); 251/251 native+sanitizer; build 46
-  NOT flashed yet. Digital path remains proven clean (log: correct pace, no clipping); the remaining
-  "natural like the PC" gap is voice/analog character — `volume` and `voice austin/diana` still to
-  A/B.
+## Current focus (as of 2026-12-05, END OF SESSION — handoff)
+- **Voice naturalness A/B = CONCLUSION (user verdicts, by ear on the board):**
+  | Source | Delivery | Verdict |
+  |---|---|---|
+  | Groq Orpheus `troy` | `[fast]` | quicker but **robotic, unnatural** |
+  | Groq Orpheus `troy` | `none` | slow, stretched, wrong |
+  | Groq Orpheus `troy` | `cheerful` | better flow but **robotic** |
+  | Groq Orpheus `hannah` | `cheerful` | really slow |
+  | **Azure neural `emma`** (via proxy) | — | **✓ natural** ("sounds good and natural, just tinny because of the cheap speaker") |
+- **The board's digital chain was proven clean throughout** (16 kHz mono, exact pace, no clipping, no anomaly misfires after v1.14.1). **The "not natural like the PC" was the SOURCE VOICE** (Groq Orpheus character at 16 kHz) — NOT the sample rate, pace, codec, or gain. "Tinny" = the FNK0104A speaker (physical, unfixable in firmware).
+- **Found + fixed a real bug along the way (v1.14.1 build 46, FLASHED):** the v1.12.0 content-anomaly retry (quiet-only >45% rule) misfired on naturally pausy voices (hannah's legit 46-54% quiet → every hop re-posted → 9.5 s with a byte-identical 2nd draw). Fix = per-char cadence bound `ms >= chars*550` in `wavAnomalous(st, rate, inputChars)`.
+- **Board state right now:** v1.14.1 build 46; TTS pointed at the LAN Azure proxy (`apitts http://192.168.1.8:8001/v1`, `voice emma`, `ttshint none` — all NVS-persisted); STT+LLM on Groq. Relay owns COM5 (`cmd.in`/`live.log`); `tools/azure_tts_proxy.py` running on the PC (committed `753da9a`). If the proxy isn't running, board TTS fails (STT/LLM still work).
+- **HANDOFF next steps (user's explicit asks):**
+  1. **Test GCP TTS as a voice option** — Persona Lab already wires Google Cloud TTS (`en-US-Neural2-F/C/J/A`, `POST /v1/text:synthesize`, 16 kHz `LINEAR16`, free ~1M chars/mo). Either the same LAN-proxy trick or a native adapter.
+  2. **Review WHY Groq-Orpheus isn't working like Azure** — root-cause the perceived "robotic": candidate threads = Orpheus voice character/16 k render quality, pauses, the `[fast]` prosody; Azure has clearly better neural prosody. Open question — was the PC "natural" comparison an Azure/GCP voice all along?
+  3. **Make Azure the DEFAULT TTS if Groq stays bad** — wire Azure Speech natively into the firmware TTS hop (SSML + `Ocp-Apim-Subscription-Key` + `X-Microsoft-OutputFormat: riff-16khz-16bit-mono-pcm`; net_http needs a 2-header path; pure `apiBuildAzureTts`; host-tested; tier/registry default change) so the board is self-contained (no PC proxy).
+- **Models (routing) element = ✅ DONE — BUILT + FULLY HW-VERIFIED** (v1.10.4 build 37) — unchanged; hardening Track C complete, A5/B5 still open.
 - **Models (routing) element = ✅ DONE — BUILT + FULLY HW-VERIFIED** (v1.10.4 build 37, all §5.7 boxes
   checked). Live on the board: `model`/`model echo|atlas|oracle`/`ask`, OpenRouter key armed, C1 STT
   failover chain proven, and **end-to-end calls return `HTTP 200` on Groq LOW/MEDIUM and OpenRouter
@@ -26,22 +32,25 @@
   functional wiring is DONE. Next hardening: A5/B5 (leak tripwire + live gate), then B3.
 
 ## Recent changes
-- **v1.14.1 (build 46):** TTS anomaly retry misfire fix — found LIVE during the `ttshint`/`voice`
-  A/B: `voice hannah` made every reply "really slow" because the v1.12.0 quiet-only pause-packed
-  rule (>45% dead air) tripped on hannah's NATURAL 46-54% quiet (second draw byte-identical, hop
-  9.48 s). Fix: the rule now ALSO requires `ms >= inputChars*550` (per-char cadence bound; normal
-  ~270 ms/char vs real 2x ~630 ms/char). `wavAnomalous(st, rate, inputChars)`; regression test
-  hannah-shape-not-tripped + 2x-shape-tripped; test_ai_pipe mock now a real 20 s 2x draw.
-  **251/251 native + sanitizer; `pio run` SUCCESS v1.14.1 build 46. Not flashed** (relay owns COM5;
-  flash = user's call).
+- **v1.14.1 (build 46, FLASHED 2026-12-05):** TTS anomaly retry misfire fix — found LIVE during
+  the `ttshint`/`voice` A/B: `voice hannah` made every reply "really slow" because the v1.12.0
+  quiet-only pause-packed rule (>45% dead air) tripped on hannah's NATURAL 46-54% quiet (second
+  draw byte-identical, hop 9.48 s). Fix: the rule now ALSO requires `ms >= inputChars*550`
+  (per-char cadence bound; normal ~270 ms/char vs real 2x ~630 ms/char). `wavAnomalous(st, rate,
+  inputChars)`; regression test hannah-shape-not-tripped + 2x-shape-tripped; test_ai_pipe mock now
+  a real 20 s 2x draw. **251/251 native + sanitizer.**
+- **A/B outcome + Azure (2026-12-05, same day):** after the fix, the delivery A/B showed ALL Groq
+  Orpheus variants judged robotic/slow; the user then tested **Azure neural `emma`** via a new LAN
+  proxy (`tools/azure_tts_proxy.py` — OpenAI-shaped /v1/audio/speech → Azure SSML, 16 kHz mono out,
+  key from `src/secrets.h` MODEL_KEY_AZURE) and it sounded **natural** (hop 853 ms, peak −4.6 dBFS,
+  0% near-full). Verdict: the voice SOURCE is the issue, not the board chain. See Current focus for
+  the handoff asks (GCP test, Groq-vs-Azure review, native Azure default).
 - **v1.14.0 (build 45, FLASHED + live A/B 2026-12-05):** `ttshint <d>` + `volume <0-100>` —
   runtime voice-naturalness knobs.
   `AiPipeCfg.ttsHint` (null→"[fast] " default, ""→disabled, Orpheus-gated) replaces the hard-coded
   hint; `audioSetVolume()` (create/set/delete ES8311 handle) is wired to `volume` + boot restore +
-  NVS `dh`/`vl`. test_cli +4, test_ai_pipe +3 (override/disable/non-Orpheus). **250/250 native +
-  sanitizer.** A/B so far (by ear): fast=robotic, none=slow/stretched, cheerful=better flow but
-  robotic, hannah+cheerful=really slow (see v1.14.1 — the retry was doubling it). `volume` not yet
-  A/B'd.
+  NVS `dh`/`vl`. test_cli +4, test_ai_pipe +3 (override/disable/non-Orpheus). 250/250 at build time
+  (251 after v1.14.1).
 - **v1.13.0 (build 44, FLASHED 2026-12-05, smoke-20261205-181400.log):** TTS "still slow +
   distorted" — re-investigated with a LIVE provider A/B: the plain request is byte-identical/5.28 s
   (deterministic slow), the `[fast]` direction is 3.12 s. New `TTS_SPEED_HINT "[fast] "` prepended to

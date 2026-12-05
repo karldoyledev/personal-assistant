@@ -3,16 +3,20 @@
 > **Purpose:** status & milestones — what works, what's left, known issues. Review on resume.
 > Canonical sources: [`docs/STATUS.md`](../docs/STATUS.md) (current snapshot) · [`docs/CHANGELOG.md`](../docs/CHANGELOG.md) (full decision/action history, newest first). Keep this a lean pointer; do not duplicate the 49 KB changelog.
 
-## Current snapshot (2026-12-05)
+## Current snapshot (2026-12-05, END OF SESSION)
 - **Tests:** `pio test -e native` → **251/251 PASS** (21 host suites); sanitizer gate `native_san` → **251/251 under clang (ASan+UBSan)**.
-- **Build:** `pio run` → **SUCCESS v1.14.1 build 46** (RAM ~55.6%, Flash ~42.2%). Board runs
-  **v1.14.0 build 45** (flashed + live `ttshint`/`voice` A/B 2026-12-05). v1.13.0 build 44 + v1.11.x
-  were the earlier flashes; build 46 not flashed yet.
-- **Voice naturalness A/B (by ear):** fast=robotic · none=slow/stretched · cheerful=better-flow-but-
-  robotic · hannah=really slow. The "really slow" hannah case was a REAL bug (v1.12.0 anomaly retry
-  misfiring on natural 46-54% quiet, doubling the hop to 9.5 s) — **fixed in v1.14.1 build 46** by
-  adding a per-char cadence bound to the pause-packed rule. Digital path stays proven clean (correct
-  pace, no clipping). Remaining levers: `volume` (not A/B'd yet) + more voices.
+- **Build:** `pio run` → **SUCCESS v1.14.1 build 46** (RAM ~55.6%, Flash ~42.2%), **FLASHED 2026-12-05** and live-tested (relay confirms `v1.14.1 build 46`).
+- **Voice A/B CONCLUSION (user verdicts, by ear):** Groq Orpheus `troy` (fast/none/cheerful) and
+  `hannah` all = robotic/slow/unnatural. **Azure neural `emma` (via `tools/azure_tts_proxy.py`) =
+  NATURAL** (only "tinny" = the speaker). Digital chain stays proven clean (pace exact, no clipping,
+  anomaly misfires fixed in v1.14.1). **The "not natural like the PC" was the voice SOURCE.
+- **Board TTS currently routed to the Azure LAN proxy** (`apitts http://192.168.1.8:8001/v1`,
+  `voice emma`, `ttshint none`, NVS). Proxy must be running for TTS; STT/LLM stay Groq.
+- **HANDOFF (user's asks):** (1) test **GCP TTS** as another voice option (Persona Lab has
+  en-US-Neural2, 16 kHz); (2) review **why Groq-Orpheus is robotic vs Azure** (source-character
+  hypothesis — formalize); (3) if Groq stays bad, **make Azure the firmware default** (native SSML
+  adapter so the board needs no PC: `net_http` 2-header path + pure `apiBuildAzureTts` + hop branch +
+  registry default + tests).
 
 ## What works (verified on hardware)
 - **Phase 1 (archived):** S0–S6 built, **S1–S6 hardware-verified** (audio I/O, network module, state machine, UI shell, AI backend); S7 unbuilt. L1–L9 labs done.

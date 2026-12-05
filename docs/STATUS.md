@@ -18,7 +18,7 @@
 | **Hardening — review follow-ups (ACTIVE)** | **A1–A3 + B1 shipped** (v1.5.3: two memory bugs fixed · v1.5.4: host-tested chunked de-chunker + heap-integrity gates) · **B2 ASan/UBSan gate shipped** (dev-tooling, **222/222**) · **C1 failover wired v1.9.0** (STT groq→azure→gcp + LLM/TTS classify, `allowPaid=false` gate) · **C2 spoken-name routing v1.10.0** (`name_extractor` wired; "atlas, …" routes one question) · **C3 mid-pipeline failover policy v1.11.0** (THINK budget guard −929 + session cooldowns cleared on success) — **Track C COMPLETE** → [`ROADMAP-hardening.md`](ROADMAP-hardening.md) |
 | **Phase 1 — labs + MVP (ARCHIVED)** | S0–S6 built (S1–S6 hw-verified; S7 unbuilt) · L1–L9 done → [`archive/README.md`](archive/README.md) |
 | **Tests** | `pio test -e native` → **251/251 PASS** (21 host suites) · **ASan+UBSan gate** (`tools\test_native_san.ps1`) → **251/251 PASS** |
-| **Build** | `pio run` → **SUCCESS v1.14.1 build 46** (RAM ~55.6%, Flash ~42.2%). Board hw-verified as of **v1.10.4 build 37** — Models element fully hw-verified (Groq + OpenRouter HARD live `200`s); **v1.11.0 build 38 was flashed 2026-12-05 (smoke-20261205-155744.log); v1.11.1 build 41 + v1.11.2 build 42 flashed 2026-12-05 (v1.11.2 = smoke-20261205-173416.log); v1.13.0 build 44 flashed (smoke-20261205-181400.log); v1.14.0 build 45 flashed + live-tested 2026-12-05 (`ttshint`/`voice` A/B — found the v1.12.0 anomaly retry misfiring on pausy voices at 46-54% quiet, doubling every hannah hop to 9.5 s); v1.14.1 build 46 (anomaly cadence fix) built + host-tested, not yet flashed** |
+| **Build** | `pio run` → **SUCCESS v1.14.1 build 46** (RAM ~55.6%, Flash ~42.2%), **FLASHED + live-tested 2026-12-05** — TTS voice A/B concluded: Groq Orpheus (troy/hannah, all `ttshint`) = robotic/slow; **Azure neural `emma` via `tools/azure_tts_proxy.py` = natural** (tinny = the speaker). v1.14.1 fixed the v1.12.0 anomaly-retry misfire found live (hannah-style 46-54% quiet was doubling every hop). Prior flashes: v1.11.2 b42 · v1.13.0 b44 · v1.14.0 b45. **Next (handoff):** GCP TTS test · Groq-vs-Azure naturalness review · native Azure TTS default. |
 | **Architecture ref** | [`STT-TTS-PIPELINE.md`](STT-TTS-PIPELINE.md) — STT→LLM→TTS wire-format (chunked-TE, multipart, WAV quirks) |
 
 ---
@@ -65,6 +65,7 @@
 | `tools/serial_capture.py` | tools/ | scripted/automated serial capture (L1) |
 | `tools/echo_server.py` | tools/ | LAN AI server for keyless pipeline testing (STT/LLM/TTS endpoints) |
 | `tools/test_native_san.ps1` | tools/ | **ASan + UBSan host-suite gate** → `pio test -e native_san` (llvm-mingw clang; dev rule §1.6 / ROADMAP-hardening B2) |
+| `tools/azure_tts_proxy.py` | tools/ | OpenAI-shaped `/v1/audio/speech` → **Azure Speech SSML** (16 kHz board-ready out); lets the board use Azure neural TTS with no firmware change (`apitts http://<pc>:8001/v1`, `voice emma`) |
 | `tools/tts_blazor/TtsPersonaLab` | tools/tts_blazor/ | TTS Persona Lab — server-side TTS/STT/LLM proxy + A/B + self-tests (Voice element) |
 
 ---
