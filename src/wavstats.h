@@ -36,14 +36,24 @@ void wavStats16(const int16_t* pcm, uint32_t n, uint32_t rate, WavStats& out);
 // because it costs ~1 s and the next draw is usually fine:
 //   - shorter than 40 ms (garbage / failed speech),
 //   - >= 250 ms that is >= 90% near-silence (D/TMF-failure style),
-//   - >= 2 s whose near-silence exceeds 45% (the pause-packed 2x render).
-// Numbers chosen vs the measured shapes above: normal Orpheus is ~27% quiet,
-// the bad draw is ~55%, so 45% has wide margin both ways. Pure + host-tested.
+//   - >= 2 s that is both >= 45% near-silence AND far longer than the normal
+//     per-character cadence (>= WAV_ANOMALY_MS_PER_CHAR per input char).
+//     (v1.14.1 fix: the pre-1.14.1 rule tripped on QUIET% ALONE, which is
+//     voice-dependent — hannah legitimately renders ~46-54% quiet (measured
+//     live), so EVERY hannah draw was re-requested, the second draw was
+//     byte-identical, and the hop took 9.5 s instead of 4.4 s. The 2x-length
+//     signature is UNMISTAKABLE only with the duration bound: normal voices
+//     pace at ~3-4 chars/s (~270 ms/char); the bad 2x draw was ~1.6 chars/s
+//     (~630 ms/char). 550 ms/char (~1.8 chars/s) is the cutoff.)
+// Numbers chosen vs the measured shapes above. Pure + host-tested.
 enum {
   WAV_ANOMALY_SHORT_MS      = 40,
   WAV_ANOMALY_SILENT_MIN_MS = 250,
   WAV_ANOMALY_SILENT_PCT    = 90,
   WAV_ANOMALY_MIN_MS        = 2000,
-  WAV_ANOMALY_QUIET_PCT     = 45
+  WAV_ANOMALY_QUIET_PCT     = 45,
+  WAV_ANOMALY_MS_PER_CHAR   = 550   // ~2x the normal ~270 ms/char cadence
 };
-bool wavAnomalous(const WavStats& st, uint32_t rate);
+// `inputChars` must be the number of text chars the provider was asked to
+// speak (for the per-char cadence bound; 0 = skip that rule).
+bool wavAnomalous(const WavStats& st, uint32_t rate, uint32_t inputChars);

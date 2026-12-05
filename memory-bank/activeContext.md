@@ -5,16 +5,15 @@
 
 ## Current focus (as of 2026-12-05)
 - **Active roadmap = Phase 2 (elements).** Cross-cutting **hardening track** in progress.
-- **Voice naturalness — v1.13.0 shipped + v1.14.0 (build 45) adds runtime tuning knobs.**
-  The user's feedback loop closed: v1.13.0's `[fast]` hint made replies quicker; the v1.13.0 live
-  log (smoke-20261205-181400.log) PROVES the digital path is byte-exact + correctly paced
-  (`[AUDIO] TTS stats: 2360 ms, peak -1.8 dBFS, 0.00% near-full, 14.6% quiet`; `playback done:
-  2360 ms audio in 2291 ms wall`, no short I2S writes) — the same 16 kHz WAV the PC plays, so
-  "not natural vs PC" is the ANALOG chain (tiny speaker, codec, and gain staging: TTS peaks
-  -1.8 dBFS at codec volume 90). **v1.14.0 = `ttshint <direction>` (runtime Orpheus delivery:
-  fast/cheerful/excited/whispers/slow/none, NVS) + `volume <0-100>` (live codec gain via new
-  `audioSetVolume()`, NVS) — A/B on hardware by ear, no rebuild.** 250/250 native+sanitizer;
-  build 45 not flashed.
+- **Voice naturalness — A/B in progress on v1.14.0 (flashed); misfire found; v1.14.1 built.**
+  v1.14.0 (build 45) added `ttshint <direction>` + `volume <0-100>`. The live by-ear A/B so far:
+  fast=robotic, none=slow/stretched, cheerful=better-flow-but-robotic, hannah+cheerful=really slow —
+  and the "really slow" turned out to be a REAL BUG: the v1.12.0 anomaly retry misfired on hannah's
+  natural 46-54% quiet (byte-identical re-render, hop 9.48 s). **v1.14.1 (build 46)** fixes it with a
+  per-char cadence bound (`wavAnomalous(st, rate, inputChars)`); 251/251 native+sanitizer; build 46
+  NOT flashed yet. Digital path remains proven clean (log: correct pace, no clipping); the remaining
+  "natural like the PC" gap is voice/analog character — `volume` and `voice austin/diana` still to
+  A/B.
 - **Models (routing) element = ✅ DONE — BUILT + FULLY HW-VERIFIED** (v1.10.4 build 37, all §5.7 boxes
   checked). Live on the board: `model`/`model echo|atlas|oracle`/`ask`, OpenRouter key armed, C1 STT
   failover chain proven, and **end-to-end calls return `HTTP 200` on Groq LOW/MEDIUM and OpenRouter
@@ -27,12 +26,22 @@
   functional wiring is DONE. Next hardening: A5/B5 (leak tripwire + live gate), then B3.
 
 ## Recent changes
-- **v1.14.0 (build 45):** `ttshint <d>` + `volume <0-100>` — runtime voice-naturalness knobs.
+- **v1.14.1 (build 46):** TTS anomaly retry misfire fix — found LIVE during the `ttshint`/`voice`
+  A/B: `voice hannah` made every reply "really slow" because the v1.12.0 quiet-only pause-packed
+  rule (>45% dead air) tripped on hannah's NATURAL 46-54% quiet (second draw byte-identical, hop
+  9.48 s). Fix: the rule now ALSO requires `ms >= inputChars*550` (per-char cadence bound; normal
+  ~270 ms/char vs real 2x ~630 ms/char). `wavAnomalous(st, rate, inputChars)`; regression test
+  hannah-shape-not-tripped + 2x-shape-tripped; test_ai_pipe mock now a real 20 s 2x draw.
+  **251/251 native + sanitizer; `pio run` SUCCESS v1.14.1 build 46. Not flashed** (relay owns COM5;
+  flash = user's call).
+- **v1.14.0 (build 45, FLASHED + live A/B 2026-12-05):** `ttshint <d>` + `volume <0-100>` —
+  runtime voice-naturalness knobs.
   `AiPipeCfg.ttsHint` (null→"[fast] " default, ""→disabled, Orpheus-gated) replaces the hard-coded
   hint; `audioSetVolume()` (create/set/delete ES8311 handle) is wired to `volume` + boot restore +
   NVS `dh`/`vl`. test_cli +4, test_ai_pipe +3 (override/disable/non-Orpheus). **250/250 native +
-  sanitizer; `pio run` SUCCESS v1.14.0 build 45. Not flashed.** A/B on hardware: `volume 70`,
-  `ttshint none|cheerful|excited`.
+  sanitizer.** A/B so far (by ear): fast=robotic, none=slow/stretched, cheerful=better flow but
+  robotic, hannah+cheerful=really slow (see v1.14.1 — the retry was doubling it). `volume` not yet
+  A/B'd.
 - **v1.13.0 (build 44, FLASHED 2026-12-05, smoke-20261205-181400.log):** TTS "still slow +
   distorted" — re-investigated with a LIVE provider A/B: the plain request is byte-identical/5.28 s
   (deterministic slow), the `[fast]` direction is 3.12 s. New `TTS_SPEED_HINT "[fast] "` prepended to

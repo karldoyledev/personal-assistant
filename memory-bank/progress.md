@@ -4,18 +4,15 @@
 > Canonical sources: [`docs/STATUS.md`](../docs/STATUS.md) (current snapshot) · [`docs/CHANGELOG.md`](../docs/CHANGELOG.md) (full decision/action history, newest first). Keep this a lean pointer; do not duplicate the 49 KB changelog.
 
 ## Current snapshot (2026-12-05)
-- **Tests:** `pio test -e native` → **250/250 PASS** (21 host suites); sanitizer gate `native_san` → **250/250 under clang (ASan+UBSan)**.
-- **Build:** `pio run` → **SUCCESS v1.14.0 build 45** (RAM ~55.6%, Flash ~42.2%). Board was verified on
-  **v1.10.4 build 37** — Models element FULLY hw-verified (Groq + OpenRouter HARD live `200`s).
-  **v1.11.0 build 38 (smoke-20261205-155744.log) + v1.11.2 build 42 (smoke-20261205-173416.log)
-  flashed 2026-12-05; v1.13.0 build 44 flashed 2026-12-05 (smoke-20261205-181400.log — `[fast]`
-  cadence hint live, pacing verified); v1.14.0 build 45 built + host-tested, not yet flashed.**
-- **Voice naturalness: digital path PROVEN + tunable now.** The v1.13.0 live turn logged
-  `playback done: 2360 ms audio in 2291 ms wall` (DMA-ring tail, not a clock error), peak −1.8 dBFS,
-  0% near-full — the SAME 16 kHz WAV the PC plays, so "not natural vs PC" = the analog chain
-  (speaker/codec/gain) + delivery/voice choice. **v1.14.0 = `ttshint <d>` (runtime Orpheus
-  direction, NVS) + `volume <0-100>` (live codec gain, NVS) for by-ear A/B.** The 2.045×-length
-  "pause-packed" draws are covered by the v1.12.0 anomaly retry (build 43 unflashed until 45 lands).
+- **Tests:** `pio test -e native` → **251/251 PASS** (21 host suites); sanitizer gate `native_san` → **251/251 under clang (ASan+UBSan)**.
+- **Build:** `pio run` → **SUCCESS v1.14.1 build 46** (RAM ~55.6%, Flash ~42.2%). Board runs
+  **v1.14.0 build 45** (flashed + live `ttshint`/`voice` A/B 2026-12-05). v1.13.0 build 44 + v1.11.x
+  were the earlier flashes; build 46 not flashed yet.
+- **Voice naturalness A/B (by ear):** fast=robotic · none=slow/stretched · cheerful=better-flow-but-
+  robotic · hannah=really slow. The "really slow" hannah case was a REAL bug (v1.12.0 anomaly retry
+  misfiring on natural 46-54% quiet, doubling the hop to 9.5 s) — **fixed in v1.14.1 build 46** by
+  adding a per-char cadence bound to the pause-packed rule. Digital path stays proven clean (correct
+  pace, no clipping). Remaining levers: `volume` (not A/B'd yet) + more voices.
 
 ## What works (verified on hardware)
 - **Phase 1 (archived):** S0–S6 built, **S1–S6 hardware-verified** (audio I/O, network module, state machine, UI shell, AI backend); S7 unbuilt. L1–L9 labs done.

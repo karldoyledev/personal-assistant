@@ -574,7 +574,7 @@ int aiPipeRun(const AiPipeCfg& cfg,
       WavStats ast;
       wavStats16((const int16_t*)(*ttsOut + awi.dataOffset),
                  awi.dataSize / 2, awi.sampleRate, ast);
-      anomalous = wavAnomalous(ast, awi.sampleRate);
+      anomalous = wavAnomalous(ast, awi.sampleRate, (uint32_t)speakChars);
       if (log) {
         char m[120];
         snprintf(m, sizeof(m),

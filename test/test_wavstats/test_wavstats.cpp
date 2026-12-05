@@ -117,9 +117,21 @@ void test_realistic_shape(void) {
                    st.quiet <= expectQuiet + rate / 100);
 }
 
+// Fill `pcm` (n samples @ rate) with an alternating talk/dead-air pattern of
+// `talkMs`+`deadMs` windows, approximating a pause-packed render (~50% quiet).
+static void fillGapped(int16_t* pcm, uint32_t n, uint32_t rate,
+                       uint32_t talkMs, uint32_t deadMs) {
+  const uint32_t cycleSamples = (talkMs + deadMs) * rate / 1000;
+  const uint32_t talkSamples  = talkMs * rate / 1000;
+  for (uint32_t i = 0; i < n; i++) {
+    const uint32_t c = i % cycleSamples;
+    pcm[i] = (c < talkSamples) ? ((i % 40 < 20) ? 4000 : -4000) : 20;
+  }
+}
+
 // v1.12.0 anomaly rules — the measured live shapes: the NORMAL Orpheus reply
-// (5.28 s, ~27% quiet, lead 510 ms / tail 240 ms) must NOT trip, and the 2x
-// pause-packed draw (10.8 s, ~55% quiet) MUST trip.
+// (5.28 s, ~27% quiet) must NOT trip, and the 2x pause-packed draw (~10 s,
+// ~50% quiet, 16 input chars) MUST trip.
 void test_anomaly_normal_orpheus_not_tripped(void) {
   const uint32_t rate = 16000;
   const uint32_t n = rate * 5;                // 5 s
@@ -134,24 +146,38 @@ void test_anomaly_normal_orpheus_not_tripped(void) {
   WavStats st;
   wavStats16(pcm, n, rate, st);
   TEST_ASSERT_EQUAL_UINT32(5000, st.ms);
-  TEST_ASSERT_FALSE(wavAnomalous(st, rate)); // ~9% quiet << 45%
+  TEST_ASSERT_FALSE(wavAnomalous(st, rate, 16)); // ~9% quiet AND 5 s << 16*550 ms
 }
 
-void test_anomaly_pause_packed_trips(void) {
+// v1.14.1 regression that this cadence bound fixes: a NATURALLY pausy voice
+// (hannah renders ~46-54% quiet on every draw, measured live 2026-12-05:
+// "Sure! 2+2 equals 4." = 6.0 s / 54%) must NOT be re-requested. Same ~50%
+// quiet shape as the 2x test below, but the DURATION is normal for its 22
+// chars (6 s << 22*550 ms), so under the OLD quiet-only rule this tripped and
+// doubled every hop with a byte-identical re-render.
+void test_anomaly_pausy_voice_not_tripped(void) {
   const uint32_t rate = 16000;
-  const uint32_t n = rate * 2;                // 2 s: 0.5 s talk, 1.0 s dead, 0.5 s talk
+  const uint32_t n = rate * 6;                // 6 s
   static int16_t pcm[n];
-  for (uint32_t i = 0; i < n; i++) {
-    const uint32_t tMs = i * 1000 / rate;
-    if ((tMs >= 500 && tMs < 1000) || (tMs >= 1500 && tMs < 2000))
-      pcm[i] = (i % 40 < 20) ? 4000 : -4000;
-    else
-      pcm[i] = 20;
-  }
+  fillGapped(pcm, n, rate, 500, 500);         // ~50% quiet, natural cadence
   WavStats st;
   wavStats16(pcm, n, rate, st);
-  TEST_ASSERT_EQUAL_UINT32(2000, st.ms);
-  TEST_ASSERT_TRUE(wavAnomalous(st, rate));  // 50% quiet > 45% on >= 2 s
+  TEST_ASSERT_EQUAL_UINT32(6000, st.ms);
+  TEST_ASSERT_TRUE(st.quiet * 100 >= st.n * 45);      // would have tripped the old rule
+  TEST_ASSERT_FALSE(wavAnomalous(st, rate, 22));      // 6000 ms << 22 chars * 550
+}
+
+// The REAL 2x-length signature: same ~50% quiet, but 10 s for 16 chars
+// (>= 16*550 ms) — the documented 2026-12-05 bad draw. MUST trip.
+void test_anomaly_pause_packed_trips(void) {
+  const uint32_t rate = 16000;
+  const uint32_t n = rate * 10;               // 10 s
+  static int16_t pcm[n];
+  fillGapped(pcm, n, rate, 500, 500);         // ~50% quiet
+  WavStats st;
+  wavStats16(pcm, n, rate, st);
+  TEST_ASSERT_EQUAL_UINT32(10000, st.ms);
+  TEST_ASSERT_TRUE(wavAnomalous(st, rate, 16));  // 10000 ms >= 16*550 AND ~50% quiet
 }
 
 // Garbage: a reply shorter than 40 ms of PCM is always anomalous.
@@ -159,7 +185,7 @@ void test_anomaly_very_short_trips(void) {
   const int16_t pcm[8] = {100, -100, 100, -100, 100, -100, 100, -100};   // 8 samples = <1 ms
   WavStats st;
   wavStats16(pcm, 8, 16000, st);
-  TEST_ASSERT_TRUE(wavAnomalous(st, 16000));
+  TEST_ASSERT_TRUE(wavAnomalous(st, 16000, 0));   // inputChars 0: cadence rule skipped, short still trips
 }
 
 // Total silence over >= 250 ms trips the silent-reply rule.
@@ -170,14 +196,14 @@ void test_anomaly_all_silent_trips(void) {
   for (uint32_t i = 0; i < n; i++) pcm[i] = 0;
   WavStats st;
   wavStats16(pcm, n, rate, st);
-  TEST_ASSERT_TRUE(wavAnomalous(st, rate));
+  TEST_ASSERT_TRUE(wavAnomalous(st, rate, 16));
 }
 
 // Empty stats are never anomalous (no data to judge).
 void test_anomaly_empty_false(void) {
   WavStats st;
   wavStats16(nullptr, 0, 16000, st);
-  TEST_ASSERT_FALSE(wavAnomalous(st, 16000));
+  TEST_ASSERT_FALSE(wavAnomalous(st, 16000, 16));
 }
 
 int main(int argc, char** argv) {
@@ -190,6 +216,7 @@ int main(int argc, char** argv) {
   RUN_TEST(test_duration_rounding);
   RUN_TEST(test_realistic_shape);
   RUN_TEST(test_anomaly_normal_orpheus_not_tripped);
+  RUN_TEST(test_anomaly_pausy_voice_not_tripped);
   RUN_TEST(test_anomaly_pause_packed_trips);
   RUN_TEST(test_anomaly_very_short_trips);
   RUN_TEST(test_anomaly_all_silent_trips);

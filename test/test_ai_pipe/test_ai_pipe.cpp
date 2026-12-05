@@ -164,21 +164,22 @@ static int mockRequest(const char* url, const uint8_t* body, uint32_t bodyLen, u
     return 200;
   }
   if (isTts) {
-    // v1.12.0: the pause-packed render Groq Orpheus returned live 2026-12-05
-    // ("2 plus 2 equals 4." as a ~10.8 s clip). 2 s = 0.5 s speech + 1.0 s
-    // dead air + 0.5 s speech -> 50% quiet on a >= 2 s window -> wavAnomalous.
+    // v1.12.0: the 2x-length, pause-packed render Groq Orpheus returned live
+    // 2026-12-05 ("2 plus 2 equals 4." as ~10.1 s vs 5.28 s normal). The mock
+    // reply text is 30 chars, so a REAL 2x draw is ~20 s; alternating 0.5 s
+    // speech / 0.5 s dead air gives ~50% quiet AND crosses the v1.14.1
+    // per-char cadence bound (30*550 = 16.5 s). (A 2 s clip would NOT trip
+    // the fixed rule — that was the hannah-style misfire.)
     auto makePausePacked = [](uint32_t& lenOut) -> uint8_t* {
       const uint32_t rate = 16000;
-      const uint32_t n = rate * 2;
+      const uint32_t n = rate * 20;               // 20 s
       uint8_t* w = (uint8_t*)malloc(kWavHeaderSize + n * 2);
       wavBuildHeader(w, rate, 1, 16, n * 2);
       int16_t* pcm = (int16_t*)(w + kWavHeaderSize);
       for (uint32_t i = 0; i < n; i++) {
-        const uint32_t ms = i * 1000 / rate;
-        if ((ms >= 500 && ms < 1000) || (ms >= 1500 && ms < 2000))
-          pcm[i] = (i % 40 < 20) ? 4000 : -4000;    // dense speech
-        else
-          pcm[i] = 20;                               // padding noise floor
+        const uint32_t c = i % rate;              // 1 s cycle
+        pcm[i] = (c < rate / 2) ? ((i % 40 < 20) ? 4000 : -4000)   // 0.5 s speech
+                                : 20;             // 0.5 s padding noise floor
       }
       lenOut = kWavHeaderSize + n * 2;
       return w;
@@ -608,7 +609,7 @@ void test_tts_content_anomaly_both_draws_plays_second(void) {
   const size_t ttsPosts = std::count_if(gCalls.begin(), gCalls.end(),
     [](const Call& c) { return c.url.find("/audio/speech") != std::string::npos; });
   TEST_ASSERT_EQUAL_UINT32(2, (uint32_t)ttsPosts);
-  TEST_ASSERT_EQUAL_UINT32(kWavHeaderSize + 16000 * 2 * 2, wl);   // pause-packed (2 s stereo-bytes)
+  TEST_ASSERT_EQUAL_UINT32(kWavHeaderSize + 16000 * 20 * 2, wl);  // pause-packed (20 s)
   TEST_ASSERT_TRUE(logHas("TTS content still anomalous - playing anyway (2nd draw)"));
   free(wo);
 }

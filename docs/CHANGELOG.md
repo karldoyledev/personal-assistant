@@ -9,6 +9,42 @@
 
 ---
 
+## 2026-12-05 - fix: TTS anomaly retry misfires on pausy voices - pause-packed rule gains a per-char cadence bound (v1.14.1)
+
+Source change -> version PATCH **1.14.0 -> 1.14.1** (behavior correction of the v1.12.0
+content-anomaly retry, found live during the v1.14.0 `ttshint` A/B).
+
+- **Symptom (live, 2026-12-05, during the `ttshint`/`voice` A/B on v1.14.0):** switching to
+  `voice hannah` made every reply "really slow". The board log showed WHY: `TTS stats: 5999 ms,
+  peak 23472, quiet 52268/95996 (54%)` → `TTS content anomaly (pause-packed/short render) -
+  retrying once` → the SECOND draw was **byte-identical** (same 5999 ms / 54%) → `still anomalous -
+  playing anyway (2nd draw)`. The TTS hop took **9.48 s** for a 4.4 s job. A `cheerful`/troy turn
+  also misfired at 46% quiet. The retry's quiet-only rule (`>45% dead air on >= 2 s`) was calibrated
+  against troy's ~27%-quiet normal draw — but quiet% is VOICE-DEPENDENT: hannah legitimately
+  renders ~46-54% quiet on every draw (same signature as the real 2x anomaly at 52.7%), so the rule
+  fired on nearly every hannah-style turn, doubled the wait, and the re-POST was pure waste because
+  Orpheus's render is deterministic for a fixed input.
+- **Root cause:** the v1.12.0 anomaly signature used quiet% ALONE; there is no quiet% threshold that
+  separates the real 2x-length anomaly (52.7% quiet) from legitimate pausy-voice cadence (54% quiet).
+- **Fix (`src/wavstats.{h,cpp}`):** the pause-packed rule now ALSO requires the draw to be far longer
+  than the provider's normal per-character cadence: `ms >= inputChars * 550` (~1.8 chars/s; normal
+  Orpheus paces ~3-4 chars/s ≈ 270 ms/char, the real bad draw was ~1.6 chars/s ≈ 630 ms/char, so
+  550 ms/char sits between). `wavAnomalous(st, rate, inputChars)` — the TTS hop passes the spoken
+  char count. A naturally pausy voice at a NORMAL duration never trips; a genuine 2x-length render
+  still does (documented 10.1 s / 16 chars case -> anomalous). The <40 ms and >=90%-silent rules are
+  unchanged. Regression test: hannah-shape (6.0 s, ~50% quiet, 22 chars) must NOT trip; the 2x shape
+  (10.0 s, ~50% quiet, 16 chars) MUST. test_ai_pipe's pause-packed mock becomes a real 20 s 2x draw
+  (30-char reply needs >= 16.5 s to trip) instead of the old 2 s clip.
+- **Verification:** `pio test -e native` -> **251/251 PASS** (test_wavstats +1 hannah regression,
+  test_ai_pipe pause-packed mock updated to a real 20 s 2x draw); `tools\\test_native_san.ps1`
+  (mandatory - reads PCM buffers) -> **251/251 PASS**; `pio run` -> see `build_info/last_build.txt`
+  (expected v1.14.1). Not flashed.
+- **Also noted for the A/B:** `voice hannah` itself renders slowly (6.0 s for "Sure! 2+2 equals 4.",
+  54% quiet) — the misfire fix stops the pointless 2x wait, but hannah remains a slow cadence.
+  The `[fast]`/`cheerful` delivery choices were all under test when this was found.
+
+---
+
 ## 2026-12-05 - feat: runtime voice-naturalness knobs - `ttshint <direction>` + `volume <0-100>` (v1.14.0)
 
 Source change -> version MINOR **1.13.0 -> 1.14.0** (two new user-visible serial
