@@ -157,7 +157,8 @@ Diagram rules:
      - **any parser/decoder that reads or writes buffers**: `dechunk` (chunked HTTP), `wav`, `api`
        JSON/multipart, `uri`, `multipart`, `transcript`, `logbuf`, `audio_io` capture/playback,
        `net_http` reply buffers.
-     The verdict is binary: **clean 179/179 under ASan+UBSan, or the change does not ship.** This is
+     The verdict is binary: **clean under ASan+UBSan (currently 251/251 as of v1.14.1), or the change
+     does not ship.** This is
      deliberately stricter than "when available" — the gate exists now, so it is used.
    - **On the device, assert heap integrity.** The worker turns on
      `heap_caps_check_integrity_all` at the STT body free (`AiPlat::heapIntegrity`); keep/add

@@ -19,7 +19,7 @@
 | `memory-bank/` | Cline context files (this folder) |
 
 ## Key conventions / rules (from FOUNDATION + AGENTS.md)
-1. **Memory-touching change ⇒ mandatory ASan/UBSan gate:** `tools\test_native_san.ps1` (clang) + baseline `pio test -e native`. Verdict binary: clean 179/179 or it doesn't ship.
+1. **Memory-touching change ⇒ mandatory ASan/UBSan gate:** `tools\test_native_san.ps1` (clang) + baseline `pio test -e native`. Verdict binary: clean under ASan+UBSan (currently 251/251 as of v1.14.1) or it doesn't ship.
    - Enumerated triggers: alloc/free/realloc, buffer sizing/ownership, any caller-buffer write, any parser/decoder over buffers.
 2. **Every build uniquely versioned:** bump `src/version.h` (PATCH=fix, MINOR=feature); log a reason in `docs/CHANGELOG.md`; report exact version from `build_info/last_build.txt`.
 3. **Pure modules stay pure + host-tested:** every buffer-writing API gets a **canary** test (pad + sentinel beyond nominal size).

@@ -34,7 +34,9 @@
 - **Diagrams:** Mermaid (`flowchart` / `sequenceDiagram` / `stateDiagram`).
 - **Secrets:** API keys live in git-ignored [`SECRETS.md`](../SECRETS.md) — **never** commit keys. ⚠️ `AI_API_NOTES.md` has a real key in it; treat as local scratch and rotate the key.
 
-## Quick state (see [STATUS.md](STATUS.md) for detail)
-- **Phase 2 (active):** Models (routing) is **next**; Avatar planned; Voice researched (Groq primary free); Pi local not started.
-- **Phase 1 (archived):** L1–L9 done; Track B S0–S6 built (S5/S6 hw-verify pending), S7 unbuilt → [`archive/`](archive/README.md).
-- **Tests:** `pio test -e native` → 98/98 PASS · **Build:** `pio run` → SUCCESS (RAM ~56.6%, Flash ~41.1%).
+## Quick state (pointer — the live numbers live in [STATUS.md](STATUS.md))
+- **Phase 2 (active):** Models (routing) ✅ **DONE + HW-verified** (v1.10.4 b37) · Voice A/B concluded
+  (Azure → GCP → Groq priority; board on Azure `emma`) · Avatar planned · Pi local not started.
+- **Phase 1 (archived):** L1–L9 done; S0–S6 built (S1–S6 hw-verified, S7 unbuilt) → [`archive/`](archive/README.md).
+- **Tests/build (as of v1.14.1):** `pio test -e native` → **251/251** · sanitizer gate → **251/251** ·
+  `pio run` → SUCCESS v1.14.1 build 46 (RAM ~55.6%, Flash ~42.2%), flashed. Refresh from STATUS.md when stale.
