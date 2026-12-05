@@ -9,6 +9,89 @@
 
 ---
 
+## 2026-12-05 - fix: TTS replies "sound very slow" - trim Orpheus dead padding + playback diagnostics (v1.11.1)
+
+Source change -> version PATCH **1.11.0 -> 1.11.1**.
+
+- **Symptom:** the assistant's voice reply "sounds very slow" even though the v1.5.6/v1.5.7
+  sample-rate normalizer had been on the board for weeks.
+- **What was checked (live, 2026-12-05):** a real Groq Orpheus `/audio/speech` call with the
+  firmware's exact body (`canopylabs/orpheus-v1-english`, voice `troy`,
+  `response_format=wav`, `sample_rate=16000`) returns a **PCM mono 16 kHz 16-bit** WAV - the
+  board's fixed I2S rate, so the sample-rate path is NOT the cause (duration is correct). The
+  reply layout is RIFF/data size = `0xFFFFFFFF`, a **`LIST`/`INFO` chunk before `data`**
+  (FFmpeg `Lavf` tag) and `dataOffset` 78. **Root cause of the "slow" feel: the reply is
+  26% dead air** - **0.69 s leading + 0.48 s trailing near-silence** (measured noise floor
+  <= 36/32767; speech onset >= 500). Every reply starts with a ~0.7 s dead gap and ends with
+  ~0.5 s, which reads as "the assistant is slow" at any sample rate.
+- **Fix:**
+  - **New pure module `src/silence.{h,cpp}`** - windowed (10 ms) silence trimmer for 16-bit
+    mono PCM (`silenceLeadingSkip` / `silenceTrailingKeep`), threshold 120 (~ -48 dBFS, a wide
+    margin between the measured 36 noise floor and the 500 onset), min-trim 50 ms, keep-minimum
+    100 ms, keep-tail 60 ms. Arduino-free; host-tested by **`test/test_silence` (8 tests)**
+    incl. the realistic Orpheus shape + edge cases.
+  - **`src/audio_io.cpp` `audioSetWav`** now trims the padding **zero-copy** after the
+    normalize step (16 kHz mono 16-bit guaranteed there): it moves the parsed data window
+    (`sInfo.dataOffset`/`dataSize`) past the lead silence and drops the trail, logging
+    `[AUDIO] TTS WAV trimmed <N> ms lead / <M> ms trail silence`. Recordings are untouched
+    (only the AI-TTS injection path runs the trim).
+  - **Playback pacing diagnostics + DMA drain** in `audio_io.cpp`: `audioPlayStart` records
+    the expected audio ms + wall start; `audioPlayPump` counts **short I2S writes** (the only
+    mechanism that can stretch a 16 kHz clip beyond its real duration) and reports
+    `[AUDIO] playback done: <N> ms audio in <M> ms wall (<K> short I2S writes)` - so a future
+    "still slow" report is self-diagnosing instead of requiring an ear. `audioPlayStop` (the
+    cancel/free path) waits out the ~90 ms I2S TX DMA ring (`I2S_TX_RING_BYTES` 2880) before
+    freeing the WAV so a cancelled playback is never freed while the DMA is still reading it.
+  - **`test/test_wav` +1**: `test_parse_real_groq_orpheus_shape` - the exact live reply layout
+    (0xFFFFFFFF RIFF/data, LIST/INFO before data, dataOffset 78, data size clamped).
+  - Also fixed two clang `-Wpointer-bool-conversion` warnings in the C3 code (`src/ai_pipe.cpp`
+    `ep.key[0]`/`tep.key[0]` instead of `array && array[0]`) that made
+    `tools\test_native_san.ps1` abort on stderr under PowerShell 7.3+.
+- **Verification:** `pio test -e native` → **231/231 PASS** (222 -> 231: +8 silence, +1 wav);
+  **`tools\test_native_san.ps1`** (ASan+UBSan gate - mandatory, this reads PCM buffers) →
+  **231/231 PASS**. `pio run` → **SUCCESS v1.11.1 build 41** (RAM ~55.6%, Flash ~42.1%).
+  Next board run should show `[AUDIO] TTS WAV trimmed ~690 ms lead / ~480 ms trail silence`
+  and `playback done: ~3400 ms audio in ~3500 ms wall`.
+
+---
+
+Source change -> version MINOR **1.10.4 -> 1.11.0** (ROADMAP-hardening Track C; new behaviour:
+the pipeline now enforces the THINK deadline itself, and failover cooldowns survive across
+questions instead of resetting per job).
+
+- **Decided + implemented the mid-pipeline failover policy** (documented in `STT-TTS-PIPELINE.md`
+  §6.1/§7): every `aiClassify` bucket maps to exactly one per-hop action -
+  **RETRYABLE/TRANSPORT** (429/5xx/HTTP <=0 incl. the live Groq `HTTP -1` connection refusal,
+  Models §5.9 rows 1/3) = **failover** (10 s cooldown, try the next eligible candidate; no blind
+  same-provider retry - it burns the THINK budget with no new info);
+  **MISCONFIG** (401/403) and **TEXT_ERROR** (400/413) = **abort on first failure** (the next
+  provider fails identically, no cooldown); **OK** = proceed **and clear that provider's
+  cooldown** (a success means the provider recovered - the cooldown RESET timing).
+- **THINK budget guard INSIDE the pipeline** (`cfg.budgetMs` = `THINK_TIMEOUT_MS` 40 s on
+  device): before every hop attempt / failover step, elapsed >= budget aborts with **-929**
+  (`AI_BUDGET_EXCEEDED`) and logs `failover: budget guard - deadline reached in <HOP> hop -
+  aborting`. Previously only the state machine abandoned the *session* at 40 s; the worker job
+  could keep burning failover attempts. Host tests exercise it at 15/20 ms budgets.
+- **Cooldowns are now SESSION-scoped + cleared on success.** `main.cpp` owns
+  `g_sttCds/g_llmCds/g_ttsCds` and hands them to every job through `AiPipeCfg` (NULL = run-local,
+  so host tests/legacy callers are unchanged). A provider that 429'd/refused on the LAST question
+  is genuinely skipped by the NEXT one (PTT *and* `chat` share the windows) within the 10 s
+  backoff; the instant it answers, `aiClearCooldown` / the new `aiClearSttCooldown` reset the
+  window.
+- **Tests:** `test_ai_pipe` +4 (budget guard at the LLM gate mid-pipeline; budget guard stops an
+  otherwise-viable STT 429 failover; STT session cooldown set -> respected by the next run ->
+  cleared on success; LLM cooldown set on transport refusal -> cleared on success);
+  `test_ai_client` +2 clear-window assertions. `pio test -e native` + `tools\\test_native_san.ps1`
+  (ASan+UBSan, always run - this changes control flow around every hop) -> **222/222 PASS**.
+- Docs: STT-TTS-PIPELINE §6.1 policy table, ROADMAP-hardening C3 -> DONE, STATUS, memory-bank.
+- **Deferred by design:** the OpenRouter `:free` LLM rotation + the paid backup stay
+  Persona-Lab/Voice scope (`Data/ai-chain.json`). The LLM/TTS hops keep the tier's single
+  candidate today - a retryable result there cools the provider down and fails cleanly with the
+  raw code + class; the retry is the user's next question once the backoff ends.
+
+---
+
+
 ## 2026-11-29 — LLM model-name buffer truncation — the oracle HARD-tier fix (v1.10.4)
 
 Source change → version PATCH **1.10.3 → 1.10.4** (buffer-size fix). Found live during the §5.7

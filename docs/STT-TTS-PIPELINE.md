@@ -159,6 +159,13 @@ encodings**, and mixing them up is exactly what broke TTS.
   - Groq's Orpheus stamps **`0xFFFFFFFF` ("unknown length")** on the RIFF and/or `data` chunk
     sizes. `wavParse` clamps these to the bytes actually present (never lets `pos` wrap).
   - Orpheus may also use **`WAVE_FORMAT_EXTENSIBLE` (0xFFFE)** with a PCM SubFormat — accepted.
+  - A **`LIST`/`INFO` chunk often precedes `data`** (FFmpeg `Lavf` encoder tag) — `wavParse`
+    skips non-fmt/non-data chunks, so the real `dataOffset` is past it (78 on the live capture).
+  - **Padding trim (v1.11.1):** Orpheus pads every reply with ~0.69 s leading + ~0.48 s
+    trailing near-silence (26% dead air — the "sounds slow" feel). `audioSetWav` (audio_io.cpp)
+    runs `src/silence.{h,cpp}` after the rate normalize and moves the parsed data window past
+    it zero-copy; the log line `[AUDIO] TTS WAV trimmed <N> ms lead / <M> ms trail silence`
+    reports the cut.
   - The WAV is validated (`wavParse` must yield `dataSize > 0`) before it's swapped into the
     audio path; on failure the worker logs the WAV header as hex for self-diagnosis.
 
@@ -236,12 +243,52 @@ and `log` to read the ring when you weren't watching.
 | `prev boot CRASHED in AI job (hop STT/LLM/TTS)` on next boot | RTC crash sentinel remembering the last in-flight hop | read `[BOOT]` lines right after power-on |
 | `>=400: server rejected …` | provider/HTTP status | read the logged server error body snippet |
 | `[AI] failover: STT groq failed (retryable) - cooldown, trying next` | primary STT provider was 429/5xx/transport-refused (incl. the Groq `HTTP -1` WAF/free-quota refusal) | **informational + the fix:** the STT chain moved to the next eligible adapter (azure → gcp); the session continues. Cooldown = 10 s per provider (C1, v1.9.0) |
-| `[AI] failover: LLM groq retryable (transport) - no free fallback provider` | the tier's LLM provider refused and no free fallback carries that model id | C3 = the OpenRouter `:free` rotation policy; until then the hop fails cleanly with the raw code + `transport` class |
+| `[AI] failover: LLM groq retryable (transport) - no free fallback provider` | the tier's LLM provider refused and no free fallback carries that model id | **C3 DONE (v1.11.0):** the policy is DECIDED - a retryable LLM result cools the provider down (10 s, session-scoped) and fails cleanly with the raw code + class; the retry is the next question. The OpenRouter `:free` rotation / paid backup stay Persona-Lab scope |
 | `[AI] AI unreachable (code -1, transport) - all providers failed` | EVERY eligible provider refused (e.g. `HTTP -1`); this is the only place a transport failure can abort a session now | WAN + `ping` fine → provider-side block; wait out the cooldown · WAN down → reconnect |
 | `[AI] STT failed: no eligible provider (keys / cooldown / paid)` | no chain member is eligible (no keys / in cooldown / gated by `allowPaid=false`) | insert a key (`key <k>`) or wait; a paid-only chain needs `AI_ALLOW_PAID` = 1 |
 | `[NET] netJobStart: … not started` | job refused (wifi/armed/malloc) | see `NETWORK-WORKER-DEBUG-NOTES` |
 | `[AI] tier: spoke "atlas" -> atlas [MEDIUM / groq]` | the STT transcript led with a registered tier name — THIS question was routed to that tier (C2, v1.10.0); one-shot, persisted config untouched | **informational + the fix:** the transcript's `A: (atlas) …` label shows the tier that actually answered; a transcript that is only a tier name stays on the default |
 | `LLM reply clipped to N chars (cap …)` / `speak text clipped to N chars (reply …)` | **informational** — a long answer was truncated at the written or spoken boundary | nothing to fix; the reply is delivered clipped, not dropped |
+
+### 6.1 Mid-pipeline failover policy (C3) - decided + implemented 2026-12-05, v1.11.0
+
+One action per `aiClassify` bucket, applied on every hop by `src/ai_pipe.cpp` (the
+classification itself is pure + host-tested in `src/ai_client.cpp`). The THINK budget
+caps the whole thing.
+
+| `aiClassify` bucket | Example codes | Action at the hop | Cooldown window |
+|---|---|---|---|
+| `AI_RES_OK` | 200/201/204 (any 2xx/3xx) | proceed to the next hop | **clear** the provider's window (a success = recovered) |
+| `AI_RES_RETRYABLE` | 429, 500/502/503 (5xx) | **failover** - try the next eligible candidate (STT: `groq -> azure -> gcp`); chain exhausted -> raw code + class, session fails cleanly | **set** (`now + 10 s`, `AI_*_BACKOFF_MS`) |
+| `AI_RES_TRANSPORT` | HTTP <= 0 (incl. Groq `HTTP -1` connection-refused on a healthy WAN, Models §5.9 #1) | **failover** - same as RETRYABLE; only after EVERY provider fails does `AI unreachable (code -1, transport) - all providers failed` surface | **set** (10 s) |
+| `AI_RES_MISCONFIG` | 401 / 403 (and other 4xx) | **abort on first failure** - bad/missing key, the next provider fails identically; surface "check key" | none |
+| `AI_RES_TEXT_ERROR` | 400 / 413 | **abort on first failure** - the body would fail everywhere | none |
+
+**Decisions that make this concrete (the ROADMAP-hardening C3 answers):**
+
+1. **Per-hop retry = FAILOVER to the next candidate - never a blind same-provider retry.**
+   A 429/5xx/`-1` means that provider refused a moment ago; an immediate repeat hits the same
+   wall and burns the THINK budget with no new information (§5.9 rows 1/3). Each candidate is
+   tried at most ONCE per hop. When a hop's chain is exhausted (the LLM/TTS hops carry a single
+   candidate today - the tier's provider), the hop fails CLEANLY with the raw code + class, and
+   **the retry is the user's next question**: it re-enters the chain the moment the 10 s
+   backoff ends.
+2. **Cooldown reset timing.** Windows are SESSION-scoped (`main.cpp` owns
+   `g_sttCds/g_llmCds/g_ttsCds`, handed into `AiPipeCfg`), so they survive between jobs - PTT
+   and the `chat` command share them: a provider that 429'd/refused on the last question is
+   genuinely skipped by the next one within the backoff. They are reset
+   (`aiClearCooldown` / `aiClearSttCooldown`) the instant a hop SUCCEEDS - a recovered provider
+   never waits out a stale window.
+3. **`THINK_TIMEOUT_MS` 40 s budget guard.** The pipeline enforces the same wall-clock deadline
+   the state machine does (main passes `THINK_TIMEOUT_MS` as `cfg.budgetMs`): before every hop
+   attempt / failover step, elapsed >= budget aborts with **-929** (`AI_BUDGET_EXCEEDED`,
+   logged `failover: budget guard - deadline reached in <HOP> hop - aborting`). A failover chain
+   can never blow past the machine-level THINK ceiling, and a dead-line pipeline stops starting
+   new work (no wasted PSRAM reservations) instead of reporting "AI timeout" at 40 s.
+4. **Deferred by design:** the OpenRouter `:free` LLM rotation + the paid backup
+   (`Data/ai-chain.json`) is Persona-Lab/Voice scope, not yet a firmware candidate list - the
+   LLM/TTS hops keep the tier's single provider. When a chain exists there, the loops above
+   already implement this policy for it.
 
 **Diagnostics are deliberately instrumented** so the board explains itself:
 - per-hop markers `[AI] STT transport returned / STT body freed / STT ok / LLM ok / speech ok`,
@@ -262,12 +309,16 @@ and `log` to read the ring when you weren't watching.
    `NET_JOB_STACK`); a task on a PSRAM stack is unsupported and untested territory.
 4. **PSRAM heap metadata is one wrong byte away from a dead system** — exact-size allocs +
    `heap_caps_check_integrity_all` around big buffer ops.
-5. **A retryable provider failure is a FAILOVER trigger, never an immediate `AI error`** (C1, v1.9.0):
+5. **A retryable provider failure is a FAILOVER trigger, never an immediate `AI error`** (C1, v1.9.0;
+   **C3 policy, v1.11.0**):
    `429/5xx/transport` (incl. `HTTP -1` connection refused on a healthy WAN — the 2026-11-29 Groq case)
    are classified by `aiClassify` and the STT chain tries `groq → azure → gcp` (each cooled down 10 s
-   after a failure) before a session can abort. `401/403` (bad key → "check key") and `400/413` (the body
-   would fail everywhere) do NOT fail over. `allowPaid=false` gates PAID models at the model level — the
-   oracle `:free` rotation stays eligible (`aiProviderPaid` × `aiModelFree`).
+   after a failure) before a session can abort. The retry mechanism is the **candidate chain** (each
+   candidate tried once per hop — a blind same-provider retry is deliberately NOT used); cooldown
+   windows are session-scoped and **cleared when a hop succeeds**. `401/403` (bad key → "check key")
+   and `400/413` (the body would fail everywhere) do NOT fail over. The pipeline enforces
+   `THINK_TIMEOUT_MS` itself (−929 budget guard). `allowPaid=false` gates PAID models at the model
+   level — the oracle `:free` rotation stays eligible (`aiProviderPaid` × `aiModelFree`).
 
 6. **A leading tier name in the STT transcript routes THIS question to that tier** (C2, v1.10.0):
    `name_extractor` strips the name and the LLM/TTS hops follow the tier's own model/voice/base —

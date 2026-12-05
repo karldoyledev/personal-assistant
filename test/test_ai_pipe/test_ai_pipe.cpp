@@ -706,10 +706,113 @@ void test_spoken_oracle_routes_to_openrouter_free(void) {
   free(wo);
 }
 
+// ===========================================================================
+// C3 mid-pipeline failover policy (ROADMAP-hardening Track C) — the THINK
+// budget guard + session-scoped cooldown RESET timing, driven through the REAL
+// pipeline. The mock clock advances +7 ms per call, so every timing below is
+// deterministic: tStart = 100007, one STT attempt = +14 ms, one LLM attempt =
+// +14 ms, one TTS attempt = +14 ms.
+// ===========================================================================
+
+// The budget guard must stop the pipeline BEFORE the next hop once the
+// wall-clock budget (THINK_TIMEOUT_MS 40 s on device) is spent: with a 15 ms
+// budget the STT hop fits (14 ms) but the LLM hop must not start.
+void test_budget_guard_aborts_mid_pipeline(void) {
+  AiPipeCfg cfg = baseCfg();
+  cfg.budgetMs = 15;
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN], rtc[4];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_OK, cfg, u, sizeof(u), r, sizeof(r), &wo, wl, rtc);
+
+  TEST_ASSERT_EQUAL_INT(-929, code);            // AI_BUDGET_EXCEEDED
+  TEST_ASSERT_NULL(wo);
+  TEST_ASSERT_EQUAL_UINT32(1, gCalls.size());   // STT only — LLM never attempted
+  TEST_ASSERT_TRUE(gCalls[0].url.find("/audio/transcriptions") != std::string::npos);
+  TEST_ASSERT_TRUE(logHas("failover: budget guard - deadline reached in LLM hop"));
+  TEST_ASSERT_EQUAL_STRING("LLM", rtc);         // sentinel: died at the LLM gate
+}
+
+// Even a hop that COULD fail over must respect the budget: groq 429s, but the
+// guard trips before azure can be tried -> -929, not a further network call.
+// (Mock clock: the STT attempt lands at ~14 ms elapsed; the failover step after
+// it would start at ~35 ms — so a 20 ms budget lets the attempt run but stops
+// the failover.)
+void test_budget_guard_stops_stt_failover(void) {
+  AiPipeCfg cfg = baseCfg();
+  cfg.budgetMs = 20;
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN], rtc[4];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_STT_GROQ_429, cfg, u, sizeof(u), r, sizeof(r), &wo, wl, rtc);
+
+  TEST_ASSERT_EQUAL_INT(-929, code);
+  TEST_ASSERT_NULL(wo);
+  TEST_ASSERT_EQUAL_UINT32(1, gCalls.size());   // groq attempted, azure NOT tried
+  TEST_ASSERT_TRUE(gCalls[0].url.find("api.groq.com") != std::string::npos);
+  TEST_ASSERT_TRUE(logHas("failover: budget guard - deadline reached in STT hop"));
+  TEST_ASSERT_EQUAL_STRING("STT", rtc);
+}
+
+// Cooldown RESET timing via cfg.sttCds (session-scoped): a 429 SETS groq's
+// window, the NEXT run skips the cooling provider (azure answers first), and a
+// SUCCESS CLEARS the window so a recovered provider never sits in stale backoff.
+void test_stt_cooldowns_session_scoped_and_cleared_on_success(void) {
+  AiSttCooldowns cds = {};
+  AiPipeCfg cfg = baseCfg();
+  cfg.sttCds = &cds;
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+
+  // phase 1: groq 429 -> the SESSION window is set (survives this run)
+  int code = run(M_STT_GROQ_429, cfg, u, sizeof(u), r, sizeof(r), &wo, wl);
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);              // failed over to azure
+  TEST_ASSERT_TRUE(aiInSttCooldown(cds, AI_STT_GROQ, 100050));   // set by run 1
+  TEST_ASSERT_FALSE(aiInSttCooldown(cds, AI_STT_GROQ, 110035)); // expires after 10 s
+  free(wo); wo = nullptr;
+
+  // phase 2: groq still cooling at the next run's (reset) clock -> azure first
+  code = run(M_OK, cfg, u, sizeof(u), r, sizeof(r), &wo, wl);
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);
+  TEST_ASSERT_TRUE(gCalls[0].url.find("stt.speech.microsoft.com") != std::string::npos);
+  free(wo); wo = nullptr;
+
+  // phase 3: a groq SUCCESS clears its window (seed an expired-but-slot-busy
+  // window; the pipeline's success path resets it to 0)
+  AiSttCooldowns cds2 = {};
+  cds2.until[AI_STT_GROQ] = 99999;              // expired -> groq eligible again
+  cfg.sttCds = &cds2;
+  code = run(M_OK, cfg, u, sizeof(u), r, sizeof(r), &wo, wl);
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);
+  TEST_ASSERT_EQUAL_UINT32(0, cds2.until[AI_STT_GROQ]);   // cleared by the success
+  free(wo);
+}
+
+// The LLM cooldown follows the same policy: a retryable transport refusal SETS
+// the session window, and the next successful LLM hit CLEARS it.
+void test_llm_cooldown_set_and_cleared_on_success(void) {
+  AiCooldowns cds = {};
+  AiPipeCfg cfg = baseCfg();
+  cfg.llmCds = &cds;
+  char u[AI_TEXT_LEN], r[AI_REPLY_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+
+  // phase 1: transport refusal -> session window set
+  int code = run(M_LLM_TRANSPORT, cfg, u, sizeof(u), r, sizeof(r), &wo, wl);
+  TEST_ASSERT_EQUAL_INT(-1, code);
+  const uint32_t after = gNow;                  // deterministic mock clock
+  TEST_ASSERT_TRUE(aiInCooldown(cds, Provider::GROQ, after + 1));
+  TEST_ASSERT_FALSE(aiInCooldown(cds, Provider::GROQ, after + 10001));  // expires
+
+  // phase 2: a successful LLM hit CLEARS the provider's window
+  cds.until[(size_t)Provider::GROQ] = 99999;            // expired -> eligible, will be tried
+  code = run(M_OK, cfg, u, sizeof(u), r, sizeof(r), &wo, wl);
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);
+  TEST_ASSERT_EQUAL_UINT32(0, cds.until[(size_t)Provider::GROQ]);  // cleared on success
+  free(wo);
+}
+
 
 void setUp(void) {}
 void tearDown(void) {}
-
 int main(int argc, char** argv) {
   UNITY_BEGIN();
   RUN_TEST(test_pipeline_openai_ok);
@@ -740,5 +843,10 @@ int main(int argc, char** argv) {
   RUN_TEST(test_spoken_atlas_routes_question_to_tier);
   RUN_TEST(test_anonymous_question_stays_on_default_tier);
   RUN_TEST(test_spoken_oracle_routes_to_openrouter_free);
+  // C3 mid-pipeline failover policy
+  RUN_TEST(test_budget_guard_aborts_mid_pipeline);
+  RUN_TEST(test_budget_guard_stops_stt_failover);
+  RUN_TEST(test_stt_cooldowns_session_scoped_and_cleared_on_success);
+  RUN_TEST(test_llm_cooldown_set_and_cleared_on_success);
   return UNITY_END();
 }

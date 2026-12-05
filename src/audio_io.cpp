@@ -6,6 +6,7 @@
 #include "es8311.h"
 #include "audio_level.h"                 // LevelAccum / LevelStats
 #include "resample.h"                    // mono-16 resampler (TTS WAV rate normalization)
+#include "silence.h"                     // TTS reply padding trim (leading/trailing dead air)
 #include <cstring>
 #include <cstdio>
 
@@ -31,6 +32,23 @@
 #define PUMP_CHUNK       2048    // bytes per record/play pump (~64 ms @16k)
 #define VU_WINDOW_MS     1000    // `vu` command sampling window
 
+// TTS reply padding trim (v1.11.1). Verified live 2026-12-05: the primary
+// provider (Groq Orpheus) pads every reply with ~0.7 s leading + ~0.5 s
+// trailing near-silence (measured noise floor <= 36 out of 32767; a real
+// speech onset is >= 500). Threshold 120 (~ -48 dBFS) is a wide, safe margin
+// in both directions, so it cuts only true dead air - never a soft onset.
+#define TTS_TRIM_THRESH   120
+#define TTS_TRIM_MIN_MS   50      // don't trim a lead-in gap shorter than this
+#define TTS_TRIM_KEEP_MS  100     // all-silence clips keep at least this much
+#define TTS_TRIM_TAIL_MS  60      // preserve this much after the last speech
+
+// ESP_I2S TX DMA ring: 6 descriptors x 240 frames, 16-bit mono = 2 B/frame.
+// When audioPlayPump() has handed the whole WAV to the DMA, up to this much
+// audio is still physically playing (~90 ms @16 kHz). audioPlayStop() waits
+// this out before freeing the WAV so a cancelled playback is never freed while
+// the DMA is still reading it.
+#define I2S_TX_RING_BYTES 2880
+
 static I2SClass sI2S;
 static bool        sOK       = false;
 static uint8_t*    sWav      = nullptr;    // finalized WAV (capture or AI-TTS), PSRAM
@@ -40,6 +58,10 @@ static uint8_t*    sCapture  = nullptr;    // growable raw-PCM capture buffer, P
 static uint32_t    sCapCap   = 0;
 static uint32_t    sCapLen   = 0;
 static uint32_t    sPlayPos  = 0;          // playback cursor into sInfo.data
+static uint32_t    sPlayT0   = 0;          // playback wall-clock start (ms)
+static uint32_t    sPlayMs   = 0;          // expected audio duration (ms)
+static uint32_t    sShortWr  = 0;          // I2S writes that returned short this clip
+static bool        sShortLog = false;      // logged the first short write already
 static uint32_t    sVuUntil  = 0;         // VU window end (0 = off)
 static LevelAccum  sVuAcc;
 static AudioLogFn  sLog      = nullptr;
@@ -254,6 +276,33 @@ void audioSetWav(const uint8_t* data, uint32_t len) {
       aLog("AUDIO", m);
     }
   }
+
+  // (v1.11.1) Trim the provider's dead padding. The WAV is 16 kHz mono 16-bit
+  // here (native, or normalized above), so this is zero-copy: move the parse
+  // window (dataOffset/dataSize) past the leading silence and drop the trailing
+  // silence. This is NOT a sample-rate fix - the reply already plays at the
+  // correct speed - it removes the ~0.7 s dead gap before every reply (Groq
+  // Orpheus) that reads as "the assistant sounds slow".
+  if (sWav && sInfo.sampleRate == SAMPLE_RATE && sInfo.channels == 1 &&
+      sInfo.bitsPerSample == 16 && sInfo.dataSize > 0) {
+    const int16_t* pcm = (const int16_t*)(sWav + sInfo.dataOffset);
+    const uint32_t n = sInfo.dataSize / 2;
+    const uint32_t skip = silenceLeadingSkip(pcm, n, SAMPLE_RATE, TTS_TRIM_THRESH,
+                                             TTS_TRIM_MIN_MS, TTS_TRIM_KEEP_MS);
+    const uint32_t rest = n - skip;
+    const uint32_t keep = silenceTrailingKeep(pcm + skip, rest, SAMPLE_RATE,
+                                              TTS_TRIM_THRESH, TTS_TRIM_TAIL_MS);
+    const uint32_t leadMs = skip * 1000 / SAMPLE_RATE;
+    const uint32_t tailMs = (rest - keep) * 1000 / SAMPLE_RATE;
+    if (leadMs > 0 || tailMs > 0) {
+      sInfo.dataOffset += skip * 2;
+      sInfo.dataSize = keep * 2;
+      char m[96];
+      snprintf(m, sizeof(m), "TTS WAV trimmed %u ms lead / %u ms trail silence",
+               (unsigned)leadMs, (unsigned)tailMs);
+      aLog("AUDIO", m);
+    }
+  }
   sPlayPos = 0;
   checkHeapIntegrity("TTS wav swap");
 }
@@ -263,32 +312,85 @@ void audioSetWav(const uint8_t* data, uint32_t len) {
 // serial console keep working during SPEAK.
 // ---------------------------------------------------------------------------
 
+// How long the I2S TX DMA ring holds (ms) at the WAV's byte rate — the tail of
+// audio still physically playing after the last write().
+static uint32_t playDrainMs(void) {
+  const uint64_t bytesPerSec = (uint64_t)sInfo.sampleRate * sInfo.channels *
+                               (sInfo.bitsPerSample / 8);
+  if (bytesPerSec == 0) return 100;
+  return (uint32_t)((uint64_t)I2S_TX_RING_BYTES * 1000 / bytesPerSec) + 1;
+}
+
+// One-line pacing report at the end of playback: expected audio duration vs
+// wall-clock. wall >> ms + short I2S writes = the DMA is being starved (the
+// only thing that can stretch a 16 kHz clip beyond its real duration).
+static void reportPlaybackDone(void) {
+  if (sPlayT0 == 0) return;
+  const uint32_t wall = millis() - sPlayT0;
+  char m[96];
+  if (sShortWr)
+    snprintf(m, sizeof(m),
+             "playback done: %lu ms audio in %lu ms wall (%lu short I2S writes)",
+             (unsigned long)sPlayMs, (unsigned long)wall, (unsigned long)sShortWr);
+  else
+    snprintf(m, sizeof(m), "playback done: %lu ms audio in %lu ms wall",
+             (unsigned long)sPlayMs, (unsigned long)wall);
+  aLog("AUDIO", m);
+  sPlayT0 = 0;
+}
+
 // Prepare playback; returns the expected duration in ms (0 = nothing playable).
 // The SPEAK state itself is decided by the machine (S5), not here.
 uint32_t audioPlayStart(void) {
   if (!sWav || sInfo.dataSize == 0) return 0;
   sPlayPos = 0;
+  sShortWr = 0;
+  sShortLog = false;
+  sPlayT0 = millis();
   uint64_t bytesPerSec = (uint64_t)sInfo.sampleRate * sInfo.channels *
                          (sInfo.bitsPerSample / 8);
-  return bytesPerSec
+  sPlayMs = bytesPerSec
     ? (uint32_t)((uint64_t)sInfo.dataSize * 1000 / bytesPerSec) : 0;
+  return sPlayMs;
 }
 
 bool audioPlayPump(void) {
   if (!sWav) return false;
   const uint32_t avail = sInfo.dataSize - sPlayPos;
-  if (avail == 0) return true;
+  if (avail == 0) {                       // already drained
+    reportPlaybackDone();
+    return true;
+  }
   const size_t chunk = (avail < PUMP_CHUNK) ? avail : PUMP_CHUNK;
   size_t written = sI2S.write(sWav + sInfo.dataOffset + sPlayPos, chunk);
+  if (written < chunk) {                  // I2S write timeout/error: starved DMA
+    sShortWr++;
+    if (!sShortLog) {
+      sShortLog = true;
+      aLog("AUDIO", "playback: I2S write returned short (DMA starved?)");
+    }
+  }
   sPlayPos += (uint32_t)written;
-  return sPlayPos >= sInfo.dataSize;
+  if (sPlayPos >= sInfo.dataSize) {
+    reportPlaybackDone();
+    return true;
+  }
+  return false;
 }
 
 void audioPlayStop(void) {          // cancel path: free the recording
+  // If a playback was mid-flight, up to a full I2S TX DMA ring (~90 ms) of it
+  // is still physically playing from sWav. Wait for it to drain BEFORE the
+  // free below so the DMA never reads a freed PSRAM buffer (v1.11.1). The
+  // normal end-of-clip path is fine: sPlayT0 is cleared when the pump drains,
+  // and the ring tail plays out during the idle gap before any free.
+  if (sPlayT0) delay(playDrainMs());
   if (sWav) { free(sWav); sWav = nullptr; }
   sWavLen = 0;
   sInfo = WavInfo();
   sPlayPos = 0;
+  sPlayT0 = 0;
+  sPlayMs = 0;
   checkHeapIntegrity("playback stop");
 }
 

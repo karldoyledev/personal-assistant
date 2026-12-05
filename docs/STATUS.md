@@ -15,10 +15,10 @@
 | Track | State |
 |---|---|
 | **Phase 2 — the elements (ACTIVE)** | **Models (routing) = BUILT + HW-VERIFIED** (registry + tier switching + C1 failover proven live on the board; end-to-end provider calls blocked by a network-side port-443 refusal at verify time) · **Avatar** planned · **Voice** researched (Groq primary, free) · **Pi local** not started |
-| **Hardening — review follow-ups (ACTIVE)** | **A1–A3 + B1 shipped** (v1.5.3: two memory bugs fixed · v1.5.4: host-tested chunked de-chunker + heap-integrity gates) · **B2 ASan/UBSan gate shipped** (dev-tooling, **218/218**) · **C1 failover wired v1.9.0** (STT groq→azure→gcp + LLM/TTS classify, `allowPaid=false` gate) · **C2 spoken-name routing v1.10.0** (`name_extractor` wired; "atlas, …" routes one question) → [`ROADMAP-hardening.md`](ROADMAP-hardening.md) |
+| **Hardening — review follow-ups (ACTIVE)** | **A1–A3 + B1 shipped** (v1.5.3: two memory bugs fixed · v1.5.4: host-tested chunked de-chunker + heap-integrity gates) · **B2 ASan/UBSan gate shipped** (dev-tooling, **222/222**) · **C1 failover wired v1.9.0** (STT groq→azure→gcp + LLM/TTS classify, `allowPaid=false` gate) · **C2 spoken-name routing v1.10.0** (`name_extractor` wired; "atlas, …" routes one question) · **C3 mid-pipeline failover policy v1.11.0** (THINK budget guard −929 + session cooldowns cleared on success) — **Track C COMPLETE** → [`ROADMAP-hardening.md`](ROADMAP-hardening.md) |
 | **Phase 1 — labs + MVP (ARCHIVED)** | S0–S6 built (S1–S6 hw-verified; S7 unbuilt) · L1–L9 done → [`archive/README.md`](archive/README.md) |
-| **Tests** | `pio test -e native` → **218/218 PASS** (19 host suites) · **ASan+UBSan gate** (`tools\test_native_san.ps1`) → **218/218 PASS** |
-| **Build** | `pio run` → **SUCCESS v1.10.4 build 37** (RAM ~55.6%, Flash ~42.0%). Board verified on **v1.10.4 build 37** — Models element fully hw-verified (Groq + OpenRouter HARD live `200`s) |
+| **Tests** | `pio test -e native` → **231/231 PASS** (20 host suites) · **ASan+UBSan gate** (`tools\test_native_san.ps1`) → **231/231 PASS** |
+| **Build** | `pio run` → **SUCCESS v1.11.1 build 41** (RAM ~55.6%, Flash ~42.1%). Board hw-verified as of **v1.10.4 build 37** — Models element fully hw-verified (Groq + OpenRouter HARD live `200`s); **v1.11.0 build 38 was flashed 2026-12-05 (smoke-20261205-155744.log); v1.11.1 build 41 built + host-tested, not yet flashed** |
 | **Architecture ref** | [`STT-TTS-PIPELINE.md`](STT-TTS-PIPELINE.md) — STT→LLM→TTS wire-format (chunked-TE, multipart, WAV quirks) |
 
 ---
@@ -29,7 +29,7 @@
 |---|---|---|---|
 | **Avatar (face)** | [`ROADMAP-face.md`](ROADMAP-face.md) | PLANNED — approach decided (procedural LVGL) | build the pure `face` module + LVGL widget |
 | **Voice** | [`ROADMAP-voice.md`](ROADMAP-voice.md) | Research done — Groq covers STT+LLM+TTS free; `allowPaid=false`; failover decided; Persona Lab built | per-tier TTS voices; mic/playback amplitude for the face |
-| **Models (routing)** | [`ROADMAP-models.md`](ROADMAP-models.md) | ✅ **BUILT + HW-VERIFIED (all §5.7 boxes CHECKED, 2026-11-29, v1.10.4 build 37)** — `model`/`model echo|atlas|oracle`/`ask` live; keys armed (Groq + OpenRouter); C1 STT failover chain proven on hardware; **full end-to-end voice + LLM verified live: Groq LOW/MEDIUM `HTTP 200` and OpenRouter HARD `HTTP 200`** (the two earlier blockers — TLS `MBEDTLS_ERR_SSL_ALLOC_FAILED` and a `g_chatModel[32]` truncation that clipped the `:free` model name — are fixed in v1.10.3/v1.10.4) | Done — next: **C3** (hardening) and the **Avatar** element |
+| **Models (routing)** | [`ROADMAP-models.md`](ROADMAP-models.md) | ✅ **BUILT + HW-VERIFIED (all §5.7 boxes CHECKED, 2026-11-29, v1.10.4 build 37)** — `model`/`model echo|atlas|oracle`/`ask` live; keys armed (Groq + OpenRouter); C1 STT failover chain proven on hardware; **full end-to-end voice + LLM verified live: Groq LOW/MEDIUM `HTTP 200` and OpenRouter HARD `HTTP 200`** (the two earlier blockers — TLS `MBEDTLS_ERR_SSL_ALLOC_FAILED` and a `g_chatModel[32]` truncation that clipped the `:free` model name — are fixed in v1.10.3/v1.10.4) | Done — next: the **Avatar** element (hardening **C3** also shipped v1.11.0) |
 | **Local AI tier** | [`ROADMAP-pi-local.md`](ROADMAP-pi-local.md) | NOT STARTED — no Raspberry Pi yet | Pi gateway: Piper/Kokoro TTS + whisper STT |
 
 ## Active cross-cutting track — platform hardening
@@ -42,7 +42,7 @@
 |---|---|---|
 | **A — Memory & heap** | buffer-boundary fixes (A1/A2 ✅ v1.5.3), heap-integrity gates at every hand-off (A3 ✅ v1.5.4), leak tripwire, allocator consolidation, low-water telemetry | ACTIVE — A5, A8 next |
 | **B — Test coverage** | host-test the chunked de-chunker (B1 ✅ v1.5.4 — 18 tests), **ASan/UBSan gate (B2 ✅ v1.5.4 — 215/215 under clang)**, canary audit, pipeline boundary mocks (**B4 ✅ v1.8.1 — 215/215 with the 2 MB full-cap WAV + per-hop sentinels**), live regression gate | ACTIVE — B3 next |
-| **C — Functional wiring** | **C1 ✅ v1.9.0** — `ai_client` failover wired (STT groq→azure→gcp + LLM/TTS classify + `allowPaid=false` gate) · **C2 ✅ v1.10.0** — `name_extractor` spoken-name routing wired (one-shot tier per question, transcript `A: (atlas) …`) · C3 = mid-pipeline failover policy | ACTIVE — **C3 next** (per-hop retry/abort policy within the THINK budget) · the motivating Groq `HTTP -1` (Models §5.9 #1) now fails over instead of surfacing as `AI error` |
+| **C — Functional wiring** | **C1 ✅ v1.9.0** — `ai_client` failover wired (STT groq→azure→gcp + LLM/TTS classify + `allowPaid=false` gate) · **C2 ✅ v1.10.0** — `name_extractor` spoken-name routing wired (one-shot tier per question, transcript `A: (atlas) …`) · **C3 ✅ v1.11.0** — mid-pipeline failover policy decided + implemented (per-hop failover/abort policy table, `-929` THINK budget guard, session-scoped cooldowns) | **✅ DONE — Track C COMPLETE** · the motivating Groq `HTTP -1` (Models §5.9 #1) now fails over instead of surfacing as `AI error` |
 | **D — Docs & housekeeping** | STATUS drift fixed ✅, roadmap links in place, CHANGELOG discipline | DONE / ongoing |
 
 ---
@@ -72,15 +72,15 @@
 ## Next actions
 
 0. **Hardening roadmap (priority)** — [`ROADMAP-hardening.md`](ROADMAP-hardening.md): **B1, A3, B2
-   (ASan/UBSan gate), B4, C1 (failover wiring, v1.9.0) and C2 (spoken-name routing, v1.10.0) all
-   done** — 218/218 under native + the sanitizer gate. Next: **C3** (mid-pipeline failover policy),
-   **A5/B5** (leak tripwire + live regression gate), then **B3** (canary audit).
+   (ASan/UBSan gate), B4, C1 (failover wiring, v1.9.0), C2 (spoken-name routing, v1.10.0) and C3
+   (mid-pipeline failover policy, v1.11.0) all done — Track C COMPLETE** — **231/231** under native +
+   the sanitizer gate. Next: **A5/B5** (leak tripwire + live regression gate), then **B3** (canary audit).
 1. **Models hw-verify — ✅ DONE (2026-11-29, v1.10.4 build 37).** §5.7 complete: tier selection +
    C1 failover chain + end-to-end calls all verified live; Groq LOW/MEDIUM and OpenRouter HARD all
    returned `HTTP 200` with real replies. The two blockers found live were firmware bugs now fixed:
    v1.10.3 (LVGL framebuffer → PSRAM; TLS had been `MBEDTLS_ERR_SSL_ALLOC_FAILED` — a board heap-headroom
    shortfall, not ciphers/network, §5.9 #7) and v1.10.4 (`g_chatModel` truncating the OpenRouter `:free`
-   model → 400). Next roadmap item: **hardening C3** (mid-pipeline failover policy).
+   model → 400). Next roadmap item: **hardening C3 (mid-pipeline failover policy) — SHIPPED v1.11.0 build 38**.
 2. **Avatar (face)** — build the pure `face` module + the LVGL widget ([`ROADMAP-face.md`](ROADMAP-face.md)).
 3. **Voice** — per-tier TTS voices (each `ModelEntry` carries its own `tts`/`voice` → wire the registry into the voice element); expose mic/playback amplitude for the face ([`ROADMAP-voice.md`](ROADMAP-voice.md)).
 4. **Local AI tier** — once a Raspberry Pi is available ([`ROADMAP-pi-local.md`](ROADMAP-pi-local.md)).

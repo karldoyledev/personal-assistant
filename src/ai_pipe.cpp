@@ -13,6 +13,28 @@
 #define AI_LLM_BACKOFF_MS 10000UL
 #define AI_TTS_BACKOFF_MS 10000UL
 
+// C3 mid-pipeline failover policy (ROADMAP-hardening Track C) — decided +
+// implemented here, documented in STT-TTS-PIPELINE §6/§7. Every aiClassify
+// bucket maps to EXACTLY ONE per-hop action:
+//   RETRYABLE / TRANSPORT  (429, 5xx, HTTP <=0 — incl. the Groq `HTTP -1`
+//     connection-refusal) -> FAILOVER: cool the provider down (10 s) and try
+//     the next eligible candidate in that hop's chain (STT: groq->azure->gcp).
+//     Each candidate is tried at most ONCE per hop — a blind same-provider
+//     retry burns the THINK budget with no new information (§5.9 rows 1/3).
+//     An exhausted chain fails CLEANLY with the raw code + class.
+//   MISCONFIG  (401 / 403 / other 4xx) -> ABORT on first failure: bad key or
+//     request-specific, the next provider fails identically; NO cooldown, the
+//     caller surfaces "check key".
+//   TEXT_ERROR (400 / 413)               -> ABORT on first failure, same reason.
+//   OK         (2xx / 3xx)               -> proceed AND CLEAR that provider's
+//     cooldown window — a success means the window is stale, the provider
+//     recovered (cooldown RESET timing).
+// The cooldown windows are SESSION-scoped (cfg.sttCds/llmCds/ttsCds, owned by
+// main across jobs), and the THINK budget (cfg.budgetMs = THINK_TIMEOUT_MS 40 s
+// on device) is enforced HERE — not just by the state machine — via the -929
+// guard below, so no failover chain can ever burn past the machine deadline.
+#define AI_BUDGET_EXCEEDED (-929)   // "deadline exceeded" (machine backstop beat us internally)
+
 // S6 STT -> LLM -> TTS pipeline (extracted from main.cpp 2026-11-29, logging
 // reviewed). Arduino-free: the platform (clock/alloc/entropy) and the HTTP
 // transport are injected via AiPlat/AiHttp, so this exact code runs on the
@@ -63,6 +85,23 @@ static void aiStrlcpy(char* dst, const char* src, size_t cap) {
   size_t i = 0;
   while (src[i] && i + 1 < cap) { dst[i] = src[i]; i++; }
   dst[i] = '\0';
+}
+
+// C3: the pipeline's OWN wall-clock THINK-budget guard. main passes
+// THINK_TIMEOUT_MS (40 s) so a failover chain can never run past the
+// machine-level deadline; host tests use tiny budgets to prove the guard trips
+// deterministically. budgetMs == 0 disables the guard (legacy callers).
+static bool pipeBudgetOk(const AiPipeCfg& cfg, const AiPlat& plat, uint32_t tStart) {
+  if (cfg.budgetMs == 0) return true;
+  return plat.nowMs() - tStart < cfg.budgetMs;
+}
+
+static int pipeBudgetTripped(const char* hop, AiLogFn log) {
+  char m[96];
+  snprintf(m, sizeof(m),
+           "failover: budget guard - deadline reached in %s hop - aborting", hop);
+  if (log) log("AI", m);
+  return AI_BUDGET_EXCEEDED;
 }
 
 // Run a single STT attempt for `kind` (blocking, bounded by the transport's
@@ -224,7 +263,10 @@ int aiPipeRun(const AiPipeCfg& cfg,
   hopName = "STT";
   if (rtcHope) { rtcHope[0]='S'; rtcHope[1]='T'; rtcHope[2]='T'; rtcHope[3]='\0'; }
   const char* sttKey = (cfg.sttKey && cfg.sttKey[0]) ? cfg.sttKey : cfg.aiKey;
-  AiSttCooldowns sttCds = {};
+  // C3: cooldown windows are SESSION-scoped when the caller hands them in
+  // (main), else run-local so host tests/legacy callers are unchanged.
+  AiSttCooldowns sttCdsLocal = {};
+  AiSttCooldowns& sttCds = cfg.sttCds ? *cfg.sttCds : sttCdsLocal;
   // Priority: an explicit `sttprov azure|gcp` forces that adapter FIRST;
   // otherwise the canonical chain order (groq -> azure -> gcp).
   AiSttKind order[3];
@@ -249,7 +291,12 @@ int aiPipeRun(const AiPipeCfg& cfg,
   }
   int sttCode = 0;
   bool sttOk = false;
+  int sttWonIdx = -1;           // C3: the adapter that ANSWERED (cooldown clear target)
   for (int tried = -1, hop = 0; hop < 6; ++hop) {   // bounded; chain <= 3
+    // C3 THINK-budget guard: refuse to try another candidate once the
+    // pipeline's wall-clock budget (THINK_TIMEOUT_MS on device) is spent.
+    if (!pipeBudgetOk(cfg, plat, tStart))
+      return pipeBudgetTripped("STT", log);
     const int idx = aiNextSttEligible(sc, nsc, cfg.allowPaid, tried);
     if (idx < 0) break;
     tried = idx;
@@ -257,7 +304,7 @@ int aiPipeRun(const AiPipeCfg& cfg,
     const SttResult r = sttAttempt(cfg, plat, http, sc[idx].kind, wav, wavLen,
                                    userText, userCap, log, &ms);
     sttCode = r.code; sttMs = ms; sttOk = r.ok;
-    if (sttOk) break;
+    if (sttOk) { sttWonIdx = idx; break; }
     const AiResult cls = aiClassify(r.code);
     if (aiResultRetryable(cls)) {
       char m[96];
@@ -269,6 +316,10 @@ int aiPipeRun(const AiPipeCfg& cfg,
     }
     break;    // misconfig / text-error: next provider fails identically (no failover)
   }
+  // C3 cooldown RESET timing: a success means that adapter recovered — clear its
+  // window NOW so it re-enters the chain immediately (no stale backoff).
+  if (sttOk && sttWonIdx >= 0)
+    aiClearSttCooldown(sttCds, sc[sttWonIdx].kind);
   if (!sttOk) {
     if (sttCode == 0) {
       if (log) log("AI", "STT failed: no eligible provider (keys / cooldown / paid)");
@@ -336,7 +387,9 @@ int aiPipeRun(const AiPipeCfg& cfg,
   char chat[1024]; size_t chatLen = 0;
   if (!apiBuildChat(chat, sizeof(chat), chatLen, chatModel, cfg.sysPrompt, userText))
     return -931;
-  AiCooldowns llmCds = {};
+  // C3: session-scoped LLM cooldown (run-local when the caller passes none).
+  AiCooldowns llmCdsLocal = {};
+  AiCooldowns& llmCds = cfg.llmCds ? *cfg.llmCds : llmCdsLocal;
   const Provider llmProv = entry.provider;
   // allowPaid gate at the MODEL level: a `:free` OpenRouter model (the oracle
   // tier's primary) is free and stays eligible; the C3 paid backup is gated.
@@ -349,8 +402,12 @@ int aiPipeRun(const AiPipeCfg& cfg,
   bool llmTrunc = false;
   AiEndpoint ep;
   if (!aiEndpointFor(entry, AI_STEP_LLM, chatBase, chatKey, ep)) return -932;
+  // C3 THINK-budget guard before the hop's first attempt (LLM today has a single
+  // candidate — the tier's provider — so this is also the only per-hop gate).
+  if (!pipeBudgetOk(cfg, plat, tStart))
+    return pipeBudgetTripped("LLM", log);
   code = http.post(ep.url, (const uint8_t*)chat, (uint32_t)chatLen, "application/json",
-                   (ep.key && ep.key[0]) ? ep.key : nullptr,
+                   ep.key[0] ? ep.key : nullptr,
                    AI_JSON_CAP, &resp, respLen);
   llmMs = plat.nowMs() - llm0;
   const bool llmParsed = (code > 0 && code < 400 && resp &&
@@ -385,6 +442,8 @@ int aiPipeRun(const AiPipeCfg& cfg,
              (unsigned)strlen(replyText), (unsigned)replyCap);
     if (log) log("AI", m);
   }
+  // C3 cooldown RESET timing: success = the LLM provider recovered -> clear.
+  aiClearCooldown(llmCds, llmProv);
   {
     char m[80];
     snprintf(m, sizeof(m), "LLM ok: code %d | +%lu ms | reply %u chars",
@@ -399,7 +458,13 @@ int aiPipeRun(const AiPipeCfg& cfg,
   const uint32_t tts0 = plat.nowMs();
   hopName = "TTS";
   if (rtcHope) { rtcHope[0]='T'; rtcHope[1]='T'; rtcHope[2]='S'; rtcHope[3]='\0'; }
-  AiCooldowns ttsCds = {};
+  // C3 THINK-budget guard before this hop does any work (incl. the PSRAM allocs
+  // below — no point reserving buffers when the deadline is already spent).
+  if (!pipeBudgetOk(cfg, plat, tStart))
+    return pipeBudgetTripped("TTS", log);
+  // C3: session-scoped TTS cooldown (run-local when the caller passes none).
+  AiCooldowns ttsCdsLocal = {};
+  AiCooldowns& ttsCds = cfg.ttsCds ? *cfg.ttsCds : ttsCdsLocal;
   // Same rule for the TTS hop: a spoken tier brings its own id + voice.
   const char* ttsModel =
       routed ? aiStepModel(entry, AI_STEP_TTS)
@@ -440,7 +505,7 @@ int aiPipeRun(const AiPipeCfg& cfg,
   AiEndpoint tep;
   if (!aiEndpointFor(entry, AI_STEP_TTS, ttsBase, ttsKey, tep)) { free(tts); return -942; }
   code = http.post(tep.url, tts, (uint32_t)ttsBodyLen, "application/json",
-                   (tep.key && tep.key[0]) ? tep.key : nullptr,
+                   tep.key[0] ? tep.key : nullptr,
                    AI_TTS_WAV_CAP, ttsOut, ttsLen);
   ttsMs = plat.nowMs() - tts0;
   free(tts);
@@ -467,6 +532,9 @@ int aiPipeRun(const AiPipeCfg& cfg,
              (unsigned)ttsLen, (unsigned long)ttsMs);
     if (log) log("AI", m);
   }
+  // C3 cooldown RESET timing: the TTS hop succeeded -> clear (failure records
+  // under Provider::GROQ — the TTS backbone — so clear the same slot).
+  aiClearCooldown(ttsCds, Provider::GROQ);
   {
     char m[96];
     snprintf(m, sizeof(m), "pipeline ok in %lu ms (stt +%lu, llm +%lu, tts +%lu)",

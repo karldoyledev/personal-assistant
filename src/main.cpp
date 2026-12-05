@@ -207,6 +207,15 @@ static char   g_jobModel[16]        = "";   // C2: tier the LAST pipeline job an
 static volatile const char* g_aiHop = "";   // worker diagnostics: STT/LLM/TTS currently in flight
 static volatile uint32_t g_jobStackHw = 0;  // worker stack high-water mark (last job)
 
+// C3 mid-pipeline failover policy (ROADMAP-hardening Track C): per-provider
+// cooldown windows are SESSION-scoped — they survive job boundaries, so a
+// provider that 429'd/refused on the LAST question (PTT or `chat`) is genuinely
+// skipped by the NEXT one within the 10 s backoff, and is cleared the moment it
+// answers OK (aiPipeRun mutates these through the cfg pointers below).
+static AiCooldowns    g_llmCds = {};
+static AiCooldowns    g_ttsCds = {};
+static AiSttCooldowns g_sttCds = {};
+
 // Crash sentinel in RTC backup RAM: it SURVIVES a panic/reboot (the log ring does
 // not). Set "in job" before the network task starts, cleared when it finishes; the
 // next boot reports "previous boot crashed mid-<hop>" — the definitive answer to
@@ -764,6 +773,13 @@ static void netWorker(void* param) {
       cfg.ttsVoice  = g_ttsVoice;
       cfg.sysPrompt = AI_SYS_PROMPT;
       cfg.azureKey  = AI_STT_AZURE_KEY;
+      // C3: the pipeline enforces the SAME wall-clock THINK budget the machine
+      // uses (40 s), and the cooldown windows are session-owned (survive this
+      // job — PTT and `chat` share them).
+      cfg.budgetMs  = THINK_TIMEOUT_MS;
+      cfg.sttCds    = &g_sttCds;
+      cfg.llmCds    = &g_llmCds;
+      cfg.ttsCds    = &g_ttsCds;
       char tierUsed[16];               // C2: receives the per-question spoken tier (if any)
       code = aiPipeRun(cfg, g_aiHop, g_rtcHope, logLine,
                        aiPlatDevice(), aiHttpDevice(),

@@ -46,6 +46,22 @@ struct AiPipeCfg {
   // false = never auto-spend).
   const ModelEntry* entry;
   bool allowPaid;
+  // C3 mid-pipeline failover policy (ROADMAP-hardening Track C, STT-TTS-PIPELINE
+  // §6/§7) — the THINK budget + the cooldown windows:
+  //   budgetMs — wall-clock THINK budget the pipeline enforces ITSELF (main passes
+  //     THINK_TIMEOUT_MS = 40 s). Before every hop attempt/failover step, an
+  //     elapsed >= budget aborts with -929 ("deadline exceeded") so a retry chain
+  //     can never blow past the machine-level THINK ceiling. 0 = guard disabled.
+  //   sttCds / llmCds / ttsCds — SESSION-scoped per-provider cooldown windows,
+  //     owned by the CALLER (main keeps them across jobs). Null = run-local
+  //     (default, host tests). A window is SET on a retryable/transport failure
+  //     (10 s backoff) and CLEARED the moment that provider answers OK, so a
+  //     provider that 429'd/refused on the last question is skipped by the next
+  //     one and recovers without waiting out a stale window.
+  uint32_t budgetMs;
+  struct AiCooldowns*    llmCds;     // full defs in ai_client.h (pointer kept
+  struct AiCooldowns*    ttsCds;     //   opaque here to avoid pulling api.h into
+  struct AiSttCooldowns* sttCds;     //   every ai_pipe.h consumer)
 };
 
 using AiLogFn = void (*)(const char* tag, const char* msg);

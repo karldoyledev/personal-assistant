@@ -110,6 +110,7 @@ int aiNextSttEligible(const AiSttCandidate* cand, int n, bool allowPaid, int aft
 struct AiSttCooldowns { uint32_t until[3]; };   // one window per AiSttKind
 void aiNoteSttFailure(AiSttCooldowns& c, AiSttKind k, uint32_t nowMs, uint32_t backoffMs);
 bool aiInSttCooldown(const AiSttCooldowns& c, AiSttKind k, uint32_t nowMs);
+void aiClearSttCooldown(AiSttCooldowns& c, AiSttKind k);   // C3: success resets the window
 
 // ---- provider-level paid policy (ROADMAP-voice §5, `allowPaid=false`) ----
 // GROQ + GEMINI are free tiers. OPENROUTER is "per-use paid" in general — EXCEPT

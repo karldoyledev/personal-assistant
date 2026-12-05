@@ -234,7 +234,14 @@ void test_stt_cooldown_windows(void) {
   aiNoteSttFailure(c, AI_STT_GROQ, now, 10000);
   TEST_ASSERT_TRUE(aiInSttCooldown(c, AI_STT_GROQ, now + 9999));
   TEST_ASSERT_FALSE(aiInSttCooldown(c, AI_STT_GROQ, now + 10000));   // expires
+  // C3 cooldown reset timing: a success clears the window immediately (no stale
+  // backoff) — and an out-of-range kind is safely ignored.
+  aiNoteSttFailure(c, AI_STT_AZURE, now, 30000);
+  aiClearSttCooldown(c, AI_STT_AZURE);
+  TEST_ASSERT_FALSE(aiInSttCooldown(c, AI_STT_AZURE, now + 1));
   aiNoteSttFailure(c, (AiSttKind)77, now, 1000);    // out-of-range ignored
+  TEST_ASSERT_FALSE(aiInSttCooldown(c, (AiSttKind)77, now + 1));
+  aiClearSttCooldown(c, (AiSttKind)77);             // out-of-range clear ignored
   TEST_ASSERT_FALSE(aiInSttCooldown(c, (AiSttKind)77, now + 1));
 }
 

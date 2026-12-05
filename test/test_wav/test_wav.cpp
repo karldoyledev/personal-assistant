@@ -226,6 +226,45 @@ void test_parse_junk_oversized_safe(void) {
   TEST_ASSERT_FALSE(wavParse(buf, sizeof(buf), info));
 }
 
+// The EXACT shape of a real Groq Orpheus TTS reply (captured live 2026-12-05):
+// RIFF size = 0xFFFFFFFF, canonical 16-byte PCM fmt (mono 16-bit @ 16 kHz), a
+// LIST/INFO chunk (FFmpeg "Lavf" encoder) BEFORE data, and a data chunk with
+// size 0xFFFFFFFF. The parser must walk the LIST chunk and clamp data to the
+// bytes actually present.
+void test_parse_real_groq_orpheus_shape(void) {
+  static uint8_t buf[64 + 2000];           // fmt + LIST(26) + data region
+  std::memset(buf, 0, sizeof(buf));
+  std::memcpy(buf, "RIFF", 4);
+  for (int i = 4; i < 8; i++) buf[i] = 0xFF;       // RIFF size = unknown
+  std::memcpy(buf + 8, "WAVE", 4);
+  std::memcpy(buf + 12, "fmt ", 4);
+  buf[16] = 16;                            // fmt size (PCM)
+  buf[20] = 1;                             // PCM
+  buf[22] = 1;                             // mono
+  buf[24] = 0x80; buf[25] = 0x3E;          // 16000 Hz
+  buf[28] = 0x00; buf[29] = 0x7D;          // byteRate 32000
+  buf[32] = 2;                             // block align
+  buf[34] = 16;                            // bits
+  std::memcpy(buf + 36, "LIST", 4);        // LIST chunk before data
+  buf[40] = 26;                            // LIST payload size (like the real reply)
+  std::memcpy(buf + 44, "INFO", 4);
+  std::memcpy(buf + 48, "ISFT", 4);        // "ISFT" encoder tag
+  buf[52] = 13;                            // its size
+  std::memcpy(buf + 56, "Lavf61.7", 8);    // FFmpeg version string
+  // LIST chunk = 8 header + 26 = 34 bytes -> data chunk at 36 + 34 = 70.
+  std::memcpy(buf + 70, "data", 4);
+  for (int i = 74; i < 78; i++) buf[i] = 0xFF;   // data size = unknown
+  for (int i = 78; i < 78 + 1600; i++) buf[i] = (uint8_t)(i & 0xFF);
+
+  WavInfo info;
+  TEST_ASSERT_TRUE(wavParse(buf, sizeof(buf), info));
+  TEST_ASSERT_EQUAL_UINT32(16000, info.sampleRate);
+  TEST_ASSERT_EQUAL_UINT16(1, info.channels);
+  TEST_ASSERT_EQUAL_UINT16(16, info.bitsPerSample);
+  TEST_ASSERT_EQUAL_UINT32(78, info.dataOffset);   // after the LIST chunk
+  TEST_ASSERT_EQUAL_UINT32(sizeof(buf) - 78, info.dataSize);  // clamped from 0xFFFFFFFF
+}
+
 int main(int argc, char** argv) {
   UNITY_BEGIN();
   RUN_TEST(test_build_header_canonical);
@@ -239,5 +278,6 @@ int main(int argc, char** argv) {
   RUN_TEST(test_parse_rejects_extensible_non_pcm);
   RUN_TEST(test_parse_junk_unknown_length_safe);
   RUN_TEST(test_parse_junk_oversized_safe);
+  RUN_TEST(test_parse_real_groq_orpheus_shape);
   return UNITY_END();
 }

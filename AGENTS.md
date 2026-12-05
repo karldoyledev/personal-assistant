@@ -63,3 +63,23 @@ Verdict is binary: **clean 179/179 under ASan+UBSan, or the change does not ship
 
 - Docs/graphics use Mermaid fences. Keys only in git-ignored `src/secrets.h` / `SECRETS.md` —
   never in code, never in a changelog, never in a commit.
+
+## 6. Push after every session (commit + push; fix failures until pushed)
+
+- **A coding session is not complete until its changes are committed and pushed to `origin`**
+  (the pre-commit secret guard in `tools/git_hooks` runs on commit; GitHub Push Protection is
+  the remote backstop).
+- After the task's own gates pass (host tests / `tools\test_native_san.ps1`, `pio run` + version
+  bump + CHANGELOG when firmware changed, memory-bank updates), `git add` the session's files
+  (never secrets — `.gitignore` covers `SECRETS.md`, `AI_API_NOTES.md`, `src/secrets.h`,
+  `keys.json`, `*.log`, `build_info/`), commit with a descriptive message, push to
+  `origin/<branch>`, and verify the commit is on the remote.
+- **If the push errors, fix and retry until it succeeds:** unstage anything the secret guard
+  blocks (it is git-ignored by design); `git pull --rebase origin <branch>` on a
+  non-fast-forward rejection and resolve conflicts; check the remote/credentials on auth or
+  network failures; never weaken the hook or `--force`-push without explicit user approval. A
+  gate failure before commit means the code is not ready — fix, re-run the gate, bump
+  `src/version.h` + CHANGELOG if user-visible, then commit + push.
+- Keep commits scoped to the session; commit unrelated pre-existing changes separately or flag
+  them in the final response rather than folding them in silently. Report the commit hash +
+  branch in the final response.

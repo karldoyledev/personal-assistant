@@ -3,7 +3,7 @@
 > **Purpose:** where the project is right now — current focus, recent changes, next steps.
 > **UPDATES MOST FREQUENTLY** (every session). Canonical source of truth: [`docs/STATUS.md`](../docs/STATUS.md) — keep this file a pointer; do not duplicate it.
 
-## Current focus (as of 2026-11-29)
+## Current focus (as of 2026-12-05)
 - **Active roadmap = Phase 2 (elements).** Cross-cutting **hardening track** in progress.
 - **Models (routing) element = ✅ DONE — BUILT + FULLY HW-VERIFIED** (v1.10.4 build 37, all §5.7 boxes
   checked). Live on the board: `model`/`model echo|atlas|oracle`/`ask`, OpenRouter key armed, C1 STT
@@ -12,10 +12,28 @@
   STT→LLM session also completed). Two live-found firmware bugs fixed: **v1.10.3** LVGL framebuffer →
   PSRAM (TLS was failing `MBEDTLS_ERR_SSL_ALLOC_FAILED` — free-internal-heap shortfall, §5.9 #7) and
   **v1.10.4** model-name buffers 32→64 (the `:free` model was truncated → OpenRouter 400).
-- **Hardening (A/B) = shipped:** A1–A3 + B1 + **B2 ASan/UBSan gate** (218/218 under clang).
-- **Hardening Track C = SHIPPED + hw-exercised.** C3 (mid-pipeline failover policy) is next.
+- **Hardening (A/B/C) = ⚡ Track C COMPLETE.** A1–A3 + B1 + B2 (218 at the time, 222 now) shipped;
+  **C1 (v1.9.0) · C2 (v1.10.0) · C3 (v1.11.0) all shipped** — the hardening track's functional wiring
+  is DONE. Next hardening: A5/B5 (leak tripwire + live gate), then B3.
 
 ## Recent changes
+- **v1.11.1 (build 41):** "TTS sounds very slow" — reviewed + fixed. A **live** Groq Orpheus call
+  with the firmware's exact body returned PCM mono **16 kHz** (sample-rate correct — the v1.5.6/7
+  normalizer is not the issue), but the reply was **26% dead air** (~0.69 s leading + ~0.48 s
+  trailing near-silence). New pure module **`src/silence.{h,cpp}`** (windowed trim, threshold 120)
+  wired into `audioSetWav` **zero-copy** (`[AUDIO] TTS WAV trimmed …`), plus playback pacing
+  diagnostics (`playback done: N ms audio in M ms wall (K short I2S writes)`) and an `audioPlayStop`
+  DMA-ring drain guard so a cancelled clip is never freed while the I2S DMA still reads it. `test/test_silence` (8)
+  + `test_wav` real-Groq-shape test; fixed the two C3 clang warnings (`ep.key[0]`) that broke
+  `test_native_san.ps1` under PS 7.3+. **231/231 native + sanitizer**; `pio run` SUCCESS.
+- **v1.11.0 (build 38):** C3 — mid-pipeline failover policy DECIDED + IMPLEMENTED (policy table in
+  STT-TTS-PIPELINE §6.1): retryable/transport = failover to the next candidate (no blind same-provider
+  retry); 401/403 + 400/413 = abort on first failure; OK = proceed + clear the provider's cooldown.
+  **THINK budget guard INSIDE the pipeline** (`cfg.budgetMs` = `THINK_TIMEOUT_MS` 40 s) → -929
+  (`AI_BUDGET_EXCEEDED`); cooldowns are **session-scoped** (`g_sttCds/g_llmCds/g_ttsCds` in main,
+  passed via `AiPipeCfg`) and **cleared on success** (`aiClearCooldown` + new `aiClearSttCooldown`).
+  `pio test -e native` + `tools\test_native_san.ps1` → **222/222 PASS** (test_ai_pipe 30/30 incl. +4
+  C3 tests; test_ai_client +clear-window cases).
 - **v1.10.4 (build 37):** `g_stt/g_chat/g_ttsModel[32→64]` — found live fixing the oracle HARD tier:
   the `:free` model name `nvidia/nemotron-3-ultra-550b-a55b:free` (39 B) was being truncated by
   `g_chatModel[32]` → `...-a5` → OpenRouter 400. After the fix: `ask oracle What is 3+3? → HTTP 200`
@@ -31,17 +49,15 @@
 - **v1.5.3:** two latent memory-safety fixes (apiJsonEscape NUL, audioCapturePump memcpy).
 
 ## Immediate next steps
-0. **C3 (hardening, next roadmap item):** mid-pipeline failover policy within the THINK budget
-   (per-hop retry vs abort-on-first-failure, cooldown reset timing, `THINK_TIMEOUT_MS` 40 s guard) —
-   document in STT-TTS-PIPELINE §6/§7, applying Models §5.9 lessons (429/5xx/transport = retry/failover;
-   401/403 = misconfig, no retry; 400/413 = abort).
-1. **A5/B5 (hardening):** leak tripwire + live regression gate; then **B3** canary audit. (A6/A7/A8 as
+0. **A5/B5 (hardening):** leak tripwire + live regression gate together (one smoke-test run). (A6/A7/A8 as
    effort allows — A6's "allocate readReply by body size" and A7's allocator consolidation are adjacent
-   to the v1.10.3 PSRAM work and would trim PSRAM churn.)
-2. **Avatar (face):** build pure `face` module + LVGL widget.
-3. **Voice:** per-tier TTS voices; expose mic/playback amplitude for the face.
-4. **Local AI tier** (once a Raspberry Pi is available).
+   to the v1.10.3 PSRAM work and would trim PSRAM churn. Then **B3** canary audit.)
+1. **Avatar (face):** build pure `face` module + LVGL widget.
+2. **Voice:** per-tier TTS voices; expose mic/playback amplitude for the face.
+3. **Local AI tier** (once a Raspberry Pi is available).
 
 ## Open decisions
 - Azure/GCP native STT need adapters (not OpenAI-compatible) — deferred to Voice element.
+- OpenRouter `:free` LLM rotation + paid backup stay Persona-Lab/Voice scope (documented as the C3
+  deferral — a candidate list would drop straight into the existing per-hop policy loops).
 - Local AI tier (Pi) **not started** — no Raspberry Pi yet.

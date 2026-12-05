@@ -179,6 +179,11 @@ bool aiInSttCooldown(const AiSttCooldowns& c, AiSttKind k, uint32_t nowMs) {
   return c.until[i] > nowMs;
 }
 
+void aiClearSttCooldown(AiSttCooldowns& c, AiSttKind k) {
+  const size_t i = (size_t)k;
+  if (i < sizeof(c.until) / sizeof(c.until[0])) c.until[i] = 0;
+}
+
 // ---------------------------------------------------------------------------
 // paid policy (ROADMAP-voice §5): GROQ/GEMINI free, OPENROUTER per-use paid
 // ---------------------------------------------------------------------------
