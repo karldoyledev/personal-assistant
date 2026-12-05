@@ -9,6 +9,53 @@
 
 ---
 
+## 2026-12-05 - fix: "still slow and distorted" - Orpheus "[fast]" cadence hint on the TTS hop (v1.13.0)
+
+Source change -> version MINOR **1.12.0 -> 1.13.0** (user-visible: replies now speak at the
+provider's "fast" vocal direction instead of its slow default cadence).
+
+- **Symptom (reported again after v1.11.2/v1.12.0):** the assistant's spoken replies "still sound slow
+  and distorted". The 2026-12-05 A/B had concluded "the slow is the provider's render" — but the user
+  pushed back, so this session re-ran the whole chain from the ground up with live data.
+- **What was re-verified (live, 2026-12-05):**
+  1. **Digital chain is correct end-to-end.** A live Groq call with the firmware's EXACT body
+     (`canopylabs/orpheus-v1-english`, voice `troy`, `sample_rate=16000`, input "2 plus 2 equals 4.")
+     returned **169 030 B / 16 kHz mono 16-bit** — and two consecutive draws were **byte-identical**
+     (5,279 ms each; matches the v1.11.2 PC analysis of 5279.8 ms exactly), proving the render is
+     deterministic today. No digital clipping: peak −3.6 dBFS, 0.00% near-full-scale, quiet ~26.5%.
+  2. **The board's playback path is correct at 16 kHz** (previous pacing log 4590 ms audio in 4508 ms
+     wall, zero short I2S writes); the ES8311 clock-chain ratios are correct for the actual
+     4.096 MHz MCLK / 512 kHz BCK / 16 kHz WS (the codec runs the SAME divider row for 16k@4.096 M and
+     44.1k@11.2896 M — both 256×fs — so the leftover `EXAMPLE_SAMPLE_RATE 44100` default in
+     `lib/es8311/es8311.h` is harmless); the mono-left I2S slot is exactly what the board's speaker
+     chain consumes (L5 lesson: "ES8311 outputs the LEFT slot").
+  3. **The "slow" is the provider's DEFAULT CADENCE, and it is big and measurable.** The same text
+     without any direction = **5,279 ms** for a 6-word phrase (a human takes ~1.5–2 s). With the
+     documented `[fast]` vocal direction (ROADMAP-AI §TTS / TTS Persona Lab list it) = **99 910 B /
+     3 119 ms = 41% shorter**, still clean (peak −1.8 dBFS, 0% near-full, ~35% quiet — far under the
+     45% v1.12.0 anomaly threshold, so the content-retry cannot misfire). A `[fast]`/`hannah` draw =
+     3 359 ms. The periodic 2.045×-length "pause-packed" draws (10.1 s / 52.7% quiet — the 17:34 turn)
+     are a separate non-determinism that v1.12.0's content-anomaly retry already catches — **but
+     build 43 was never flashed**, so the board (v1.11.2 today) still plays them as-is.
+  4. **The "distortion" is not digital clipping** (0.00% near-full-scale on every draw this session).
+     It is the breathy `troy` voice texture at 16 kHz on a small speaker, plausibly boosted by the
+     codec's output volume 90/100 overdriving the analog amp on transients.
+- **Fix = Orpheus cadence hint on the TTS hop (`src/ai_pipe.cpp`).** Compile-time `TTS_SPEED_HINT`
+  (default `"[fast] "`, empty disables) is prepended to the SPOKEN text only — the copy built inside
+  the TTS hop, never the written reply/transcript — and is gated on `ttsModel` containing `orpheus`
+  (so a future non-Orpheus TTS provider never speaks the tag literally). The hint counts toward
+  `AI_TTS_CHARS` so a max-length reply still speaks `AI_TTS_CHARS` real words.
+- **Verification:** host test `test_tts_body_carries_speed_hint_but_reply_is_clean` (the TTS body
+  starts `"input":"[fast] The capital of France is Paris."` and the caller's written reply has NO
+  `[fast]`). Live A/B numbers above. `pio test -e native` + `tools\\test_native_san.ps1` (mandatory —
+  this writes the speak buffer) → **247/247 PASS**. `pio run` → see `build_info/last_build.txt`
+  (expected v1.13.0).
+- **Not changed (flagged):** output volume stays 90 (tuned for the quiet mic-echo path in L6; a
+  TTS-only volume reduction is a follow-up if the analog overdrive theory needs proving by ear). The
+  v1.12.0 anomaly retry still needs flashing alongside this build for the stray 2×-length draws.
+
+---
+
 ## 2026-12-05 - feat: TTS content-anomaly retry - a pause-packed/broken Orpheus render is re-requested once (v1.12.0)
 
 Source change -> version MINOR **1.11.2 -> 1.12.0** (new user-visible behaviour: the pipeline

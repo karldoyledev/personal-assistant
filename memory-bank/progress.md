@@ -4,18 +4,19 @@
 > Canonical sources: [`docs/STATUS.md`](../docs/STATUS.md) (current snapshot) · [`docs/CHANGELOG.md`](../docs/CHANGELOG.md) (full decision/action history, newest first). Keep this a lean pointer; do not duplicate the 49 KB changelog.
 
 ## Current snapshot (2026-12-05)
-- **Tests:** `pio test -e native` → **246/246 PASS** (21 host suites); sanitizer gate `native_san` → **246/246 under clang (ASan+UBSan)**.
-- **Build:** `pio run` → **SUCCESS v1.12.0 build 43** (RAM ~55.7%, Flash ~42.1%). Board was verified on
+- **Tests:** `pio test -e native` → **247/247 PASS** (21 host suites); sanitizer gate `native_san` → **247/247 under clang (ASan+UBSan)**.
+- **Build:** `pio run` → **SUCCESS v1.13.0 build 44** (RAM ~55.6%, Flash ~42.2%). Board was verified on
   **v1.10.4 build 37** — Models element FULLY hw-verified (Groq + OpenRouter HARD live `200`s).
   **v1.11.0 build 38 (smoke-20261205-155744.log) + v1.11.2 build 42 (smoke-20261205-173416.log)
-  flashed 2026-12-05; v1.12.0 build 43 built + host-tested, not yet flashed/hw-run.**
-- **TTS "slow + distorted" — ROOT CAUSE FOUND (v1.12.0):** the 17:34 "much worse" turn was a
-  Groq Orpheus **2.045×-length render** of the same text (board 345 670 B / 10.11 s / 52.7% quiet
-  post-trim vs a PC repro of the same request minutes later at 169 030 B / 5.28 s / ~27% quiet).
-  Provider-side non-determinism, not the board (v1.11.2 diff = one log line) and not a clock issue.
-  **Fix: content-anomaly retry** — `wavAnomalous()` (wavstats.h, <40 ms / >=90% silent / >45%
-  dead-air on >=2 s) in the ai_pipe TTS hop re-POSTs a broken draw ONCE (budget-guarded); the
-  second draw is played even if still bad. 246/246 native + sanitizer; build 43 not flashed.
+  flashed 2026-12-05; v1.12.0 build 43 + v1.13.0 build 44 built + host-tested, not yet flashed/hw-run.**
+- **TTS "slow + distorted" — RE-INVESTIGATED (v1.13.0):** the earlier "provider render" conclusion was
+  confirmed with a LIVE A/B AND shown to be fixable: the plain request is deterministic (two draws
+  byte-identical — 169 030 B / 5 279 ms for "2 plus 2 equals 4.", voice `troy`), and the documented
+  `[fast]` direction cuts it to 3 119 ms (−41%) with a clean shape. **Fix:** `TTS_SPEED_HINT "[fast] "`
+  prepended to the Orpheus-gated spoken text in the TTS hop (never the transcript). The 2.045×-length
+  pause-packed draws (10.1 s / 52.7% quiet) are the separate non-determinism the **v1.12.0 anomaly
+  retry catches — but neither build 43 nor 44 is flashed yet** (board still runs v1.11.2).
+  247/247 native + sanitizer; build 44 not flashed.
 
 ## What works (verified on hardware)
 - **Phase 1 (archived):** S0–S6 built, **S1–S6 hardware-verified** (audio I/O, network module, state machine, UI shell, AI backend); S7 unbuilt. L1–L9 labs done.

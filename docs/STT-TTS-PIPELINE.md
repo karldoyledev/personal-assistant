@@ -148,7 +148,11 @@ encodings**, and mixing them up is exactly what broke TTS.
 
 - Body: `{"model":…,"voice":…,"input":"…","response_format":"wav"}` via `apiBuildTts()` (built
   **incrementally on PSRAM** — no fixed 1 KB escape buffer). Key = `Authorization: Bearer <key>`.
-- Input: only the first `AI_TTS_CHARS = 600` chars of the reply are sent to speech. Voice is the
+- Input: only the first `AI_TTS_CHARS = 600` chars of the reply are sent to speech. **Cadence hint
+  (v1.13.0):** for Orpheus the TTS hop prepends the provider's documented `[fast]` vocal direction to
+  the *spoken* text only (`TTS_SPEED_HINT` in `ai_pipe.cpp`, gated on the Orpheus model id) — measured
+  41% shorter renders (5.28 s → 3.12 s for "2 plus 2 equals 4.", 2026-12-05); it is never in the
+  written reply/transcript and counts against `AI_TTS_CHARS`. Voice is the
   exception to the text chain: the TTS *output* WAV cap is a SECONDS budget — **2 MB ≈ 64 s** of
   16 kHz mono (~43 s if a provider ignores the 16 kHz request and returns 24 kHz). A longer
   spoken clip would be cut at download and play truncated. The written reply stays full

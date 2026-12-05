@@ -14,6 +14,18 @@
 #define AI_LLM_BACKOFF_MS 10000UL
 #define AI_TTS_BACKOFF_MS 10000UL
 
+// (v1.13.0) Orpheus cadence direction for the TTS hop. VERIFIED LIVE on
+// 2026-12-05: the exact firmware body ("2 plus 2 equals 4.", voice troy, 16 kHz)
+// deterministically returns a 5.28 s WAV (two draws byte-identical — matches
+// the 2026-12-05 board/PC A/B of 5279.8 ms exactly), while the SAME text with
+// the documented "[fast]" vocal direction returns 3.12 s (-41%) with a clean
+// digital shape (peak -1.8 dBFS, 0% near-full-scale, ~35% quiet — far under
+// the 45% v1.12.0 anomaly threshold, so the content-retry never misfires).
+// The tag is Orpheus-specific, so it is prepended ONLY to the spoken copy here
+// (never the written reply/transcript) and gated on the Orpheus model id.
+// Set to "" to disable.
+#define TTS_SPEED_HINT "[fast] "
+
 // C3 mid-pipeline failover policy (ROADMAP-hardening Track C) — decided +
 // implemented here, documented in STT-TTS-PIPELINE §6/§7. Every aiClassify
 // bucket maps to EXACTLY ONE per-hop action:
@@ -479,11 +491,20 @@ int aiPipeRun(const AiPipeCfg& cfg,
   // cap input tokens, while the WRITTEN reply (AI_REPLY_LEN) may be longer. The
   // full reply is kept for the transcript; only the spoken text is clipped here.
   const size_t replyChars = strlen(replyText);
-  const size_t speakChars = replyChars > AI_TTS_CHARS ? AI_TTS_CHARS : replyChars;
-  char* speak = (char*)plat.alloc(speakChars + 1);
+  // (v1.13.0) Orpheus cadence hint: prepended to the SPOKEN text only (never
+  // the written reply/transcript) and counted against AI_TTS_CHARS so a
+  // max-length reply still speaks AI_TTS_CHARS worth of real words. See the
+  // TTS_SPEED_HINT comment for the live 41% duration evidence.
+  const char* ttsHint = strstr(ttsModel, "orpheus") ? TTS_SPEED_HINT : "";
+  const size_t hintLen = strlen(ttsHint);
+  size_t speakChars = replyChars > AI_TTS_CHARS ? AI_TTS_CHARS : replyChars;
+  if (speakChars + hintLen > AI_TTS_CHARS) speakChars = AI_TTS_CHARS - hintLen;
+  const size_t speakTotal = speakChars + hintLen;
+  char* speak = (char*)plat.alloc(speakTotal + 1);
   if (!speak) return -944;
-  memcpy(speak, replyText, speakChars);
-  speak[speakChars] = '\0';
+  if (hintLen) memcpy(speak, ttsHint, hintLen);
+  memcpy(speak + hintLen, replyText, speakChars);
+  speak[speakTotal] = '\0';
   if (speakChars < replyChars) {
     char m[80];
     snprintf(m, sizeof(m), "speak text clipped to %u chars (reply %u)",
@@ -493,7 +514,7 @@ int aiPipeRun(const AiPipeCfg& cfg,
   // TTS JSON body is built on PSRAM (not the 32 KB worker stack, already ~77%
   // used by the TLS dive - v1.5.1 stack-overflow lesson): escaping expands up to
   // ~2x + framing, and the input can now reach AI_TTS_CHARS.
-  const size_t ttsCap = speakChars * 2 + 256;
+  const size_t ttsCap = speakTotal * 2 + 256;
   uint8_t* tts = (uint8_t*)plat.alloc(ttsCap);
   if (!tts) { free(speak); return -945; }
   size_t ttsBodyLen = 0;

@@ -5,13 +5,20 @@
 
 ## Current focus (as of 2026-12-05)
 - **Active roadmap = Phase 2 (elements).** Cross-cutting **hardening track** in progress.
-- **TTS "slow + distorted" ROOT CAUSE + auto-fix (v1.12.0, build 43).** Root cause = **Groq
-  Orpheus is non-deterministic**: the 17:34 "much worse" turn returned a **2.045×-length, pause-packed
-  render** (board: 345 670 B / 10.11 s / 52.7% quiet post-trim) while the identical request minutes
-  later returned the normal 169 030 B / 5.28 s / ~27% quiet — same symptom class as the earlier
-  "2×-length" clip; v1.11.2's diff was one log line (nothing touched audio). **Fixed with a
-  content-anomaly retry:** `wavAnomalous()` (wavstats.h) + ai_pipe TTS-hop re-POST of a broken draw
-  (once, budget-guarded; plays the 2nd draw either way). 246/246 native + sanitizer; build 43 not flashed.
+- **TTS "slow + distorted" — RE-INVESTIGATED with live data (v1.13.0, build 44).**
+  Root cause chain (all verified this session): **digital chain correct** (WAV 16 kHz mono, clean,
+  correct pace, no clipping — 0.00% near-full-scale; codec clock ratio + mono-left slot verified);
+  **the "slow" is Groq Orpheus's DEFAULT CADENCE, deterministic**: the exact firmware request
+  ("2 plus 2 equals 4.", voice `troy`) returns **169 030 B / 5 279 ms** (two draws byte-identical;
+  matches the v1.11.2 PC analysis of 5279.8 ms exactly) — a human takes ~1.5–2 s to say that.
+  The documented `[fast]` vocal direction cuts it to **3 119 ms (−41%)** live. Fixed: the TTS hop
+  now prepends `TTS_SPEED_HINT "[fast] "` to the SPOKEN text only (Orpheus-gated, counts toward
+  `AI_TTS_CHARS`, never in the transcript). The 2.045×-length "pause-packed" draws (10.1 s / 52.7%
+  quiet) are the separate non-determinism that the **v1.12.0 anomaly retry already catches — but
+  builds 43/44 are NOT flashed** (board still runs v1.11.2, which also predates the anomaly retry).
+  "Distorted" is NOT digital clipping; it's the breathy `troy` texture + likely analog-chain
+  overdrive at codec volume 90 (flagged, not changed). **247/247 native + sanitizer; `pio run`
+  SUCCESS v1.13.0 build 44. Not flashed.**
 - **Models (routing) element = ✅ DONE — BUILT + FULLY HW-VERIFIED** (v1.10.4 build 37, all §5.7 boxes
   checked). Live on the board: `model`/`model echo|atlas|oracle`/`ask`, OpenRouter key armed, C1 STT
   failover chain proven, and **end-to-end calls return `HTTP 200` on Groq LOW/MEDIUM and OpenRouter
@@ -24,6 +31,12 @@
   functional wiring is DONE. Next hardening: A5/B5 (leak tripwire + live gate), then B3.
 
 ## Recent changes
+- **v1.13.0 (build 44):** TTS "still slow + distorted" — re-investigated with a LIVE provider A/B
+  (see "Current focus"): the plain request is byte-identical/5.28 s (deterministic slow), the `[fast]`
+  direction is 3.12 s. New `TTS_SPEED_HINT "[fast] "` prepended to the ORPHEUS-gated spoken text in
+  the ai_pipe TTS hop (never the transcript; counts toward `AI_TTS_CHARS`); +1 host test
+  (`test_tts_body_carries_speed_hint_but_reply_is_clean`). **247/247 native + sanitizer; `pio run`
+  SUCCESS v1.13.0 build 44. Not flashed.** Volume 90 untouched (L6 mic-echo tuning) — flagged.
 - **v1.12.0 (build 43):** TTS content-anomaly retry — `wavAnomalous()` (wavstats.h: <40 ms PCM,
   >=90% silent >=250 ms, or >45% dead air >=2 s) wired into the ai_pipe TTS hop: a broken 2xx WAV
   (the 2×-length Orpheus draw) is re-POSTed once (same body, budget-guarded) before playback;

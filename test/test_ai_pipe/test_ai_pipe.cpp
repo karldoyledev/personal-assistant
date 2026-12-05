@@ -339,6 +339,30 @@ void test_pipeline_openai_ok(void) {
   free(wo);
 }
 
+// v1.13.0: the TTS hop prepends the Orpheus "[fast]" cadence direction to the
+// SPOKEN text only — the provider hears "[fast] The capital of France is Paris."
+// while the WRITTEN reply handed to the caller (and shown in the transcript)
+// stays clean. Live evidence behind the fix: "2 plus 2 equals 4." renders 5.28 s
+// plain vs 3.12 s with the direction (verified live 2026-12-05).
+void test_tts_body_carries_speed_hint_but_reply_is_clean(void) {
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_OK, baseCfg(), u, sizeof(u), r, sizeof(r), &wo, wl);
+
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);
+  TEST_ASSERT_EQUAL_UINT32(3, gCalls.size());
+  // The TTS request body must carry the hint right before the reply
+  // ("The capital of France is Paris." is the M_OK LLM content).
+  const std::string& ttsBody = gCalls[2].body;
+  TEST_ASSERT_TRUE(ttsBody.find("\"input\":\"[fast] The capital of France is Paris.\"")
+                   != std::string::npos);
+  // The written reply (transcript text) must NOT contain the hint.
+  TEST_ASSERT_NULL(strstr(r, "[fast]"));
+  TEST_ASSERT_TRUE(strstr(r, "The capital of France is Paris.") != nullptr);
+  free(wo);
+}
+
+
 void test_pipeline_azure_ok(void) {
   AiPipeCfg cfg = baseCfg();
   cfg.sttProv = "azure"; cfg.sttRegion = "westus";
@@ -905,6 +929,7 @@ void tearDown(void) {}
 int main(int argc, char** argv) {
   UNITY_BEGIN();
   RUN_TEST(test_pipeline_openai_ok);
+  RUN_TEST(test_tts_body_carries_speed_hint_but_reply_is_clean);
   RUN_TEST(test_pipeline_azure_ok);
   RUN_TEST(test_pipeline_gcp_ok);
   RUN_TEST(test_stt_401_rejected_with_snippet);
