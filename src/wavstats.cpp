@@ -20,3 +20,16 @@ void wavStats16(const int16_t* pcm, uint32_t n, uint32_t rate, WavStats& out) {
   out.nearFull = nearFull;
   out.quiet = quiet;
 }
+
+bool wavAnomalous(const WavStats& st, uint32_t rate) {
+  (void)rate;   // duration is already in st.ms (this call site always has it)
+  if (st.n == 0) return false;
+  if (st.ms < WAV_ANOMALY_SHORT_MS) return true;    // < 40 ms: garbage
+  if (st.ms >= WAV_ANOMALY_SILENT_MIN_MS &&
+      st.quiet * 100 >= st.n * WAV_ANOMALY_SILENT_PCT)
+    return true;                                    // >= 250 ms, >= 90% silent
+  if (st.ms >= WAV_ANOMALY_MIN_MS &&
+      st.quiet * 100 > st.n * WAV_ANOMALY_QUIET_PCT)
+    return true;                                    // >= 2 s with > 45% dead air
+  return false;
+}

@@ -5,15 +5,13 @@
 
 ## Current focus (as of 2026-12-05)
 - **Active roadmap = Phase 2 (elements).** Cross-cutting **hardening track** in progress.
-- **TTS "slow + distorted" saga CLOSED with evidence (v1.11.2, build 42).** The exact clip from
-  the live log was reproduced on the PC and matches the board sample-for-sample (169 030 B, raw
-  5279.8 ms, lead 510 ms, speech 4.53 s, peak −3.6 dBFS, 0% near-full-scale). The board is
-  byte-faithful and correctly paced; **the "slow" is Orpheus "troy"'s genuinely ~4.5 s render of
-  "2 plus 2 equals 4." and the "distortion" is not clipping** (digit-verified). ES8311 clock chain
-  re-checked: the 44.1k-vs-16k codec config yields byte-identical divider registers (both rows are
-  MCLK = 256×fs), so that is NOT a bug either. Added a per-turn **`[AUDIO] TTS stats:` tripwire**
-  (`src/wavstats.{h,cpp}`, 7 host tests, wired into `audioSetWav`) so future "still sounds off"
-  reports self-verify from the log vs the provider.
+- **TTS "slow + distorted" ROOT CAUSE + auto-fix (v1.12.0, build 43).** Root cause = **Groq
+  Orpheus is non-deterministic**: the 17:34 "much worse" turn returned a **2.045×-length, pause-packed
+  render** (board: 345 670 B / 10.11 s / 52.7% quiet post-trim) while the identical request minutes
+  later returned the normal 169 030 B / 5.28 s / ~27% quiet — same symptom class as the earlier
+  "2×-length" clip; v1.11.2's diff was one log line (nothing touched audio). **Fixed with a
+  content-anomaly retry:** `wavAnomalous()` (wavstats.h) + ai_pipe TTS-hop re-POST of a broken draw
+  (once, budget-guarded; plays the 2nd draw either way). 246/246 native + sanitizer; build 43 not flashed.
 - **Models (routing) element = ✅ DONE — BUILT + FULLY HW-VERIFIED** (v1.10.4 build 37, all §5.7 boxes
   checked). Live on the board: `model`/`model echo|atlas|oracle`/`ask`, OpenRouter key armed, C1 STT
   failover chain proven, and **end-to-end calls return `HTTP 200` on Groq LOW/MEDIUM and OpenRouter
@@ -21,11 +19,16 @@
   STT→LLM session also completed). Two live-found firmware bugs fixed: **v1.10.3** LVGL framebuffer →
   PSRAM (TLS was failing `MBEDTLS_ERR_SSL_ALLOC_FAILED` — free-internal-heap shortfall, §5.9 #7) and
   **v1.10.4** model-name buffers 32→64 (the `:free` model was truncated → OpenRouter 400).
-- **Hardening (A/B/C) = ⚡ Track C COMPLETE.** A1–A3 + B1 + B2 (218 at the time, 222 now, 238 now)
+- **Hardening (A/B/C) = ⚡ Track C COMPLETE.** A1–A3 + B1 + B2 (218 at the time, 222 now, 246 now)
   shipped; **C1 (v1.9.0) · C2 (v1.10.0) · C3 (v1.11.0) all shipped** — the hardening track's
   functional wiring is DONE. Next hardening: A5/B5 (leak tripwire + live gate), then B3.
 
 ## Recent changes
+- **v1.12.0 (build 43):** TTS content-anomaly retry — `wavAnomalous()` (wavstats.h: <40 ms PCM,
+  >=90% silent >=250 ms, or >45% dead air >=2 s) wired into the ai_pipe TTS hop: a broken 2xx WAV
+  (the 2×-length Orpheus draw) is re-POSTed once (same body, budget-guarded) before playback;
+  2nd draw always plays. Every hop logs `[AI] TTS stats:` (ms, peak, quiet%). **246/246 native +
+  sanitizer; `pio run` SUCCESS v1.12.0 build 43. Not flashed.**
 - **v1.11.2 (build 42):** definitive PC↔board TTS A/B (see "Current focus" above) + new pure
   `src/wavstats.{h,cpp}` (peak/near-full/quiet/ms, one-pass) wired into `audioSetWav` → every AI
   reply logs `[AUDIO] TTS stats: <ms> ms, peak <x.x> dBFS, <p>% near-full, <q>% quiet` + WARNINGs for

@@ -1,6 +1,7 @@
 #include "ai_pipe.h"
 #include "api.h"
 #include "wav.h"
+#include "wavstats.h"       // v1.12.0: TTS content-anomaly retry (pause-packed render detector)
 #include "ai_client.h"    // C1: endpoint planning + failover classification/cooldowns
 #include "name_extractor.h"  // C2: leading spoken tier-name extraction from the STT text
 #include <cstddef>
@@ -504,28 +505,79 @@ int aiPipeRun(const AiPipeCfg& cfg,
   const char* ttsKey = (cfg.ttsKey && cfg.ttsKey[0]) ? cfg.ttsKey : cfg.aiKey;
   AiEndpoint tep;
   if (!aiEndpointFor(entry, AI_STEP_TTS, ttsBase, ttsKey, tep)) { free(tts); return -942; }
+  // (v1.12.0) TTS content-anomaly retry. Transport-level failures keep the C3
+  // policy (classify + cooldown, no blind same-provider retry: a 429/5xx gives
+  // no new information). Orpheus content, however, CAN be bad while the HTTP
+  // call succeeds — it occasionally returns a ~2x-length, pause-packed render
+  // of the same text (verified live 2026-12-05: "2 plus 2 equals 4." = 5.28 s /
+  // ~27% quiet normally, ~10.8 s / ~55% quiet on the bad draw, and the very
+  // next draw was normal again). So a WAV whose CONTENT trips wavAnomalous
+  // (wavstats.h: <40 ms, >=90% silent, or >45% dead air over >= 2 s) is
+  // re-requested ONCE with the same body/provider — budget-guarded, so a busy
+  // THINK session never pays for the second draw. The `tts` request body stays
+  // alive until the hop is decided so the repeat POST needs no re-alloc.
   code = http.post(tep.url, tts, (uint32_t)ttsBodyLen, "application/json",
                    tep.key[0] ? tep.key : nullptr,
                    AI_TTS_WAV_CAP, ttsOut, ttsLen);
   ttsMs = plat.nowMs() - tts0;
-  free(tts);
-  if (code <= 0 || code >= 400 || !*ttsOut || ttsLen <= kWavHeaderSize + 16) {
-    char m[80];
-    snprintf(m, sizeof(m), "TTS failed: code %d | +%lu ms | %u B",
-             code, (unsigned long)ttsMs, (unsigned)(*ttsOut ? ttsLen : 0));
-    if (log) log("AI", m);
-    const AiResult cls = aiClassify(code);
-    if (aiResultRetryable(cls)) {
-      char m2[96];
-      snprintf(m2, sizeof(m2),
-               "failover: TTS retryable (%s) - no alternate TTS adapter wired (Voice element)",
-               aiResultName(cls));
-      if (log) log("AI", m2);
-      aiNoteFailure(ttsCds, Provider::GROQ, plat.nowMs(), AI_TTS_BACKOFF_MS);
+  for (int attempt = 0; attempt < 2; attempt++) {
+    if (code <= 0 || code >= 400 || !*ttsOut || ttsLen <= kWavHeaderSize + 16) {
+      char m[80];
+      snprintf(m, sizeof(m), "TTS failed: code %d | +%lu ms | %u B",
+               code, (unsigned long)ttsMs, (unsigned)(*ttsOut ? ttsLen : 0));
+      if (log) log("AI", m);
+      const AiResult cls = aiClassify(code);
+      if (aiResultRetryable(cls)) {
+        char m2[96];
+        snprintf(m2, sizeof(m2),
+                 "failover: TTS retryable (%s) - no alternate TTS adapter wired (Voice element)",
+                 aiResultName(cls));
+        if (log) log("AI", m2);
+        aiNoteFailure(ttsCds, Provider::GROQ, plat.nowMs(), AI_TTS_BACKOFF_MS);
+      }
+      if (*ttsOut) { free(*ttsOut); *ttsOut = nullptr; ttsLen = 0; }
+      free(tts);
+      return (code > 0 && code < 400) ? -943 : code;
     }
-    if (*ttsOut) { free(*ttsOut); *ttsOut = nullptr; ttsLen = 0; }
-    return (code > 0 && code < 400) ? -943 : code;
+    // Content check: parse + one-pass stats over the reply (the anomaly rules
+    // live in the pure wavstats module). A reply that isn't a parseable PCM
+    // WAV counts as anomalous too (provider returned garbage with a 2xx).
+    bool anomalous = true;
+    WavInfo awi;
+    if (wavParse(*ttsOut, ttsLen, awi) && awi.dataSize > 0 &&
+        awi.bitsPerSample == 16 &&
+        awi.dataOffset + awi.dataSize <= ttsLen) {
+      WavStats ast;
+      wavStats16((const int16_t*)(*ttsOut + awi.dataOffset),
+                 awi.dataSize / 2, awi.sampleRate, ast);
+      anomalous = wavAnomalous(ast, awi.sampleRate);
+      if (log) {
+        char m[120];
+        snprintf(m, sizeof(m),
+                 "TTS stats: %lu ms, peak %u, quiet %lu/%lu (%.0f%%)",
+                 (unsigned long)ast.ms, (unsigned)ast.peakAbs,
+                 (unsigned long)ast.quiet, (unsigned long)ast.n,
+                 100.0 * (double)ast.quiet / (double)(ast.n ? ast.n : 1));
+        log("AI", m);
+      }
+    }
+    if (!anomalous) break;
+    if (attempt == 1) {                     // second draw is ALSO bad -> keep it
+      if (log) log("AI", "TTS content still anomalous - playing anyway (2nd draw)");
+      break;                                // speech beats silence
+    }
+    if (!pipeBudgetOk(cfg, plat, tStart)) {
+      if (log) log("AI", "TTS content anomaly - THINK budget spent, playing as-is");
+      break;
+    }
+    if (log) log("AI", "TTS content anomaly (pause-packed/short render) - retrying once");
+    free(*ttsOut); *ttsOut = nullptr; ttsLen = 0;
+    code = http.post(tep.url, tts, (uint32_t)ttsBodyLen, "application/json",
+                     tep.key[0] ? tep.key : nullptr,
+                     AI_TTS_WAV_CAP, ttsOut, ttsLen);
+    ttsMs = plat.nowMs() - tts0;            // hop-local: cumulative incl. the retry
   }
+  free(tts);
   {
     char m[96];
     snprintf(m, sizeof(m), "speech ok: %u B wav | +%lu ms",

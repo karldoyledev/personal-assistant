@@ -9,10 +9,12 @@
 #include <cstring>
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
 #include <string>
 #include <vector>
 #include "../../src/api.cpp"
 #include "../../src/wav.cpp"
+#include "../../src/wavstats.cpp"
 #include "../../src/model_registry.cpp"
 #include "../../src/name_extractor.cpp"
 #include "../../src/ai_client.cpp"
@@ -46,6 +48,12 @@ enum MockMode {
   M_TTS_JUST_SMALL, // TTS 200 with exactly kWavHeaderSize+16 bytes (reject boundary)
   M_TTS_JUST_BIG,   // TTS 200 with exactly kWavHeaderSize+17 bytes (accept boundary)
   M_TTS_MAX,     // TTS 200 with a WAV filling AI_TTS_WAV_CAP exactly (2 MB)
+  // v1.12.0 content-anomaly retry modes: the FIRST TTS draw is a pause-packed
+  // (>45% dead air) render — the real Groq Orpheus 2x anomaly of 2026-12-05 —
+  // and the SECOND draw is either normal (retry succeeds) or still bad (the
+  // pipeline must play the second draw rather than fail the whole job).
+  M_TTS_ANOMALY_THEN_OK,   // draw 1 = pause-packed, draw 2+ = normal
+  M_TTS_ANOMALY_ALWAYS,    // every draw = pause-packed
   // C1 failover trigger modes: the PRIMARY STT adapter fails retryable and the
   // fallback adapters answer normally (or all fail) — proves the wiring drives
   // aiClassify + aiNextSttEligible from device code.
@@ -156,6 +164,34 @@ static int mockRequest(const char* url, const uint8_t* body, uint32_t bodyLen, u
     return 200;
   }
   if (isTts) {
+    // v1.12.0: the pause-packed render Groq Orpheus returned live 2026-12-05
+    // ("2 plus 2 equals 4." as a ~10.8 s clip). 2 s = 0.5 s speech + 1.0 s
+    // dead air + 0.5 s speech -> 50% quiet on a >= 2 s window -> wavAnomalous.
+    auto makePausePacked = [](uint32_t& lenOut) -> uint8_t* {
+      const uint32_t rate = 16000;
+      const uint32_t n = rate * 2;
+      uint8_t* w = (uint8_t*)malloc(kWavHeaderSize + n * 2);
+      wavBuildHeader(w, rate, 1, 16, n * 2);
+      int16_t* pcm = (int16_t*)(w + kWavHeaderSize);
+      for (uint32_t i = 0; i < n; i++) {
+        const uint32_t ms = i * 1000 / rate;
+        if ((ms >= 500 && ms < 1000) || (ms >= 1500 && ms < 2000))
+          pcm[i] = (i % 40 < 20) ? 4000 : -4000;    // dense speech
+        else
+          pcm[i] = 20;                               // padding noise floor
+      }
+      lenOut = kWavHeaderSize + n * 2;
+      return w;
+    };
+    if (gMode == M_TTS_ANOMALY_ALWAYS) { *out = makePausePacked(n); outLen = n; return 200; }
+    if (gMode == M_TTS_ANOMALY_THEN_OK) {
+      // Draw counter: gCalls already holds THIS call, so the first TTS draw is
+      // count==1 -> anomalous, later draws fall through to the normal default.
+      uint32_t draws = 0;
+      for (size_t i = 0; i < gCalls.size(); i++)
+        if (gCalls[i].url.find("/audio/speech") != std::string::npos) draws++;
+      if (draws == 1) { *out = makePausePacked(n); outLen = n; return 200; }
+    }
     if (gMode == M_TTS_SHORT) {                      // below kWavHeaderSize+16 -> rejected
       *out = (uint8_t*)malloc(40);
       memset(*out, 0, 40);
@@ -465,6 +501,59 @@ void test_tts_wav_at_max_cap_accepted(void) {
   TEST_ASSERT_TRUE(code >= 200 && code < 400);
   TEST_ASSERT_TRUE(wo != nullptr);
   TEST_ASSERT_EQUAL_UINT32(AI_TTS_WAV_CAP, wl);
+  free(wo);
+}
+
+// v1.12.0 content-anomaly retry: the first TTS draw is the pause-packed 2x
+// render (wavAnomalous) and the second is normal — the pipeline must POST the
+// request twice and hand back the GOOD draw for playback.
+void test_tts_content_anomaly_retries_once(void) {
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_TTS_ANOMALY_THEN_OK, baseCfg(), u, sizeof(u), r, sizeof(r), &wo, wl);
+
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);
+  TEST_ASSERT_TRUE(wo != nullptr);
+  const size_t ttsPosts = std::count_if(gCalls.begin(), gCalls.end(),
+    [](const Call& c) { return c.url.find("/audio/speech") != std::string::npos; });
+  TEST_ASSERT_EQUAL_UINT32(2, (uint32_t)ttsPosts);        // initial + retry
+  TEST_ASSERT_EQUAL_UINT32(kWavHeaderSize + 6400, wl);    // the NORMAL draw won
+  TEST_ASSERT_TRUE(logHas("TTS content anomaly (pause-packed/short render) - retrying once"));
+  TEST_ASSERT_TRUE(logHas("speech ok:"));
+  free(wo);
+}
+
+// When BOTH draws are anomalous the job still succeeds: the pipeline plays the
+// second draw instead of failing the whole question with a hard error.
+void test_tts_content_anomaly_both_draws_plays_second(void) {
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_TTS_ANOMALY_ALWAYS, baseCfg(), u, sizeof(u), r, sizeof(r), &wo, wl);
+
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);
+  TEST_ASSERT_TRUE(wo != nullptr);
+  const size_t ttsPosts = std::count_if(gCalls.begin(), gCalls.end(),
+    [](const Call& c) { return c.url.find("/audio/speech") != std::string::npos; });
+  TEST_ASSERT_EQUAL_UINT32(2, (uint32_t)ttsPosts);
+  TEST_ASSERT_EQUAL_UINT32(kWavHeaderSize + 16000 * 2 * 2, wl);   // pause-packed (2 s stereo-bytes)
+  TEST_ASSERT_TRUE(logHas("TTS content still anomalous - playing anyway (2nd draw)"));
+  free(wo);
+}
+
+// A normal draw is played with exactly ONE TTS POST (no retry, no extra calls):
+// pins the guard so the retry can never fire on healthy content.
+void test_tts_normal_content_no_retry(void) {
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_OK, baseCfg(), u, sizeof(u), r, sizeof(r), &wo, wl);
+
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);
+  TEST_ASSERT_TRUE(wo != nullptr);
+  const size_t ttsPosts = std::count_if(gCalls.begin(), gCalls.end(),
+    [](const Call& c) { return c.url.find("/audio/speech") != std::string::npos; });
+  TEST_ASSERT_EQUAL_UINT32(1, (uint32_t)ttsPosts);
+  TEST_ASSERT_EQUAL_UINT32(3, gCalls.size());           // STT + LLM + TTS exactly
+  TEST_ASSERT_FALSE(logHas("TTS content anomaly"));
   free(wo);
 }
 
@@ -828,6 +917,10 @@ int main(int argc, char** argv) {
   RUN_TEST(test_tts_short_body_rejected);
   RUN_TEST(test_tts_min_playable_boundary);
   RUN_TEST(test_tts_wav_at_max_cap_accepted);
+  RUN_TEST(test_tts_content_anomaly_retries_once);
+  RUN_TEST(test_tts_content_anomaly_both_draws_plays_second);
+  RUN_TEST(test_tts_normal_content_no_retry);
+
   RUN_TEST(test_hop_logging_has_per_hop_timings);
   RUN_TEST(test_input_wav_is_uploaded_header_and_all);
   RUN_TEST(test_no_hop_run_when_transport_absent);

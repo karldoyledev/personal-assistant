@@ -117,6 +117,69 @@ void test_realistic_shape(void) {
                    st.quiet <= expectQuiet + rate / 100);
 }
 
+// v1.12.0 anomaly rules — the measured live shapes: the NORMAL Orpheus reply
+// (5.28 s, ~27% quiet, lead 510 ms / tail 240 ms) must NOT trip, and the 2x
+// pause-packed draw (10.8 s, ~55% quiet) MUST trip.
+void test_anomaly_normal_orpheus_not_tripped(void) {
+  const uint32_t rate = 16000;
+  const uint32_t n = rate * 5;                // 5 s
+  static int16_t pcm[n];
+  for (uint32_t i = 0; i < n; i++) {
+    const uint32_t tMs = i * 1000 / rate;
+    if (tMs >= 510 && tMs < 510 + 4500)      // dense speech (~90% of the clip)
+      pcm[i] = (i % 40 < 20) ? 4000 : -4000;
+    else
+      pcm[i] = 20;
+  }
+  WavStats st;
+  wavStats16(pcm, n, rate, st);
+  TEST_ASSERT_EQUAL_UINT32(5000, st.ms);
+  TEST_ASSERT_FALSE(wavAnomalous(st, rate)); // ~9% quiet << 45%
+}
+
+void test_anomaly_pause_packed_trips(void) {
+  const uint32_t rate = 16000;
+  const uint32_t n = rate * 2;                // 2 s: 0.5 s talk, 1.0 s dead, 0.5 s talk
+  static int16_t pcm[n];
+  for (uint32_t i = 0; i < n; i++) {
+    const uint32_t tMs = i * 1000 / rate;
+    if ((tMs >= 500 && tMs < 1000) || (tMs >= 1500 && tMs < 2000))
+      pcm[i] = (i % 40 < 20) ? 4000 : -4000;
+    else
+      pcm[i] = 20;
+  }
+  WavStats st;
+  wavStats16(pcm, n, rate, st);
+  TEST_ASSERT_EQUAL_UINT32(2000, st.ms);
+  TEST_ASSERT_TRUE(wavAnomalous(st, rate));  // 50% quiet > 45% on >= 2 s
+}
+
+// Garbage: a reply shorter than 40 ms of PCM is always anomalous.
+void test_anomaly_very_short_trips(void) {
+  const int16_t pcm[8] = {100, -100, 100, -100, 100, -100, 100, -100};   // 8 samples = <1 ms
+  WavStats st;
+  wavStats16(pcm, 8, 16000, st);
+  TEST_ASSERT_TRUE(wavAnomalous(st, 16000));
+}
+
+// Total silence over >= 250 ms trips the silent-reply rule.
+void test_anomaly_all_silent_trips(void) {
+  const uint32_t rate = 16000;
+  const uint32_t n = rate;                    // 1 s of zeros
+  static int16_t pcm[n];
+  for (uint32_t i = 0; i < n; i++) pcm[i] = 0;
+  WavStats st;
+  wavStats16(pcm, n, rate, st);
+  TEST_ASSERT_TRUE(wavAnomalous(st, rate));
+}
+
+// Empty stats are never anomalous (no data to judge).
+void test_anomaly_empty_false(void) {
+  WavStats st;
+  wavStats16(nullptr, 0, 16000, st);
+  TEST_ASSERT_FALSE(wavAnomalous(st, 16000));
+}
+
 int main(int argc, char** argv) {
   UNITY_BEGIN();
   RUN_TEST(test_empty);
@@ -126,5 +189,10 @@ int main(int argc, char** argv) {
   RUN_TEST(test_threshold_boundaries);
   RUN_TEST(test_duration_rounding);
   RUN_TEST(test_realistic_shape);
+  RUN_TEST(test_anomaly_normal_orpheus_not_tripped);
+  RUN_TEST(test_anomaly_pause_packed_trips);
+  RUN_TEST(test_anomaly_very_short_trips);
+  RUN_TEST(test_anomaly_all_silent_trips);
+  RUN_TEST(test_anomaly_empty_false);
   return UNITY_END();
 }

@@ -16,8 +16,8 @@
 // =====================================================================
 #define FW_NAME            "ESP32-Display assistant"
 #define FW_VERSION_MAJOR   1
-#define FW_VERSION_MINOR   11
-#define FW_VERSION_PATCH   2
+#define FW_VERSION_MINOR   12
+#define FW_VERSION_PATCH   0
 // Who produced the C/C++ source of this build (manual builds are rare).
 #define FW_AUTHOR          "AI-authored (Claude build)"
 

@@ -9,6 +9,38 @@
 
 ---
 
+## 2026-12-05 - feat: TTS content-anomaly retry - a pause-packed/broken Orpheus render is re-requested once (v1.12.0)
+
+Source change -> version MINOR **1.11.2 -> 1.12.0** (new user-visible behaviour: the pipeline
+now re-requests a TTS reply whose CONTENT looks broken).
+
+- **The "much worse" turn (17:34) explained by a live A/B:** the board (v1.11.2 build 42, flashed
+  17:32:59) returned 345 670 B / **10.11 s** for "2 plus 2 equals 4.", with `TTS stats: 10110 ms,
+  peak −8.1 dBFS, 0.00% near-full, 52.7% quiet` — and a PC reproduction of the **same** request
+  (~a minute later) returned **169 030 B / 5.28 s again** (2.045x longer on the board's draw: the
+  exact "2x-length provider render" anomaly seen before, now with a per-turn stats proof). The
+  firmware did not change sound behavior in v1.11.2 (diff = one added log line); the bad draw is
+  Groq Orpheus being non-deterministic: sometimes it pads the reply with ~1.1 s of INTERNAL dead
+  air on top of the normal ~0.7+0.5 s padding, making identical text render ~2x slower.
+- **Fix = content-anomaly retry (ONE re-request, budget-guarded):** `src/wavstats.h/cpp` gains
+  `wavAnomalous()` (pure, host-tested) — a reply is anomalous when it is < 40 ms of PCM, >= 90%
+  silent over >= 250 ms, or >= 2 s with > 45% near-silence (the measured normal render is ~27%
+  quiet, the bad draw ~55%: wide margin both ways). `ai_pipe.cpp`'s TTS hop now checks every 2xx
+  WAV's content: transport failures keep the C3 policy (no same-provider retry), but a CONTENT
+  anomaly re-POSTs the identical body ONCE before playback (same provider — the next draw is
+  usually normal, proven live; THINK-budget guard, so a busy session pays nothing extra). If the
+  second draw is still anomalous it is **played anyway** (speech beats silence; the job never
+  hard-fails on a weird draw). Every reply also logs `[AI] TTS stats: <ms> ms, peak <n>,
+  quiet <q>/<n> (<p>%)` at the hop (complements the `[AUDIO] TTS stats:` line at playback).
+- **Tests:** `test_wavstats` +5 anomaly rules (normal-not-tripped, pause-packed, short, all-silent,
+  empty); `test_ai_pipe` +3 (anomaly→normal retries once with the good draw, anomaly→anomaly
+  plays the second draw, normal content does NOT retry and keeps the exact 3-call shape).
+  **246/246 native + sanitizer; `pio run` SUCCESS v1.12.0 build 43. Not flashed.**
+- Next board flash: a bad draw logs `TTS content anomaly ... retrying once` and usually plays a
+  normal-length second draw — the "sounds slow" turns become self-healing.
+
+---
+
 ## 2026-12-05 - fix: prove TTS playback - definitive PC/board A/B + per-turn stats tripwire (v1.11.2)
 
 Source change -> version PATCH **1.11.1 -> 1.11.2**.
