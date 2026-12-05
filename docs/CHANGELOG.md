@@ -9,7 +9,56 @@
 
 ---
 
-## 2026-12-05 - feat: Avatar redesigned - full-screen black + THREE selectable face skins (v1.16.0)
+## 2026-12-05 - feat: Avatar -> the DOT family - dot | glow | ring, chibi/emoji removed (v1.17.0)
+
+Source change -> version MINOR **1.16.0 -> 1.17.0** (new user-visible feature:
+the face is now THREE variants of the single look the user liked — flat-disc
+`dot`, the Cozmo-style glowing-eyes `glow`, and hollow-ring `ring`; the
+pixel-art `chibi` + Twemoji `emoji` skins were dropped).
+
+Symptom / context: "I only liked face dot. But I want 3 type of face dot." The
+user also pointed at a reference image (`docs/face.png`) they keep seeing and
+asked whether it is reusable. Analysed the image (Pillow): it is a *photo* of an
+**Anki Cozmo** desktop robot — asymmetric glowing cyan eyes (small left, big
+right) + a small smile on a dark faceplate. Licence verdict: the **Cozmo ASSETS
+are proprietary** (© ANKI LLC, "All Rights Reserved"; Digital Dream Labs' GitHub
+has no public repos), so we do NOT copy them — but the "two glowing dots + smile
+on black" look is a **generic minimal motif**, so we recreate it procedurally
+from our own LVGL primitives (no art copied, nothing to attribute). User chose:
+**dot + glow + ring, drop chibi/emoji.**
+
+- **Skin set becomes the DOT family** (`face <dot|glow|ring>`): all three are
+  the same engine (disc eyes from `dotCircle`, `lv_arc` mouth, LISTEN orbit
+  dots, THINK sweeping ring) — only the EYES differ:
+  - **DOT** (default): flat dark discs + white glints — unchanged, kept as-is.
+  - **GLOW** (`face glow`): the docs/face.png look — each eye is three layered
+    discs (dim halo -> mid -> bright core); **small left (d16/26/40), big right
+    (d28/42/58)**; cyan-white glow tinted toward the tier accent (LISTEN makes
+    it brighter, SPEAK/SAD warms the core). Recreated, not copied.
+  - **RING** (`face ring`): hollow rounded rings (transparent fill + thick
+    border) — the black screen is the pupil; blink squashes to a slit.
+- **Shared mood layer** extracted once: `faceDotMoodCommon()` renders the mouth
+  (smile arc / frown arc / flat bar / amplitude-driven bar), LISTEN orbit dots
+  and THINK ring for every skin — each skin's updater just moves its eyes then
+  calls it (~60 LOC saved).
+- **Removed chibi + emoji** (the v1.16.0 pixel-friend and Twemoji pack): deleted
+  `src/face_chibi_art.h`, `src/face_emoji_art.h`, `tools/face_emoji_gen.py`,
+  the lv_img/lv_canvas machinery and the `FACE_EMOJI_READY` gate. **Frees the
+  ~95 KB emoji flash + the 51 KB PSRAM canvas** — Flash back to **41.7%**,
+  RAM **55.7%**. Twemoji CC-BY attribution removed from STATUS (art gone).
+- **Pure registry** (`face.h/cpp`) renamed to the DOT family
+  (`FACE_SKIN_DOT|GLOW|RING`, names `dot|glow|ring`); default skin = **dot**
+  (the user's favourite, also the NVS `fc` fallback). `faceCycleSkin()` no
+  longer needs to skip a "not-built" skin.
+- **Tests:** `test_face` skin-name tests updated (glow/ring; `chibi` now asserts
+  unknown) and `test_cli` args refreshed. `pio test -e native` ->
+  **272/272 PASS (22 suites)**; `tools\\test_native_san.ps1` ->
+  **272/272 PASS**. `pio run` -> **SUCCESS v1.17.0 build 50** (RAM 55.7%,
+  Flash 41.7%). **Not flashed** (COM port has one owner) — hardware-verify:
+  BOOT-tap / `face dot|glow|ring`, the four force-states, a real reply's mouth,
+  tier accent; the user keeps the winner.
+
+---
 
 Source change -> version MINOR **1.15.0 -> 1.16.0** (new user-visible feature:
 the board becomes a clean "black background + one face" screen; the user picks

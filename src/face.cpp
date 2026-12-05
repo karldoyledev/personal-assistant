@@ -55,8 +55,8 @@ static int pc(int v) { return v < 0 ? 0 : (v > 100 ? 100 : v); }
 const char* faceSkinName(int skin) {
   switch (skin) {
     case FACE_SKIN_DOT:   return "dot";
-    case FACE_SKIN_CHIBI: return "chibi";
-    case FACE_SKIN_EMOJI: return "emoji";
+    case FACE_SKIN_GLOW:  return "glow";
+    case FACE_SKIN_RING:  return "ring";
     default:              return "?";
   }
 }
@@ -64,8 +64,8 @@ const char* faceSkinName(int skin) {
 int faceSkinIndexForName(const char* name) {
   if (!name) return -1;
   if (strcmp(name, "dot") == 0)   return FACE_SKIN_DOT;
-  if (strcmp(name, "chibi") == 0) return FACE_SKIN_CHIBI;
-  if (strcmp(name, "emoji") == 0) return FACE_SKIN_EMOJI;
+  if (strcmp(name, "glow") == 0)  return FACE_SKIN_GLOW;
+  if (strcmp(name, "ring") == 0)  return FACE_SKIN_RING;
   return -1;   // unknown — caller keeps the current skin
 }
 

@@ -166,29 +166,29 @@ void test_gaze_sad_droops(void) {
   TEST_ASSERT_EQUAL(2, p.gazeDy);
 }
 
-// --- (v1.16.0) skin registry ---
+// --- (v1.17.0) skin registry (the DOT family: dot | glow | ring) ---
 void test_skin_names(void) {
   TEST_ASSERT_EQUAL_STRING("dot",   faceSkinName(FACE_SKIN_DOT));
-  TEST_ASSERT_EQUAL_STRING("chibi", faceSkinName(FACE_SKIN_CHIBI));
-  TEST_ASSERT_EQUAL_STRING("emoji", faceSkinName(FACE_SKIN_EMOJI));
+  TEST_ASSERT_EQUAL_STRING("glow",  faceSkinName(FACE_SKIN_GLOW));
+  TEST_ASSERT_EQUAL_STRING("ring",  faceSkinName(FACE_SKIN_RING));
   TEST_ASSERT_EQUAL_STRING("?",     faceSkinName(7));     // defensive
   TEST_ASSERT_EQUAL_STRING("?",     faceSkinName(-1));
 }
 
 void test_skin_index_for_name(void) {
   TEST_ASSERT_EQUAL(FACE_SKIN_DOT,   faceSkinIndexForName("dot"));
-  TEST_ASSERT_EQUAL(FACE_SKIN_CHIBI, faceSkinIndexForName("chibi"));
-  TEST_ASSERT_EQUAL(FACE_SKIN_EMOJI, faceSkinIndexForName("emoji"));
-  TEST_ASSERT_EQUAL(-1,              faceSkinIndexForName("blob"));
+  TEST_ASSERT_EQUAL(FACE_SKIN_GLOW,  faceSkinIndexForName("glow"));
+  TEST_ASSERT_EQUAL(FACE_SKIN_RING,  faceSkinIndexForName("ring"));
+  TEST_ASSERT_EQUAL(-1,              faceSkinIndexForName("chibi"));
   TEST_ASSERT_EQUAL(-1,              faceSkinIndexForName(nullptr));
   TEST_ASSERT_EQUAL(-1,              faceSkinIndexForName(""));
 }
 
 void test_skin_next_wraps(void) {
-  TEST_ASSERT_EQUAL(FACE_SKIN_CHIBI, faceSkinNextIndex(FACE_SKIN_DOT));
-  TEST_ASSERT_EQUAL(FACE_SKIN_EMOJI, faceSkinNextIndex(FACE_SKIN_CHIBI));
-  TEST_ASSERT_EQUAL(FACE_SKIN_DOT,   faceSkinNextIndex(FACE_SKIN_EMOJI));
-  TEST_ASSERT_EQUAL(FACE_SKIN_CHIBI, faceSkinNextIndex(99));   // wraps from 0
+  TEST_ASSERT_EQUAL(FACE_SKIN_GLOW,  faceSkinNextIndex(FACE_SKIN_DOT));
+  TEST_ASSERT_EQUAL(FACE_SKIN_RING,  faceSkinNextIndex(FACE_SKIN_GLOW));
+  TEST_ASSERT_EQUAL(FACE_SKIN_DOT,   faceSkinNextIndex(FACE_SKIN_RING));
+  TEST_ASSERT_EQUAL(FACE_SKIN_GLOW,  faceSkinNextIndex(99));   // wraps from 0
 }
 
 int main(int, char**) {

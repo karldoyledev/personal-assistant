@@ -13,16 +13,24 @@
 ---
 
 ## ✅ Status
-- **BUILT v2 — FULL-SCREEN FACE MODE (v1.16.0 build 49, 2026-12-05)** — the v1.15.0
-  avatar was reviewed and rejected ("not happy with the Avatar"); the redesign is a
-  **black full-screen background + one face** (error banner is the only other
-  element) with **THREE selectable skins over one pure `face` module**:
-  `face <dot|chibi|emoji>` or a BOOT tap cycles them live, NVS `fc` persists.
-  Host-verified (**272/272** native + sanitizer). **Hardware-verify pending**
-  (flash is the user's call — one COM owner), then the user keeps the winner.
+- **BUILT v3 — THE DOT FAMILY (v1.17.0 build 50, 2026-12-05)** — after the v1.16
+  review the user kept ONLY the DOT look, asked for "3 type of face dot", and
+  pointed at a reference image they keep seeing (`docs/face.png`). Analysed
+  (Pillow): it is an **Anki Cozmo** photo — asymmetry = small glowing eye + big
+  glowing eye + small smile. The Cozmo **assets are proprietary** (© ANKI LLC),
+  so GLOW is a procedural recreation from our own primitives (same idea, our
+  art — nothing to attribute). The face is now **three DOT-family variants**
+  over one pure `face` module, switched by `face <dot|glow|ring>` / a BOOT tap
+  (NVS `fc`): **DOT** flat dark discs (default, what the user liked) · **GLOW**
+  Cozmo-style layered glowing eyes · **RING** hollow rings (negative space).
+  The v1.16 `chibi` (pixel friend) + `emoji` (Twemoji) skins were dropped with
+  their art/tool. Host-verified (**272/272** native + sanitizer);
+  `pio run` SUCCESS (RAM 55.7%, Flash 41.7% — back to the pre-avatar footprint).
+  **Hardware-verify pending** (flash is the user's call — one COM owner), then
+  the user keeps the winner.
 
-## How to A/B on the board (after flashing b49)
-1. `face` — shows the current skin; `face dot` / `face chibi` / `face emoji` switches live.
+## How to A/B on the board (after flashing b50)
+1. `face` — shows the current skin; `face dot` / `face glow` / `face ring` switches live.
 2. BOOT **tap** while IDLE also cycles skins (no serial needed); BOOT hold = talk.
 3. `idle` / `listen` / `think` / `speak` force-states show each skin's reactions;
    a real reply drives the mouth; `model echo|atlas|oracle` changes the tier accent.

@@ -55,14 +55,15 @@ struct FaceParams {
   int       gazeDy;        // -3..3   pupil y-offset guide
 };
 
-// --- face skins (v1.16.0) ---
-// The same FaceParams drives three interchangeable LVGL renderers, so the user
-// can A/B the look live on the board (`face <dot|chibi|emoji>`, BOOT tap, NVS).
-// This stays PURE so the skin registry + name mapping are host-testable.
-enum FaceSkin { FACE_SKIN_DOT = 0, FACE_SKIN_CHIBI = 1, FACE_SKIN_EMOJI = 2 };
-const int kFaceSkinCount = 3;                 // FACE_SKIN_DOT..FACE_SKIN_EMOJI
+// --- face skins (v1.17.0) ---
+// Three variants of the same DOT-family face: flat discs (DOT), Cozmo-style
+// glowing big+small eyes (GLOW), negative-space hollow rings (RING). All three
+// render the same FaceParams, so the user can A/B them live (`face <skin>`,
+// BOOT tap, NVS). Pure so the registry + name mapping stay host-testable.
+enum FaceSkin { FACE_SKIN_DOT = 0, FACE_SKIN_GLOW = 1, FACE_SKIN_RING = 2 };
+const int kFaceSkinCount = 3;                 // FACE_SKIN_DOT..FACE_SKIN_RING
 
-// "dot" | "chibi" | "emoji" (NULL / out of range -> "?").
+// "dot" | "glow" | "ring" (NULL / out of range -> "?").
 const char* faceSkinName(int skin);
 // "dot" -> FACE_SKIN_DOT etc.; anything else -> -1 (caller keeps the skin).
 int faceSkinIndexForName(const char* name);
