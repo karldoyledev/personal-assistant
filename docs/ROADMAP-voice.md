@@ -90,8 +90,8 @@ flowchart LR
 
 | # | Decision | Details |
 |---|---|---|
-| 1 | **Primary TTS = Groq** | `canopylabs/orpheus-v1-english`, voice `troy`. Free, **native 16 kHz** mono WAV = the board's I2S rate → **zero firmware change**; already the firmware default (`src/main.cpp`). |
-| 2 | **Failover chain (priority)** | **Active (built out):** `[groq → azure F0 → gcp]`. **Full vision:** `[groq → (pi-local, *future* → [`ROADMAP-pi-local.md`](ROADMAP-pi-local.md)) → azure F0 → edge-tts → gcp → aws → gemini (reserve) → openrouter (paid-gated)]` |
+| 1 | **Primary TTS = Azure F0 → GCP → Groq (user steer 2026-12-05)** | By-ear verdicts on the board: **Groq Orpheus = robotic/slow** (root-caused §3.3), **Azure `emma` = natural**, **GCP `Neural2-F` = natural** ("sounds great"). The voice priority is therefore **Azure → GCP → Groq**. Today Azure/GCP run via the LAN proxies (`tools/azure_tts_proxy.py` :8001 · `tools/gcp_tts_proxy.py` :8002); the native-firmware default (no PC) is the open follow-up (handoff ask #3: wire Azure SSML into the TTS hop). |
+| 2 | **Failover chain (priority)** | **Active (2026-12-05 user steer):** `[azure F0 → gcp → groq]`. (Previously `[groq → azure → gcp]` — demoted because Groq's cadence + frication measured worst, §3.3.) **Full vision:** `[azure → gcp → (pi-local, *future* → [`ROADMAP-pi-local.md`](ROADMAP-pi-local.md)) → edge-tts → groq → aws → gemini (reserve) → openrouter (paid-gated)]` |
 | 3 | **`allowPaid = false`** | **Q1 answered (2026-11-28):** *free is best + use many times*. Gemini is demoted to **reserve/emergency only** because its 10‑requests/day cap fails the "use it a lot" test. |
 | 4 | **Interactive console built** | The **TTS Persona Lab** — a C# / Blazor `tools/tts_blazor/` app that proxies all TTS calls **server-side** (keys never reach the browser), wires **5 providers** (Groq, Gemini, OpenRouter, Azure, Google Cloud TTS), A/B-comparisons, 16 kHz board-preview resample, and an automated self-test (`verify_tts_flow.ps1`). |
 | 5 | **Naming gotcha** | "**Groq**" (our free provider) ≠ "**Grok**"/xAI (`x-ai/grok-voice-tts-1.0`, paid via OpenRouter). |

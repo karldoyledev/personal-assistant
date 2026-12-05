@@ -67,6 +67,7 @@
 | `tools/test_native_san.ps1` | tools/ | **ASan + UBSan host-suite gate** → `pio test -e native_san` (llvm-mingw clang; dev rule §1.6 / ROADMAP-hardening B2) |
 | `tools/azure_tts_proxy.py` | tools/ | OpenAI-shaped `/v1/audio/speech` → **Azure Speech SSML** (16 kHz board-ready out); lets the board use Azure neural TTS with no firmware change (`apitts http://<pc>:8001/v1`, `voice emma`) |
 | `tools/gcp_tts_proxy.py` | tools/ | same proxy trick for **Google Cloud TTS** (`text:synthesize`, LINEAR16 16 kHz board-ready out; voice aliases + WAV passthrough/wrap); `apitts http://<pc>:8002/v1`, `voice en-US-Neural2-F` (or `neural2f`). Mirror of the Azure proxy |
+| `tools/groq_tts_proxy.py` | tools/ | **Groq-Orpheus 2× A/B tool**: OpenAI-shaped `/v1/audio/speech` → live Groq render → **phase-vocoder pitch-preserving time-stretch** (`--speed 2.0` default) → 16 kHz WAV. Answers "is Groq only wrong because it's slow?" (`apitts http://<pc>:8003/v1`, `voice troy`, `ttshint none`). numpy required |
 | `tools/tts_blazor/TtsPersonaLab` | tools/tts_blazor/ | TTS Persona Lab — server-side TTS/STT/LLM proxy + A/B + self-tests (Voice element) |
 
 ---
