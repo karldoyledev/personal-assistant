@@ -12,11 +12,7 @@
   anomaly misfires fixed in v1.14.1). **The "not natural like the PC" was the voice SOURCE.
 - **Board TTS currently routed to the Azure LAN proxy** (`apitts http://192.168.1.8:8001/v1`,
   `voice emma`, `ttshint none`, NVS). Proxy must be running for TTS; STT/LLM stay Groq.
-- **HANDOFF (user's asks):** (1) test **GCP TTS** as another voice option (Persona Lab has
-  en-US-Neural2, 16 kHz); (2) review **why Groq-Orpheus is robotic vs Azure** (source-character
-  hypothesis — formalize); (3) if Groq stays bad, **make Azure the firmware default** (native SSML
-  adapter so the board needs no PC: `net_http` 2-header path + pure `apiBuildAzureTts` + hop branch +
-  registry default + tests).
+- **HANDOFF (user's asks):** (1) test **GCP TTS** as another voice option — **DONE: `tools/gcp_tts_proxy.py` built + live-verified** (OpenAI-shaped → GCP `text:synthesize` → 16 kHz board-ready WAV; aliases; key from env/secrets.h/SECRETS.md; ALL TESTS PASSED — GCP empirically returns a WAV container already, not raw PCM); A/B on the board = `apitts http://192.168.1.8:8002/v1` + `voice en-US-Neural2-F` + `ttshint none`; (2) review **why Groq-Orpheus is robotic vs Azure** (source-character hypothesis — formalize); (3) if Groq stays bad, **make Azure the firmware default** (native SSML adapter so the board needs no PC: `net_http` 2-header path + pure `apiBuildAzureTts` + hop branch + registry default + tests).
 
 ## What works (verified on hardware)
 - **Phase 1 (archived):** S0–S6 built, **S1–S6 hardware-verified** (audio I/O, network module, state machine, UI shell, AI backend); S7 unbuilt. L1–L9 labs done.

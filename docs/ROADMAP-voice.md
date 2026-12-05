@@ -383,6 +383,12 @@ Content-Type: application/json
  "audioConfig":{"audioEncoding":"LINEAR16","sampleRateHertz":16000}}
 ```
 Returns `{"audioContent":"<base64>"}` — decode to a 16 kHz mono PCM WAV (board-ready).
+> **Verified live 2026-12-05:** the `audioContent` payload is already a valid
+> RIFF/WAVE container (fmt 16 kHz/mono/16-bit) — the board plays it as-is.
+> `tools/gcp_tts_proxy.py` mirrors `azure_tts_proxy.py`: OpenAI-shaped
+> `POST /v1/audio/speech` → this endpoint → **16 kHz board-ready WAV**
+> (`apitts http://<pc>:8002/v1`, `voice en-US-Neural2-F` or `neural2f`,
+> `ttshint none`), key from `MODEL_KEY_GCP`/`GCP_TTS_KEY`/`SECRETS.md`.
 ---
 
 ## Per-tier voices & voice-as-primary
