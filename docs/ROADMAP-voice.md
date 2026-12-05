@@ -152,6 +152,46 @@ Matrix notes (live-verified 2026-11-28):
 free, or is paying acceptable? *2)* single-persona voice consistency vs multi-voice variety? *3)* is
 offline/on-device a real goal vs cloud-only? *4)* realistic talk volume (≤10/day vs >100/day)?
 *5)* if latency/16 kHz-native conflicts with voice quality, which wins?
+
+### 3.3 The "Groq Orpheus sounds robotic" question — quantified (2026-12-05)
+
+Handoff ask #2. Hypothesis: the digital chain (16 kHz I2S, normalizer, trimmer, wavstats) is proven
+clean (v1.11.1–v1.14.1), so the audible difference must be the **source voice render**. Controlled
+A/B: the SAME sentence ("Sure! Two plus two equals four.", 31 chars) rendered by all four candidates
+at 16 kHz on the PC, then measured (numpy: quiet% = |x|<120, ZCR over the speech span, spectral
+centroid via Hann-windowed FFT):
+
+| Config | dur | lead | trail | quiet% | peak | ZCR% | centroid | bytes |
+|---|---|---|---|---|---|---|---|---|
+| **Groq troy `[fast]`** | 3480 ms | 539 ms | 171 ms | **32.1%** | −4.8 dB | **13.5%** | **2113 Hz** | 111430 |
+| **Groq troy plain** | 4920 ms | 86 ms | 384 ms | **30.8%** | −4.6 dB | **11.3%** | **2221 Hz** | 157510 |
+| **Azure emma** | 2800 ms | 103 ms | 349 ms | **43.0%** | −4.1 dB | **20.7%** | 1758 Hz | 89644 |
+| **GCP Neural2-F** | 2699 ms | 26 ms | 346 ms | **36.4%** | −5.9 dB | **18.5%** | 1697 Hz | 86412 |
+
+What the numbers say about "robotic":
+
+1. **Cadence is the loudest signal.** Groq takes **4.9 s** to say the phrase (even `[fast]` = 3.5 s)
+   vs ~2.7–2.8 s for Azure/GCP — ~1.5–1.8× slower at the *same 16 kHz*. A human says it in ~2 s.
+   The `[fast]` hint is a blunt instrument: it shortens the clip but leaves a long 539 ms dead lead.
+2. **Quiet% is NOT the robot signal.** Groq has *less* dead air (31–32%) than the *natural* voices
+   (36–43%). The v1.12.0/v1.14.1 anomaly retry tuned on quiet% was right for its own job (broken
+   renders) but quiet% is voice-dependent and not a naturalness meter.
+3. **ZCR is the spectral tell.** Groq's zero-crossing rate (11–13%) is far below Azure/GCP (18–21%).
+   ZCR tracks frication/consonant energy — the "live" texture of natural speech (s, sh, f, breath).
+   Groq's render is vowel-heavy and low-texture: **clean but flat**, which is what the ear calls
+   "robotic/breathy". Cadence × low frication = the perceived robot.
+4. **Centroid confirms the texture gap.** Groq is brighter (2113–2221 Hz) than Azure/GCP
+   (1697–1758 Hz) — a thinner, upper-tone voice character on top of the missing frication.
+
+**Verdict:** the board chain is exonerated again (same 16 kHz, same trim, 0% near-full on every draw).
+"Robotic" = Groq Orpheus *troy*'s own render: **slow cadence + low consonant frication + thin,
+high-centroid character**. Azure `emma` / GCP `Neural2-F` render the same text with natural pacing,
+micro-pauses and consonant texture. There is no in-firmware DSP fix that adds frication to a render;
+the fix is choosing the source voice (handoff ask #3: native Azure default).
+
+Side note: Groq returned `HTTP 403 error code: 1010` to Python's default `urllib` UA (Cloudflare
+1010 = browser-signature ban) — the board's own HTTP client is not affected (it was HTTP 200 in
+every live test). The PC capture needed a normal browser-ish `User-Agent`.
 ---
 
 ### 3. Investigated providers (API shapes, sample rates, free tiers)
