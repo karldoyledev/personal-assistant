@@ -11,7 +11,7 @@
 
 | Element | Roadmap | What it is | State (2026-11-28) |
 |---|---|---|---|
-| **Avatar (face)** | [`ROADMAP-face.md`](ROADMAP-face.md) | Procedural LVGL face driven by the state machine + audio amplitude | PLANNED — approach decided, not built |
+| **Avatar (face)** | [`ROADMAP-face.md`](ROADMAP-face.md) | Procedural LVGL face driven by the state machine + audio amplitude | ✅ **BUILT** (v1.15.0) — hw-verify pending |
 | **Voice** | [`ROADMAP-voice.md`](ROADMAP-voice.md) | The STT → LLM → TTS pipeline, per-tier voices, the Persona Lab | Research done — Groq free & primary, `allowPaid=false`, failover decided |
 | **Models (routing)** | [`ROADMAP-models.md`](ROADMAP-models.md) | Named `low/medium/hard` tiers → provider+model table (`model_registry`, `name_extractor`, `ai_client`) | **BUILT** (2026-11-29) — 132/132 tests, `pio run` SUCCESS; hw-verify pending |
 | **Local AI tier** | [`ROADMAP-pi-local.md`](ROADMAP-pi-local.md) | Self-hosted TTS + STT on a Raspberry Pi over LAN (offline, unlimited) | NOT STARTED — no Pi available yet |

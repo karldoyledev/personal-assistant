@@ -34,6 +34,7 @@
 #include "ai_client.h"          // Phase 2 Models: multi-provider adapter over api.*
 #include "multipart.h"         // S3: multipart/form-data upload body layout
 #include "state_machine.h"
+#include "face.h"               // Phase 2 Avatar: pure FaceParams -> LVGL widget
 #include "transcript.h"
 #include "uri.h"               // S3: request-target splitter (TLS vs plain)
 #include "wav.h"
@@ -244,6 +245,12 @@ static bool   g_stubReplay   = false;   // THINK-stub is a `play` replay (true) 
 // Needed because allocLvDrawBuf() (the LVGL PSRAM framebuffer helper) calls it.
 void logLine(const char* tag, const char* msg);
 
+// Phase 2 Avatar (ROADMAP-face.md): the LVGL face widget is created at the end
+// of createUi() and refreshed by the faceCb lv_timer — forward-declared because
+// createUi() is defined before createFace()/faceCb() appear below.
+void createFace(void);
+void faceCb(lv_timer_t* t);
+
 // --- LVGL display driver state ---
 static lv_disp_draw_buf_t draw_buf;
 // The partial-flush framebuffer is PURE pixel memory (my_disp_flush just pushes
@@ -289,6 +296,21 @@ static lv_obj_t* chatCont    = NULL;   // S4: scrollable chat panel
 static lv_obj_t* chatLabel   = NULL;   // S4: wrapped transcript text inside chatCont
 static lv_obj_t* netSubLabel = NULL;   // S3: shows WiFi/IP/clock state
 static lv_obj_t* warnLabel   = NULL;   // S6: AI-error warning banner (flashes, auto-hides)
+
+// Phase 2 Avatar (ROADMAP-face.md): the procedural LVGL face lives on the right
+// half of the screen (the chat panel owns the left half). The faceCb lv_timer
+// (~40 ms) feeds each widget from the pure src/face.h FaceParams each frame.
+static lv_obj_t* faceCont  = NULL;    // head card (rounded rect, accent border)
+static lv_obj_t* faceEyeL  = NULL;    // blink via height
+static lv_obj_t* faceEyeR  = NULL;
+static lv_obj_t* faceMouth = NULL;    // opens with playback amplitude (SPEAK)
+static lv_obj_t* faceEarL  = NULL;    // LISTEN: "ears" highlight
+static lv_obj_t* faceEarR  = NULL;
+static lv_obj_t* faceThink = NULL;    // THINK: sweeping ring (lv_arc spinner)
+static FaceColor g_faceAccent  = { 90, 220, 120 };  // last-applied accent (for blending)
+static uint32_t  g_faceStateAt = 0;    // millis() when the current state began (sinceMs)
+static AssistantState g_facePrev = ST_IDLE;
+
 static uint32_t  uptimeSec   = 0;
 static uint32_t  g_warnUntil = 0;      // S6: millis() until the warning banner hides
 
@@ -1676,9 +1698,11 @@ void createUi(void) {
   lv_obj_align(battLabel, LV_ALIGN_TOP_RIGHT, -6, 46);
 
   // --- S4 chat panel: scrollable container holding the wrapped transcript ---
+  // (v1.15.0, Avatar) narrowed to the LEFT half so the procedural face owns the
+  // right half of the screen. Still scrollable; wraps within 150 px.
   chatCont = lv_obj_create(scr);
   lv_obj_set_pos(chatCont, 4, 64);
-  lv_obj_set_size(chatCont, TFT_W - 8, 150);
+  lv_obj_set_size(chatCont, 150, 150);
   lv_obj_set_style_bg_color(chatCont, lv_color_make(8, 10, 12), 0);
   lv_obj_set_style_border_color(chatCont, lv_color_make(45, 50, 58), 0);
   lv_obj_set_style_border_width(chatCont, 1, 0);
@@ -1700,7 +1724,7 @@ void createUi(void) {
   // chat panel so it draws on top while visible.
   warnLabel = lv_label_create(scr);
   lv_obj_set_pos(warnLabel, 4, 64);
-  lv_obj_set_size(warnLabel, TFT_W - 8, 24);
+  lv_obj_set_size(warnLabel, 150, 24);
   lv_obj_set_style_bg_color(warnLabel, lv_color_make(130, 0, 0), 0);
   lv_obj_set_style_text_color(warnLabel, lv_color_white(), 0);
   lv_obj_set_style_text_font(warnLabel, &lv_font_montserrat_14, 0);
@@ -1715,6 +1739,87 @@ void createUi(void) {
   lv_obj_set_style_text_font(hint, &lv_font_montserrat_14, 0);
   lv_obj_set_style_text_color(hint, lv_color_make(128, 128, 128), 0);
   lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -4);
+
+  createFace();
+}
+
+// ------------------------------------------------------------------
+// Phase 2 Avatar (ROADMAP-face.md): the procedural LVGL face on the RIGHT half.
+// Geometry is anchored to FACE_CX/FACE_CY inside a 150x150 zone (x 162..312,
+// y 66..216). Each widget is (re)styled every frame by faceCb from src/face.h.
+// ------------------------------------------------------------------
+#define FACE_CX 237
+#define FACE_CY 140
+
+static void faceSetColor(lv_obj_t* o, FaceColor c) {
+  lv_obj_set_style_bg_color(o, lv_color_make(c.r, c.g, c.b), 0);
+  lv_obj_set_style_border_color(o, lv_color_make(c.r, c.g, c.b), 0);
+}
+
+void createFace(void) {
+  // Head card: rounded square, dark face, accent border.
+  faceCont = lv_obj_create(scr);
+  lv_obj_set_pos(faceCont, FACE_CX - 50, FACE_CY - 58);
+  lv_obj_set_size(faceCont, 100, 116);
+  lv_obj_set_style_radius(faceCont, 50, 0);
+  lv_obj_set_style_bg_color(faceCont, lv_color_make(18, 20, 28), 0);
+  lv_obj_set_style_border_width(faceCont, 2, 0);
+  lv_obj_set_style_border_color(faceCont, lv_color_make(90, 220, 120), 0);
+  lv_obj_set_style_pad_all(faceCont, 0, 0);
+  lv_obj_set_scrollbar_mode(faceCont, LV_SCROLLBAR_MODE_OFF);
+
+  // Eyes: two vertical rounded bars; blink = height shrinks to a thin line.
+  faceEyeL = lv_obj_create(scr);
+  lv_obj_set_style_radius(faceEyeL, 6, 0);
+  lv_obj_set_style_bg_color(faceEyeL, lv_color_make(225, 230, 240), 0);
+  lv_obj_set_style_border_width(faceEyeL, 0, 0);
+  lv_obj_set_style_pad_all(faceEyeL, 0, 0);
+  lv_obj_set_size(faceEyeL, 16, 18);
+
+  faceEyeR = lv_obj_create(scr);
+  lv_obj_set_style_radius(faceEyeR, 6, 0);
+  lv_obj_set_style_bg_color(faceEyeR, lv_color_make(225, 230, 240), 0);
+  lv_obj_set_style_border_width(faceEyeR, 0, 0);
+  lv_obj_set_style_pad_all(faceEyeR, 0, 0);
+  lv_obj_set_size(faceEyeR, 16, 18);
+
+  // Mouth: a horizontal rounded bar; opens tall during SPEAK (amplitude).
+  faceMouth = lv_obj_create(scr);
+  lv_obj_set_style_radius(faceMouth, 8, 0);
+  lv_obj_set_style_bg_color(faceMouth, lv_color_make(90, 220, 120), 0);
+  lv_obj_set_style_border_width(faceMouth, 0, 0);
+  lv_obj_set_style_pad_all(faceMouth, 0, 0);
+  lv_obj_set_size(faceMouth, 40, 6);
+
+  // Ears: attach at the head sides; shown (accent) only while LISTEN.
+  faceEarL = lv_obj_create(scr);
+  lv_obj_set_style_radius(faceEarL, 4, 0);
+  lv_obj_set_style_bg_color(faceEarL, lv_color_make(90, 220, 120), 0);
+  lv_obj_set_style_border_width(faceEarL, 0, 0);
+  lv_obj_set_style_pad_all(faceEarL, 0, 0);
+  lv_obj_set_size(faceEarL, 14, 30);
+  lv_obj_add_flag(faceEarL, LV_OBJ_FLAG_HIDDEN);
+
+  faceEarR = lv_obj_create(scr);
+  lv_obj_set_style_radius(faceEarR, 4, 0);
+  lv_obj_set_style_bg_color(faceEarR, lv_color_make(90, 220, 120), 0);
+  lv_obj_set_style_border_width(faceEarR, 0, 0);
+  lv_obj_set_style_pad_all(faceEarR, 0, 0);
+  lv_obj_set_size(faceEarR, 14, 30);
+  lv_obj_add_flag(faceEarR, LV_OBJ_FLAG_HIDDEN);
+
+  // THINK ring: an lv_arc sweeping 0..thinkPct around the head, accent coloured.
+  faceThink = lv_arc_create(scr);
+  lv_obj_set_pos(faceThink, FACE_CX - 60, FACE_CY - 69);
+  lv_obj_set_size(faceThink, 120, 138);
+  lv_arc_set_rotation(faceThink, 0);
+  lv_arc_set_bg_angles(faceThink, 0, 360);
+  lv_arc_set_value(faceThink, 0);
+  lv_obj_set_style_arc_width(faceThink, 3, 0);
+  lv_obj_set_style_arc_color(faceThink, lv_color_make(90, 220, 120), LV_PART_MAIN);
+  lv_obj_set_style_arc_color(faceThink, lv_color_make(90, 220, 120), LV_PART_INDICATOR);
+  lv_obj_set_style_arc_rounded(faceThink, true, 0);
+  lv_obj_add_flag(faceThink, LV_OBJ_FLAG_HIDDEN);
 }
 
 // ------------------------------------------------------------------
@@ -1774,6 +1879,70 @@ static void warnBlinkCb(lv_timer_t* t) {
 }
 
 // ------------------------------------------------------------------
+// Phase 2 Avatar: refresh the procedural face from src/face.h each frame.
+// Runs in the loop (via lv_timer_handler), same thread that mutates g_sm, so
+// reading g_sm.state here is single-threaded. The accent follows the effective
+// tier (spoken `g_jobModel` wins, else the armed `g_modelName`), blended so a
+// mid-session tier change fades instead of snapping.
+// ------------------------------------------------------------------
+void faceCb(lv_timer_t* t) {
+  const uint32_t now = millis();
+  if (g_sm.state != g_facePrev) {       // remember the wall-clock the state began
+    g_facePrev = g_sm.state;
+    g_faceStateAt = now;
+  }
+  const uint32_t sinceMs = now - g_faceStateAt;
+
+  const char* shown = g_jobModel[0] ? g_jobModel : g_modelName;
+  const ModelEntry e = modelByName((shown && shown[0]) ? shown : "");
+  const FaceColor target = faceAccentForTier((int)e.tier);
+  g_faceAccent = faceAccentBlend(g_faceAccent, target, 12);   // smooth ~5-frame fade
+  const FaceColor& c = g_faceAccent;
+
+  const int amp = (g_sm.state == ST_SPEAK) ? audioPlayAmpPct() : 0;
+  const FaceParams p = faceParamsFor(g_sm.state, now, sinceMs, amp);
+
+  // Head border follows the tier accent.
+  lv_obj_set_style_border_color(faceCont, lv_color_make(c.r, c.g, c.b), 0);
+
+  // Eyes blink (height 0..18; anchored so a blink closes downward to a slit).
+  const int eh = (18 * p.eyeOpenPct) / 100;
+  lv_obj_set_size(faceEyeL, 16, eh);
+  lv_obj_set_pos(faceEyeL, FACE_CX - 28, (FACE_CY - 40) + (18 - eh));
+  lv_obj_set_size(faceEyeR, 16, eh);
+  lv_obj_set_pos(faceEyeR, FACE_CX + 12, (FACE_CY - 40) + (18 - eh));
+
+  // Mouth opens with amplitude while SPEAK, subtle otherwise.
+  const int mh = 6 + (p.mouthOpenPct * 24) / 100;     // 6..30
+  lv_obj_set_size(faceMouth, 40, mh);
+  lv_obj_set_pos(faceMouth, FACE_CX - 20, FACE_CY + 20);
+  faceSetColor(faceMouth, c);
+
+  // Ears (LISTEN): shown + accent-tinted.
+  if (p.listening) {
+    lv_obj_clear_flag(faceEarL, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(faceEarR, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_pos(faceEarL, FACE_CX - 62, FACE_CY - 16);
+    lv_obj_set_pos(faceEarR, FACE_CX + 48, FACE_CY - 16);
+    faceSetColor(faceEarL, c);
+    faceSetColor(faceEarR, c);
+  } else {
+    lv_obj_add_flag(faceEarL, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(faceEarR, LV_OBJ_FLAG_HIDDEN);
+  }
+
+  // THINK: a sweeping ring (lv_arc value 0..100).
+  if (g_sm.state == ST_THINK) {
+    lv_obj_clear_flag(faceThink, LV_OBJ_FLAG_HIDDEN);
+    lv_arc_set_value(faceThink, (int16_t)p.thinkPct);
+    lv_obj_set_style_arc_color(faceThink, lv_color_make(c.r, c.g, c.b), LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(faceThink, lv_color_make(c.r, c.g, c.b), LV_PART_MAIN);
+  } else {
+    lv_obj_add_flag(faceThink, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+// ------------------------------------------------------------------
 // LVGL display driver + timer registration (L8/L9 pattern).
 // S4: no LVGL button indev — the single BOOT button is handled manually in
 // pollButton() (tap = scroll chat, hold = push-to-talk). A BUTTON indev would
@@ -1800,6 +1969,7 @@ void lvglInit(void) {
 
   lv_timer_create(tickCb, 1000, NULL);   // 1 s: clock + battery gauge
   lv_timer_create(warnBlinkCb, 250, NULL);   // S6: AI-error warning flash
+  lv_timer_create(faceCb, 40, NULL);         // Avatar: refresh the procedural face
   lv_scr_load(scr);
 }
 

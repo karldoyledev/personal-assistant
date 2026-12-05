@@ -9,7 +9,45 @@
 
 ---
 
-## 2026-12-05 - fix: TTS anomaly retry misfires on pausy voices - pause-packed rule gains a per-char cadence bound (v1.14.1)
+## 2026-12-05 - feat: Avatar (face) element - pure `face` module + procedural LVGL widget (v1.15.0)
+
+Source change -> version MINOR **1.14.1 -> 1.15.0** (new user-visible feature: the
+board's assistant now has an animated procedural face, driven by the state machine +
+playback amplitude + per-tier accent).
+
+Request: "move onto the next roadmap item" -> the **Avatar (face)** Phase-2 element
+([`ROADMAP-face.md`](ROADMAP-face.md) was PLANNED, nothing built).
+
+- **New pure module `src/face.{h,cpp}`** (dev rule §1.6, Arduino-free, host-tested): the
+  deterministic analog of "what the face should look like right now".
+  - `FaceParams { eyeOpenPct, mouthOpenPct, thinkPct, listening, accent, breathePct }`.
+  - `faceParamsFor(state, nowMs, sinceMs, ampPct)` — a periodic **blink** (every 2.8 s,
+    ~180 ms), a gentle **idle breathing** swell, a **mouth** that opens 8→100 with
+    playback amplitude while SPEAK (lips pressed otherwise), a **THINK** 0..100 sweep
+    (drives the spinner), and a `listening` flag.
+  - `faceAccentForTier(0|1|2)` -> **LOW green / MEDIUM blue / HARD amber** (the
+    per-tier accent ROADMAP-models.md defines), `faceAccentBlend()` for smooth fades.
+- **`audio_io` gains `audioPlayAmpPct()`** — live playback peak (0..100) over a ~50 ms
+  mono-16 PCM window around the current cursor, so the face mouth reacts to the speech
+  energy actually about to play, not wall-clock progress.
+- **LVGL widget (thin glue in `src/main.cpp`)**: a head card + two blinking eyes + a
+  talk mouth + LISTEN "ears" (headphone highlight) + a THINK sweeping `lv_arc` ring.
+  A ~40 ms `faceCb` lv_timer feeds every widget from `FaceParams` each frame. The
+  **accent follows the effective tier** (`g_jobModel` spoken tier wins, else the armed
+  `g_modelName`) and fades across a tier change. The chat panel was narrowed to the
+  **left half** (still scrollable) so the face owns a 150x150 right-half zone; the
+  header labels are unchanged.
+- **Tests:** new `test/test_face` (**13**): accent tiers + unknown-fallback + blend
+  endpoints/clamp; blink open/busy/reopen at fixed `Face` phases; SPEAK mouth tracks +
+  clamps amplitude; per-state listening/mouth; THINK sweep determinism; default accent.
+  `pio test -e native` -> **264/264 PASS (22 suites)**; `tools\\test_native_san.ps1`
+  (ASan+UBSan — mandatory; writes nothing but the pure face math) -> **264/264 PASS**.
+  `pio run` -> **SUCCESS v1.15.0** (`build_info/last_build.txt`). **Not flashed** (COM
+  port has one owner; flash is the user's call). Hardware-verify pending: blink in
+  IDLE, ears in LISTEN, ring in THINK, mouth opening during an AI reply, tier accent
+  changing with `model`/spoken names.
+
+---
 
 Source change -> version PATCH **1.14.0 -> 1.14.1** (behavior correction of the v1.12.0
 content-anomaly retry, found live during the v1.14.0 `ttshint` A/B).

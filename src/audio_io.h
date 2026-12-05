@@ -49,6 +49,10 @@ void audioSetWav(const uint8_t* data, uint32_t len);  // TAKES ownership (AI TTS
 uint32_t audioPlayStart();                 // ms duration (0 = nothing playable)
 bool     audioPlayPump();                  // false if not finished; true when emptied
 void     audioPlayStop();                   // cancel + free the recording
+// (v1.15.0, Avatar) Live playback amplitude 0..100 (peak % of full-scale over a
+// short 16-bit PCM window around the current cursor). 0 while not playing / no
+// WAV / non-16-bit-mono. Drives the face mouth while SPEAK sits in the loop.
+int      audioPlayAmpPct();
 
 // --- VU meter ---
 void audioVuArm();                          // reset + arm the 1 s window (logs at end)

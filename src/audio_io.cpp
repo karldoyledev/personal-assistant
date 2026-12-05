@@ -431,6 +431,39 @@ bool audioPlayPump(void) {
   return false;
 }
 
+// (v1.15.0, Avatar) Live playback amplitude 0..100 for the face mouth. Samples
+// a short mono-16 PCM window straddling the current cursor and returns its peak
+// as a percent of full-scale — so the mouth opens/closed with the *speech energy*
+// the ear is about to hear, not just with wall-clock progress. 0 when nothing is
+// playing or the WAV isn't a metered shape (the Trim/normalize path guarantees
+// 16 kHz mono 16-bit, so this is the normal case during AI playback).
+int audioPlayAmpPct(void) {
+  if (!sWav || sInfo.dataSize == 0 || sPlayT0 == 0 || sPlayPos >= sInfo.dataSize)
+    return 0;                                     // nothing playing / already drained
+  if (sInfo.bitsPerSample != 16 || sInfo.channels != 1)
+    return 0;                                     // only the mono-16 path is metered
+  const int16_t* pcm = (const int16_t*)(sWav + sInfo.dataOffset);
+  const uint32_t n   = sInfo.dataSize / 2;        // mono 16-bit frames
+  if (n == 0) return 0;
+
+  // A short window (~25 ms @ 16 kHz) around the cursor; clamp to buffer bounds.
+  const uint32_t kWin = 800;                      // frames (~50 ms)
+  const uint32_t c    = (sPlayPos / 2) + (kWin / 4);   // a little ahead of the DMA
+  const uint32_t i0   = (c > kWin) ? c - kWin / 4 : 0;
+  uint32_t       i1   = c + kWin - kWin / 4;
+  if (i1 > n) i1 = n;
+  if (i1 <= i0) return 0;
+
+  int32_t peak = 0;
+  for (uint32_t i = i0; i < i1; ++i) {
+    int32_t v = pcm[i];
+    if (v < 0) v = -v;
+    if (v > peak) peak = v;
+  }
+  int pct = (int)((peak * 100) / 32767);
+  return (pct > 100) ? 100 : (pct < 0 ? 0 : pct);
+}
+
 void audioPlayStop(void) {          // cancel path: free the recording
   // If a playback was mid-flight, up to a full I2S TX DMA ring (~90 ms) of it
   // is still physically playing from sWav. Wait for it to drain BEFORE the

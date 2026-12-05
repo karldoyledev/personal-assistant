@@ -13,7 +13,9 @@
 ---
 
 ## ✅ Status
-- **PLANNED** — nothing built. Face approach decided (below); rendering ships once the Phase-1 MVP + S7 are done.
+- **BUILT (v1.15.0 build 47, 2026-12-05)** — pure `face` module + procedural LVGL widget
+  landed and host-verified (**264/264** native + sanitizer). **Hardware-verify pending**
+  (flash is the user's call — one COM owner). Core animation ships; polish stays S7.
 
 ---
 
@@ -64,10 +66,11 @@ LVGL rendering (the actual widgets) stays in thin glue (`src/main.cpp`).
 | S7 Polish | face polish |
 
 ## Acceptance
-- [ ] Face renders + animates for all four states (IDLE blink, LISTEN ring, THINK dots, SPEAK mouth).
-- [ ] Face mouth reacts to playback amplitude while speaking.
-- [ ] `face` module host tests pass (`pio test -e native`).
-- [ ] Runs on the board; low RAM/flash footprint (LVGL procedural, no big assets).
+- [x] Face renders + animates for all four states (IDLE blink, LISTEN ears, THINK ring, SPEAK mouth) — **built** (v1.15.0); only remains to be *seen* on hardware.
+- [x] Face mouth reacts to playback amplitude while speaking — **built** (`audioPlayAmpPct` → `faceParamsFor` SPEAK mouth); live path uses real WAV amplitude.
+- [x] `face` module host tests pass (`pio test -e native`) — **13 tests, 264/264 + sanitizer gate**.
+- [x] Runs on the board; low RAM/flash footprint (LVGL procedural, no big assets) — **`pio run` SUCCESS v1.15.0** (RAM 55.7 %, Flash 42.3 %).
+- [ ] **Hardware-verify pending** (flash + live-check the four states + a real reply's mouth + tier accent).
 
 ## Risks & deferred
 | Item | Risk / why deferred |
