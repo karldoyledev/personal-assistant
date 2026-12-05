@@ -9,13 +9,14 @@
 - **Voice A/B CONCLUSION (user verdicts, by ear):** Groq Orpheus `troy` (fast/none/cheerful) and
   `hannah` all = robotic/slow/unnatural. **Azure neural `emma` (via `tools/azure_tts_proxy.py`) =
   NATURAL** (only "tinny" = the speaker). **GCP `en-US-Neural2-F` (via `tools/gcp_tts_proxy.py`) =
-  NATURAL** (user: "sounds great"). **Voice priority user steer (2026-12-05): Azure → GCP → Groq**
-  (Groq root-caused §3.3). Digital chain stays proven clean (pace exact, no clipping,
-  anomaly misfires fixed in v1.14.1). **The "not natural like the PC" was the voice SOURCE.
-- **Board TTS in A/B rotation (Groq-2× proxy :8003 now; Azure =:8001, GCP =:8002).** Currently
-  `apitts http://192.168.1.8:8003/v1`, `voice troy`, `ttshint none` (NVS) — the Groq 2×
-  pitch-preserving experiment (`tools/groq_tts_proxy.py`) answering "is Groq only wrong because it's
-  slow?". STT/LLM stay Groq.
+  NATURAL** (user: "sounds great"). **Groq 2× pitch-preserving proxy = "better but still not
+  natural" → Groq PARKED on the roadmap** (residual = render character, not cadence). **Voice
+  priority user steer (2026-12-05): Azure → GCP → Groq** (Groq root-caused §3.3). Digital chain
+  stays proven clean (pace exact, no clipping, anomaly misfires fixed in v1.14.1). **The "not
+  natural like the PC" was the voice SOURCE.
+- **Board TTS restored to Azure `emma`** (`apitts http://192.168.1.8:8001/v1`, `voice emma`,
+  `ttshint none`, NVS). STT/LLM stay Groq. **No TTS changes wanted for now** — native Azure default
+  (handoff #3) paused until a future session.
 - **HANDOFF (user's asks):** (1) test **GCP TTS** as another voice option — **DONE: `tools/gcp_tts_proxy.py` built + live-verified** (OpenAI-shaped → GCP `text:synthesize` → 16 kHz board-ready WAV; aliases; key from env/secrets.h/SECRETS.md; ALL TESTS PASSED — GCP empirically returns a WAV container already, not raw PCM); live on the board 2026-12-05 (`apitts http://192.168.1.8:8002/v1` + `voice en-US-Neural2-F`), user verdict: "sounds great". (2) **Groq-vs-Azure naturalness review — DONE (ROADMAP-voice §3.3):** Groq renders slower + low-frication (ZCR 11-13%) + thin/high-centroid → the "robotic" is the source voice, board chain exonerated; (3) if Groq stays bad, **make Azure the firmware default** (native SSML adapter so the board needs no PC: `net_http` 2-header path + pure `apiBuildAzureTts` + hop branch + registry default + tests) — pending the user's by-ear Groq re-test (board currently Groq `troy [fast]`).
 
 ## What works (verified on hardware)

@@ -189,6 +189,15 @@ high-centroid character**. Azure `emma` / GCP `Neural2-F` render the same text w
 micro-pauses and consonant texture. There is no in-firmware DSP fix that adds frication to a render;
 the fix is choosing the source voice (handoff ask #3: native Azure default).
 
+**Follow-up experiment — Groq at 2× pitch-preserving (2026-12-05, `tools/groq_tts_proxy.py`):**
+to isolate whether "robotic" was ONLY the slow cadence, the proxy fetches a live Orpheus render and
+runs a **phase-vocoder time-stretch at 2×** (STFT/OLA, pitch preserved — no chipmunk; calibrated:
+440 Hz tone → exactly half duration at 440 Hz). Board verdict by ear: **"better, but still not
+natural"**. Since the cadence variable was removed, this closes the question: the residual
+unnaturalness is the **voice render character itself** (missing frication/breath texture — the same
+ZCR gap) at any speed. Groq is therefore **parked on the roadmap** (no further voice work on it for
+now); the voice priority stands at **Azure → GCP → Groq**.
+
 Side note: Groq returned `HTTP 403 error code: 1010` to Python's default `urllib` UA (Cloudflare
 1010 = browser-signature ban) — the board's own HTTP client is not affected (it was HTTP 200 in
 every live test). The PC capture needed a normal browser-ish `User-Agent`.
