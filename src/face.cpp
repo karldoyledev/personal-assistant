@@ -1,4 +1,5 @@
 #include "face.h"
+#include <cstring>
 
 // =====================================================================
 //  face.cpp — the pure Avatar logic (ROADMAP-face.md).
@@ -49,13 +50,65 @@ static int blinkEye(uint32_t nowMs) {
 // clamp a value to [0,100]
 static int pc(int v) { return v < 0 ? 0 : (v > 100 ? 100 : v); }
 
-FaceParams faceParamsFor(AssistantState s, uint32_t nowMs, uint32_t sinceMs, int ampPct) {
+// --- face skins (v1.16.0): pure registry + name mapping -------------------
+
+const char* faceSkinName(int skin) {
+  switch (skin) {
+    case FACE_SKIN_DOT:   return "dot";
+    case FACE_SKIN_CHIBI: return "chibi";
+    case FACE_SKIN_EMOJI: return "emoji";
+    default:              return "?";
+  }
+}
+
+int faceSkinIndexForName(const char* name) {
+  if (!name) return -1;
+  if (strcmp(name, "dot") == 0)   return FACE_SKIN_DOT;
+  if (strcmp(name, "chibi") == 0) return FACE_SKIN_CHIBI;
+  if (strcmp(name, "emoji") == 0) return FACE_SKIN_EMOJI;
+  return -1;   // unknown — caller keeps the current skin
+}
+
+int faceSkinNextIndex(int skin) {
+  if (skin < 0) skin = 0;             // defensive: wrap any out-of-range input
+  return (skin + 1) % kFaceSkinCount;
+}
+
+FaceParams faceParamsFor(AssistantState s, uint32_t nowMs, uint32_t sinceMs, int ampPct, bool sad) {
   FaceParams p;
   p.accent      = faceAccentForTier(0);        // default LOW; glue overrides
   p.eyeOpenPct  = blinkEye(nowMs);
   p.listening   = (s == ST_LISTEN);
   p.thinkPct    = 0;
   p.breathePct  = 20 + triangle(nowMs, 120) / 10;   // ~20..32 gentle body swell
+
+  // (v1.16.0) mood + gaze — the shared expressive guide every skin renders.
+  p.mood = FACE_CALM;
+  p.gazeDx = 0;
+  p.gazeDy = 0;
+  switch (s) {
+    case ST_SPEAK:
+      p.mood = FACE_TALK;
+      p.gazeDy = 1;                              // looks slightly down at "you"
+      break;
+    case ST_LISTEN:
+      p.mood = FACE_ALERT;
+      break;
+    case ST_THINK:
+      p.mood = FACE_THINK;
+      p.gazeDx = 2; p.gazeDy = -2;               // eyes up-right (thinking)
+      break;
+    default:                                     // ST_IDLE
+      // Pupils drift lazily: x steps -3..3 every 800 ms, y -1..1 every 2.4 s.
+      p.gazeDx = (int)((nowMs / 800u) % 7u) - 3;
+      p.gazeDy = (int)((nowMs / 2400u) % 3u) - 1;
+      break;
+  }
+  if (sad) {
+    p.mood = FACE_SAD;
+    p.gazeDx = 0;
+    p.gazeDy = 2;                                // eyes droop down
+  }
 
   switch (s) {
     case ST_SPEAK:

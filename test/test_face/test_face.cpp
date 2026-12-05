@@ -116,6 +116,81 @@ void test_params_default_accent_low(void) {
   TEST_ASSERT_EQUAL_UINT8(120, p.accent.b);
 }
 
+// --- (v1.16.0) mood per state ---
+void test_mood_maps_state(void) {
+  TEST_ASSERT_EQUAL(FACE_CALM,  faceParamsFor(ST_IDLE,  0, 0, 0).mood);
+  TEST_ASSERT_EQUAL(FACE_ALERT, faceParamsFor(ST_LISTEN, 0, 0, 0).mood);
+  TEST_ASSERT_EQUAL(FACE_THINK, faceParamsFor(ST_THINK, 0, 0, 0).mood);
+  TEST_ASSERT_EQUAL(FACE_TALK,  faceParamsFor(ST_SPEAK, 0, 0, 0).mood);
+}
+
+void test_mood_sad_override(void) {
+  FaceParams p = faceParamsFor(ST_THINK, 0, 0, 0, true);   // sad wins over any state
+  TEST_ASSERT_EQUAL(FACE_SAD, p.mood);
+  TEST_ASSERT_EQUAL(FACE_CALM, faceParamsFor(ST_IDLE, 0, 0, 0, false).mood);
+}
+
+void test_gaze_by_state(void) {
+  // THINK looks up-right; SPEAK looks down (at you); LISTEN centres.
+  FaceParams th = faceParamsFor(ST_THINK, 0, 0, 0);
+  FaceParams sp = faceParamsFor(ST_SPEAK, 0, 0, 0);
+  FaceParams li = faceParamsFor(ST_LISTEN, 0, 0, 0);
+  TEST_ASSERT_EQUAL(2,  th.gazeDx);
+  TEST_ASSERT_EQUAL(-2, th.gazeDy);
+  TEST_ASSERT_EQUAL(0,  sp.gazeDx);
+  TEST_ASSERT_EQUAL(1,  sp.gazeDy);
+  TEST_ASSERT_EQUAL(0,  li.gazeDx);
+  TEST_ASSERT_EQUAL(0,  li.gazeDy);
+}
+
+void test_gaze_idle_drifts_deterministically(void) {
+  // Idle gazes step through -3..3 (x, every 800 ms) and -1..1 (y, every 2.4 s).
+  FaceParams a = faceParamsFor(ST_IDLE, 0,      0, 0);
+  FaceParams b = faceParamsFor(ST_IDLE, 800,    0, 0);
+  FaceParams c = faceParamsFor(ST_IDLE, 1600,   0, 0);
+  FaceParams y1 = faceParamsFor(ST_IDLE, 2400,  0, 0);   // y steps +1 every 2.4 s
+  FaceParams y2 = faceParamsFor(ST_IDLE, 4800,  0, 0);
+  TEST_ASSERT_EQUAL(-3, a.gazeDx);
+  TEST_ASSERT_EQUAL(-1, a.gazeDy);                        // drift starts at -1
+  TEST_ASSERT_EQUAL(-2, b.gazeDx);
+  TEST_ASSERT_EQUAL(-1, c.gazeDx);
+  TEST_ASSERT_EQUAL(0,  y1.gazeDy);
+  TEST_ASSERT_EQUAL(1,  y2.gazeDy);
+  TEST_ASSERT(a.gazeDx >= -3 && a.gazeDx <= 3);
+  TEST_ASSERT(a.gazeDy >= -1 && a.gazeDy <= 1);
+}
+
+void test_gaze_sad_droops(void) {
+  FaceParams p = faceParamsFor(ST_IDLE, 0, 0, 0, true);
+  TEST_ASSERT_EQUAL(0, p.gazeDx);
+  TEST_ASSERT_EQUAL(2, p.gazeDy);
+}
+
+// --- (v1.16.0) skin registry ---
+void test_skin_names(void) {
+  TEST_ASSERT_EQUAL_STRING("dot",   faceSkinName(FACE_SKIN_DOT));
+  TEST_ASSERT_EQUAL_STRING("chibi", faceSkinName(FACE_SKIN_CHIBI));
+  TEST_ASSERT_EQUAL_STRING("emoji", faceSkinName(FACE_SKIN_EMOJI));
+  TEST_ASSERT_EQUAL_STRING("?",     faceSkinName(7));     // defensive
+  TEST_ASSERT_EQUAL_STRING("?",     faceSkinName(-1));
+}
+
+void test_skin_index_for_name(void) {
+  TEST_ASSERT_EQUAL(FACE_SKIN_DOT,   faceSkinIndexForName("dot"));
+  TEST_ASSERT_EQUAL(FACE_SKIN_CHIBI, faceSkinIndexForName("chibi"));
+  TEST_ASSERT_EQUAL(FACE_SKIN_EMOJI, faceSkinIndexForName("emoji"));
+  TEST_ASSERT_EQUAL(-1,              faceSkinIndexForName("blob"));
+  TEST_ASSERT_EQUAL(-1,              faceSkinIndexForName(nullptr));
+  TEST_ASSERT_EQUAL(-1,              faceSkinIndexForName(""));
+}
+
+void test_skin_next_wraps(void) {
+  TEST_ASSERT_EQUAL(FACE_SKIN_CHIBI, faceSkinNextIndex(FACE_SKIN_DOT));
+  TEST_ASSERT_EQUAL(FACE_SKIN_EMOJI, faceSkinNextIndex(FACE_SKIN_CHIBI));
+  TEST_ASSERT_EQUAL(FACE_SKIN_DOT,   faceSkinNextIndex(FACE_SKIN_EMOJI));
+  TEST_ASSERT_EQUAL(FACE_SKIN_CHIBI, faceSkinNextIndex(99));   // wraps from 0
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_accent_tiers);
@@ -131,5 +206,13 @@ int main(int, char**) {
   RUN_TEST(test_listen_flag_false_elsewhere);
   RUN_TEST(test_think_mouth_closed_and_sweep);
   RUN_TEST(test_params_default_accent_low);
+  RUN_TEST(test_mood_maps_state);
+  RUN_TEST(test_mood_sad_override);
+  RUN_TEST(test_gaze_by_state);
+  RUN_TEST(test_gaze_idle_drifts_deterministically);
+  RUN_TEST(test_gaze_sad_droops);
+  RUN_TEST(test_skin_names);
+  RUN_TEST(test_skin_index_for_name);
+  RUN_TEST(test_skin_next_wraps);
   return UNITY_END();
 }

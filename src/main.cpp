@@ -35,6 +35,8 @@
 #include "multipart.h"         // S3: multipart/form-data upload body layout
 #include "state_machine.h"
 #include "face.h"               // Phase 2 Avatar: pure FaceParams -> LVGL widget
+#include "face_chibi_art.h"     // v1.16.0 CHIBI skin: 20x20 sprite frames (own art)
+#include "face_emoji_art.h"     // v1.16.0 EMOJI skin: generated sprites (optional)
 #include "transcript.h"
 #include "uri.h"               // S3: request-target splitter (TLS vs plain)
 #include "wav.h"
@@ -247,7 +249,9 @@ void logLine(const char* tag, const char* msg);
 
 // Phase 2 Avatar (ROADMAP-face.md): the LVGL face widget is created at the end
 // of createUi() and refreshed by the faceCb lv_timer — forward-declared because
-// createUi() is defined before createFace()/faceCb() appear below.
+// createUi() is defined before createFace()/faceCb() appear below. (v1.16.0)
+// faceCycleSkin is likewise called from onButtonRelease (defined earlier).
+void faceCycleSkin();
 void createFace(void);
 void faceCb(lv_timer_t* t);
 
@@ -287,26 +291,45 @@ static lv_color_t* allocLvDrawBuf(void) {
 }
 
 // --- UI objects ---
+// (v1.16.0) FULL-SCREEN FACE MODE: the dashboard chrome (title/clock/battery/
+// status/chat) is deliberately NO LONGER CREATED — the screen is a single black
+// background + the face, plus the AI-error banner. These globals stay NULL by
+// design; every mutation path already guards with `if (label)`.
 static lv_obj_t* scr         = NULL;
-static lv_obj_t* clockLabel  = NULL;
-static lv_obj_t* dayLabel    = NULL;
-static lv_obj_t* battLabel   = NULL;
-static lv_obj_t* statusLabel = NULL;
-static lv_obj_t* chatCont    = NULL;   // S4: scrollable chat panel
-static lv_obj_t* chatLabel   = NULL;   // S4: wrapped transcript text inside chatCont
-static lv_obj_t* netSubLabel = NULL;   // S3: shows WiFi/IP/clock state
+static lv_obj_t* clockLabel  = NULL;   // face mode: not created
+static lv_obj_t* dayLabel    = NULL;   // face mode: not created
+static lv_obj_t* battLabel   = NULL;   // face mode: not created
+static lv_obj_t* statusLabel = NULL;   // face mode: not created
+static lv_obj_t* chatCont    = NULL;   // face mode: not created (transcript ring still works)
+static lv_obj_t* chatLabel   = NULL;   // face mode: not created
+static lv_obj_t* netSubLabel = NULL;   // face mode: not created
 static lv_obj_t* warnLabel   = NULL;   // S6: AI-error warning banner (flashes, auto-hides)
 
-// Phase 2 Avatar (ROADMAP-face.md): the procedural LVGL face lives on the right
-// half of the screen (the chat panel owns the left half). The faceCb lv_timer
-// (~40 ms) feeds each widget from the pure src/face.h FaceParams each frame.
-static lv_obj_t* faceCont  = NULL;    // head card (rounded rect, accent border)
-static lv_obj_t* faceEyeL  = NULL;    // blink via height
-static lv_obj_t* faceEyeR  = NULL;
-static lv_obj_t* faceMouth = NULL;    // opens with playback amplitude (SPEAK)
-static lv_obj_t* faceEarL  = NULL;    // LISTEN: "ears" highlight
-static lv_obj_t* faceEarR  = NULL;
-static lv_obj_t* faceThink = NULL;    // THINK: sweeping ring (lv_arc spinner)
+// Phase 2 Avatar (ROADMAP-face.md) — v1.16.0: THREE interchangeable skins.
+//
+//   DOT    geometric kawaii — arcs/lines/lines, zero assets
+//   CHIBI  20x20 pixel friend, painted on an lv_canvas in PSRAM (own art)
+//   EMOJI  Xiaozhi-style emotion sprites (lv_img + generated art, optional)
+//
+// All three render the same pure src/face.h FaceParams; `face <skin>` or a
+// BOOT tap switches live (persisted in NVS key "fc"). faceCb (~40 ms) updates
+// only the ACTIVE skin's widgets.
+static int g_faceSkin = FACE_SKIN_CHIBI;   // default: our own art, zero licence
+// --- DOT skin widgets ---
+static lv_obj_t* faceEyeL       = NULL;    // capsule eye (blink = shrink height)
+static lv_obj_t* faceEyeR       = NULL;
+static lv_obj_t* faceEyeGlintL  = NULL;    // white glint dot on the eye
+static lv_obj_t* faceEyeGlintR  = NULL;
+static lv_obj_t* faceMouthArc   = NULL;    // smile / frown arc
+static lv_obj_t* faceMouthBar   = NULL;    // flat / open mouth bar (TALK)
+static lv_obj_t* faceEarDots[6] = { NULL };// LISTEN orbit dots
+static lv_obj_t* faceThink      = NULL;    // THINK: sweeping ring (lv_arc spinner)
+// --- CHIBI skin widgets ---
+static lv_obj_t*   chibiCanvas  = NULL;
+static lv_color_t* chibiBuf     = NULL;    // 160x160 RGB565 in PSRAM (session-owned)
+static int         chibiPainted = -1;      // last frame idx painted (=repaint trigger)
+// --- EMOJI skin widgets ---
+static lv_obj_t* emojiImg       = NULL;    // single lv_img, src swapped per mood
 static FaceColor g_faceAccent  = { 90, 220, 120 };  // last-applied accent (for blending)
 static uint32_t  g_faceStateAt = 0;    // millis() when the current state began (sinceMs)
 static AssistantState g_facePrev = ST_IDLE;
@@ -939,6 +962,9 @@ static void aiConfigLoad() {
   // disabled) survives a reboot instead of silently reverting to the default.
   if (p.isKey("dh")) { s = p.getString("dh", ""); strlcpy(g_ttsHint, s.c_str(), sizeof(g_ttsHint)); }
   g_spkVolume = p.getInt("vl", g_spkVolume);   if (g_spkVolume < 0 || g_spkVolume > 100) g_spkVolume = 90;
+  // (v1.16.0) persisted face skin ("fc"); invalid stored values fall back.
+  g_faceSkin = p.getInt("fc", FACE_SKIN_CHIBI);
+  if (g_faceSkin < 0 || g_faceSkin >= kFaceSkinCount) g_faceSkin = FACE_SKIN_CHIBI;
   p.end();
 }
 
@@ -963,6 +989,7 @@ static void aiConfigSave() {
   p.putString("post", g_postUrl);
   p.putString("dh",   g_ttsHint);
   p.putInt("vl",      g_spkVolume);
+  p.putInt("fc",      g_faceSkin);    // (v1.16.0) face skin
   p.end();
 }
 
@@ -1627,8 +1654,8 @@ void onButtonPress() {
 void onButtonRelease(uint32_t heldMs) {
   const uint32_t now = millis();
   SmEffect eff = smRelease(g_sm, heldMs, now);
-  if (eff == EF_CHAT_SCROLL_UP) {           // short tap in IDLE -> scroll chat
-    chatPageUp();
+  if (eff == EF_CHAT_SCROLL_UP) {           // short tap in IDLE -> next face skin
+    faceCycleSkin();                        // (v1.16.0: tap = A/B the face skins)
   } else if (eff == EF_RECORD_DONE) {       // PTT release -> finish recording
     char msg[48];
     snprintf(msg, sizeof(msg), "released after %lu ms", heldMs);
@@ -1660,166 +1687,269 @@ void createUi(void) {
   scr = lv_obj_create(NULL);
   lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
 
-  // --- compact header ---
-  lv_obj_t* title = lv_label_create(scr);
-  lv_label_set_text(title, "ESP32 personal assistant");
-  lv_obj_set_style_text_font(title, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(title, lv_color_white(), 0);
-  lv_obj_align(title, LV_ALIGN_TOP_LEFT, 6, 4);
+  // (v1.16.0) FULL-SCREEN FACE MODE — the black background + the face is the
+  // whole UI (user: "simple entire black background and just a face on the
+  // screen"). No title / clock / battery / status / chat chrome is created.
+  // Everything the dashboard used to show stays reachable over serial (`info`,
+  // `batt`, `log`, the on-board ring) — the chip is now a face, not a screen
+  // of widgets.
 
-  netSubLabel = lv_label_create(scr);
-  lv_label_set_text(netSubLabel, "S6 AI pipeline | booting...");
-  lv_obj_set_style_text_font(netSubLabel, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(netSubLabel, lv_color_make(128, 128, 128), 0);
-  lv_obj_align(netSubLabel, LV_ALIGN_TOP_RIGHT, -6, 6);
-
-  statusLabel = lv_label_create(scr);
-  lv_label_set_text_fmt(statusLabel, "state: IDLE | %s", fwVersionShort());  // dev rule 4
-  lv_obj_set_style_text_font(statusLabel, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(statusLabel, lv_color_make(0, 255, 0), 0);
-  lv_obj_align(statusLabel, LV_ALIGN_TOP_LEFT, 6, 28);
-
-  clockLabel = lv_label_create(scr);
-  lv_label_set_text(clockLabel, "00:00:00");
-  lv_obj_set_style_text_font(clockLabel, &lv_font_montserrat_20, 0);
-  lv_obj_set_style_text_color(clockLabel, lv_color_make(80, 220, 255), 0);
-  lv_obj_align(clockLabel, LV_ALIGN_TOP_RIGHT, -6, 26);
-
-  dayLabel = lv_label_create(scr);
-  lv_label_set_text(dayLabel, "up day 0");
-  lv_obj_set_style_text_font(dayLabel, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(dayLabel, lv_color_white(), 0);
-  lv_obj_align(dayLabel, LV_ALIGN_TOP_LEFT, 6, 46);
-
-  battLabel = lv_label_create(scr);
-  lv_label_set_text(battLabel, "batt: -- %");
-  lv_obj_set_style_text_font(battLabel, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(battLabel, lv_color_make(255, 220, 0), 0);
-  lv_obj_align(battLabel, LV_ALIGN_TOP_RIGHT, -6, 46);
-
-  // --- S4 chat panel: scrollable container holding the wrapped transcript ---
-  // (v1.15.0, Avatar) narrowed to the LEFT half so the procedural face owns the
-  // right half of the screen. Still scrollable; wraps within 150 px.
-  chatCont = lv_obj_create(scr);
-  lv_obj_set_pos(chatCont, 4, 64);
-  lv_obj_set_size(chatCont, 150, 150);
-  lv_obj_set_style_bg_color(chatCont, lv_color_make(8, 10, 12), 0);
-  lv_obj_set_style_border_color(chatCont, lv_color_make(45, 50, 58), 0);
-  lv_obj_set_style_border_width(chatCont, 1, 0);
-  lv_obj_set_style_radius(chatCont, 0, 0);
-  lv_obj_set_style_pad_all(chatCont, 4, 0);
-  lv_obj_set_scroll_dir(chatCont, LV_DIR_VER);
-  lv_obj_set_scrollbar_mode(chatCont, LV_SCROLLBAR_MODE_OFF);
-
-  chatLabel = lv_label_create(chatCont);
-  lv_label_set_long_mode(chatLabel, LV_LABEL_LONG_WRAP);
-  lv_obj_set_width(chatLabel, lv_pct(100));
-  lv_label_set_text(chatLabel, "chat: -");
-  lv_obj_set_style_text_font(chatLabel, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(chatLabel, lv_color_make(200, 200, 200), 0);
-  lv_obj_set_style_text_line_space(chatLabel, 4, 0);
-
-  // S6: AI-error warning banner — a red bar over the chat top that flashes for
-  // ~1.5 s, stays solid until WARN_FLASH_MS, then auto-hides. Created after the
-  // chat panel so it draws on top while visible.
+  // S6: AI-error warning banner — the ONLY non-face element. A red bar across
+  // the top that flashes for ~1.5 s then stays solid until WARN_FLASH_MS, and
+  // the face itself turns sad while it is visible (faceCb reads g_warnUntil).
   warnLabel = lv_label_create(scr);
-  lv_obj_set_pos(warnLabel, 4, 64);
-  lv_obj_set_size(warnLabel, 150, 24);
+  lv_obj_set_size(warnLabel, TFT_W, 26);
   lv_obj_set_style_bg_color(warnLabel, lv_color_make(130, 0, 0), 0);
   lv_obj_set_style_text_color(warnLabel, lv_color_white(), 0);
   lv_obj_set_style_text_font(warnLabel, &lv_font_montserrat_14, 0);
   lv_obj_set_style_pad_all(warnLabel, 4, 0);
   lv_obj_set_style_border_color(warnLabel, lv_color_make(255, 110, 110), 0);
   lv_obj_set_style_border_width(warnLabel, 1, 0);
+  lv_obj_align(warnLabel, LV_ALIGN_TOP_MID, 0, 2);
   lv_label_set_long_mode(warnLabel, LV_LABEL_LONG_DOT);   // clip + "..." if too long
   lv_obj_add_flag(warnLabel, LV_OBJ_FLAG_HIDDEN);          // hidden until an AI error
-
-  lv_obj_t* hint = lv_label_create(scr);
-  lv_label_set_text(hint, "BOOT: tap = scroll chat | hold = talk | serial: help");
-  lv_obj_set_style_text_font(hint, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(hint, lv_color_make(128, 128, 128), 0);
-  lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -4);
 
   createFace();
 }
 
 // ------------------------------------------------------------------
-// Phase 2 Avatar (ROADMAP-face.md): the procedural LVGL face on the RIGHT half.
-// Geometry is anchored to FACE_CX/FACE_CY inside a 150x150 zone (x 162..312,
-// y 66..216). Each widget is (re)styled every frame by faceCb from src/face.h.
+// Phase 2 Avatar (ROADMAP-face.md) — v1.16.0: THREE skins over ONE pure
+// FaceParams. Full-screen black; the face zone is the whole 320x240 panel
+// (centred ~160,120). See faceApplySkin()/createFace() below.
 // ------------------------------------------------------------------
-#define FACE_CX 237
-#define FACE_CY 140
+#define FACE_CX 160
+#define FACE_CY 120
 
 static void faceSetColor(lv_obj_t* o, FaceColor c) {
   lv_obj_set_style_bg_color(o, lv_color_make(c.r, c.g, c.b), 0);
   lv_obj_set_style_border_color(o, lv_color_make(c.r, c.g, c.b), 0);
 }
+// ===FACE_SKINS_INSERT===
+static void faceSetHidden(lv_obj_t* o, bool hide) {
+  if (!o) return;
+  if (hide) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+  else      lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
+}
+
+// A solid filled circle widget (radius = half the given diameter).
+static lv_obj_t* dotCircle(lv_coord_t x, lv_coord_t y, lv_coord_t d, lv_color_t c) {
+  lv_obj_t* o = lv_obj_create(scr);
+  lv_obj_set_pos(o, x, y);
+  lv_obj_set_size(o, d, d);
+  lv_obj_set_style_radius(o, d / 2, 0);
+  lv_obj_set_style_bg_color(o, c, 0);
+  lv_obj_set_style_border_width(o, 0, 0);
+  lv_obj_set_style_pad_all(o, 0, 0);
+  return o;
+}
+
+// --- CHIBI: paint a 20x20 sprite frame x8 onto the canvas (glue) -----------
+// Role chars -> colours: '.'=black(bg), '#'=face, '@'/ '='=dark,
+// 'o'=glint, 'b'=blush, anything else ('m','e','*','g') = accent.
+static void chibiPaintFrame(int frame, FaceColor accent) {
+  if (!chibiCanvas || frame < 0 || frame >= kChibiFrameCount || !chibiBuf) return;
+  const lv_color_t face  = lv_color_make(240, 236, 226);   // cream
+  const lv_color_t dark  = lv_color_make(52, 48, 62);      // pupils / lids
+  const lv_color_t blush = lv_color_make(255, 170, 170);
+  const lv_color_t glint = lv_color_white();
+  const lv_color_t acc   = lv_color_make(accent.r, accent.g, accent.b);
+  const char* const* rows = kChibiFrames[frame];
+
+  lv_draw_rect_dsc_t rect;
+  lv_draw_rect_dsc_init(&rect);
+  rect.bg_opa = LV_OPA_COVER;
+  rect.border_opa = LV_OPA_TRANSP;
+
+  // Background pass: black for every cell (clears stale pixels).
+  rect.bg_color = lv_color_black();
+  for (int py = 0; py < kChibiH; py++)
+    for (int px = 0; px < kChibiW; px++)
+      lv_canvas_draw_rect(chibiCanvas, px * 8, py * 8, 8, 8, &rect);
+
+  // Sprite pass: one 8x8 block per non-transparent cell.
+  for (int py = 0; py < kChibiH; py++) {
+    const char* row = rows[py];
+    for (int px = 0; px < kChibiW; px++) {
+      const char c = row[px];
+      if (c == '.') continue;
+      switch (c) {
+        case '#': rect.bg_color = face;  break;
+        case '@': rect.bg_color = dark;  break;
+        case '=': rect.bg_color = dark;  break;   // eyelid = same dark tone
+        case 'o': rect.bg_color = glint; break;
+        case 'b': rect.bg_color = blush; break;
+        default:  rect.bg_color = acc;   break;   // 'm','e','*','g' -> accent
+      }
+      lv_canvas_draw_rect(chibiCanvas, px * 8, py * 8, 8, 8, &rect);
+    }
+  }
+  chibiPainted = frame;
+}
+
+// --- CHIBI: the frame the current FaceParams calls for ----------------------
+static int chibiFrameFor(const FaceParams& p) {
+  switch (p.mood) {
+    case FACE_TALK:
+      // Mouth opens with playback energy: small smile below the threshold,
+      // jaw wide when the SPEAK peak is high (same amp that drives DOT mouth).
+      return (p.mouthOpenPct >= 30) ? CHIBI_FRAME_SPEAK2 : CHIBI_FRAME_SPEAK1;
+    case FACE_ALERT: return CHIBI_FRAME_LISTEN;
+    case FACE_THINK: return CHIBI_FRAME_THINK;
+    case FACE_SAD:   return CHIBI_FRAME_SAD;
+    default:         // CALM (IDLE): blink on the periodic eye-closure
+      return (p.eyeOpenPct < 80) ? CHIBI_FRAME_BLINK : CHIBI_FRAME_IDLE;
+  }
+}
+// ===CHUNK2===
+// ------------------------------------------------------------------
+// Face-skin availability: the EMOJI skin needs GENERATED art (the converter
+// tools/face_emoji_gen.py). Without it the skin is listed but refuses to
+// activate — serial says how to generate it. DOT + CHIBI are always available
+// (zero assets, own pixel art).
+// ------------------------------------------------------------------
+static bool faceEmojiArtReady() {
+#if FACE_EMOJI_READY
+  return true;
+#else
+  return false;
+#endif
+}
+
+static void faceApplySkin(int skin) {
+  if (skin < 0 || skin >= kFaceSkinCount) skin = FACE_SKIN_CHIBI;
+  if (skin == FACE_SKIN_EMOJI && !faceEmojiArtReady()) {
+    logLine("FACE", "emoji skin needs generated art - run tools/face_emoji_gen.py");
+    return;                                   // keep the current skin
+  }
+  g_faceSkin = skin;
+  const bool dot   = (skin == FACE_SKIN_DOT);
+  const bool chibi = (skin == FACE_SKIN_CHIBI);
+  const bool emoji = (skin == FACE_SKIN_EMOJI);
+  faceSetHidden(faceEyeL,      !dot);
+  faceSetHidden(faceEyeR,      !dot);
+  faceSetHidden(faceEyeGlintL, !dot);
+  faceSetHidden(faceEyeGlintR, !dot);
+  faceSetHidden(faceMouthArc,  !dot);
+  faceSetHidden(faceMouthBar,  !dot);
+  faceSetHidden(faceThink,     !dot);
+  for (int i = 0; i < 6; i++) faceSetHidden(faceEarDots[i], !dot);
+  faceSetHidden(chibiCanvas,   !chibi);
+  faceSetHidden(emojiImg,      !emoji);
+  char m[48];
+  snprintf(m, sizeof(m), "face skin = %s", faceSkinName(g_faceSkin));
+  logLine("FACE", m);
+}
+
+// BOOT tap while IDLE: cycle to the next available skin (hardware A/B).
+void faceCycleSkin() {
+  int next = faceSkinNextIndex(g_faceSkin);
+  while (next == FACE_SKIN_EMOJI && !faceEmojiArtReady())
+    next = faceSkinNextIndex(next);           // skip emoji when art isn't built
+  faceApplySkin(next);
+  aiConfigSave();                             // remember the choice across reboots
+}
+
+// `face` | `face <dot|chibi|emoji>` (v1.16.0) — live skin switch, NVS-persisted.
+void runFaceCmd(const char* v) {
+  if (!v || !v[0]) {
+    Serial.printf("face skin: %s (%s | %s | %s)\n", faceSkinName(g_faceSkin),
+                  faceSkinName(FACE_SKIN_DOT), faceSkinName(FACE_SKIN_CHIBI),
+                  faceSkinName(FACE_SKIN_EMOJI));
+    return;
+  }
+  const int skin = faceSkinIndexForName(v);
+  if (skin < 0) { logLine("FACE", "unknown skin (try dot | chibi | emoji)"); return; }
+  if (skin == FACE_SKIN_EMOJI && !faceEmojiArtReady()) {
+    logLine("FACE", "emoji skin needs generated art - run tools/face_emoji_gen.py");
+    return;
+  }
+  faceApplySkin(skin);
+  aiConfigSave();
+}
+// ===CHUNK3===
+// LISTEN orbit-dot offsets (hexagon of radius 100 around FACE_CX/FACE_CY).
+static const lv_coord_t kDotOrbit[6][2] = {
+  { 87, 50 }, { 0, 100 }, { -87, 50 }, { -87, -50 }, { 0, -100 }, { 87, -50 }
+};
 
 void createFace(void) {
-  // Head card: rounded square, dark face, accent border.
-  faceCont = lv_obj_create(scr);
-  lv_obj_set_pos(faceCont, FACE_CX - 50, FACE_CY - 58);
-  lv_obj_set_size(faceCont, 100, 116);
-  lv_obj_set_style_radius(faceCont, 50, 0);
-  lv_obj_set_style_bg_color(faceCont, lv_color_make(18, 20, 28), 0);
-  lv_obj_set_style_border_width(faceCont, 2, 0);
-  lv_obj_set_style_border_color(faceCont, lv_color_make(90, 220, 120), 0);
-  lv_obj_set_style_pad_all(faceCont, 0, 0);
-  lv_obj_set_scrollbar_mode(faceCont, LV_SCROLLBAR_MODE_OFF);
+  // ---- DOT skin: geometric kawaii (just the face on black, no card) ----
+  const lv_color_t eyeCol   = lv_color_make(52, 48, 62);   // warm dark eyes
+  const lv_color_t glintCol = lv_color_white();
+  const lv_color_t accCol   = lv_color_make(90, 220, 120);
+  faceEyeL = dotCircle(FACE_CX - 65, FACE_CY - 36, 44, eyeCol);
+  faceEyeR = dotCircle(FACE_CX + 21, FACE_CY - 36, 44, eyeCol);
+  faceEyeGlintL = dotCircle(FACE_CX - 60, FACE_CY - 32, 12, glintCol);
+  faceEyeGlintR = dotCircle(FACE_CX + 26, FACE_CY - 32, 12, glintCol);
 
-  // Eyes: two vertical rounded bars; blink = height shrinks to a thin line.
-  faceEyeL = lv_obj_create(scr);
-  lv_obj_set_style_radius(faceEyeL, 6, 0);
-  lv_obj_set_style_bg_color(faceEyeL, lv_color_make(225, 230, 240), 0);
-  lv_obj_set_style_border_width(faceEyeL, 0, 0);
-  lv_obj_set_style_pad_all(faceEyeL, 0, 0);
-  lv_obj_set_size(faceEyeL, 16, 18);
+  // Mouth: one lv_arc (smile = bottom half, frown = top half) + a bar for the
+  // flat / talking mouth; exactly one is visible per mood (faceDotUpdate).
+  faceMouthArc = lv_arc_create(scr);
+  lv_obj_set_pos(faceMouthArc, FACE_CX - 32, FACE_CY + 12);
+  lv_obj_set_size(faceMouthArc, 64, 64);
+  lv_arc_set_bg_angles(faceMouthArc, 205, 335);          // smile through 270
+  lv_arc_set_value(faceMouthArc, 100);
+  lv_obj_set_style_arc_width(faceMouthArc, 10, 0);
+  lv_obj_set_style_arc_rounded(faceMouthArc, true, 0);
+  lv_obj_set_style_arc_color(faceMouthArc, accCol, LV_PART_MAIN);
+  lv_obj_set_style_arc_color(faceMouthArc, accCol, LV_PART_INDICATOR);
+  faceMouthBar = lv_obj_create(scr);
+  lv_obj_set_pos(faceMouthBar, FACE_CX - 22, FACE_CY + 30);
+  lv_obj_set_size(faceMouthBar, 44, 6);
+  lv_obj_set_style_radius(faceMouthBar, 3, 0);
+  lv_obj_set_style_bg_color(faceMouthBar, accCol, 0);
+  lv_obj_set_style_border_width(faceMouthBar, 0, 0);
+  lv_obj_set_style_pad_all(faceMouthBar, 0, 0);
+  faceSetHidden(faceMouthBar, true);
 
-  faceEyeR = lv_obj_create(scr);
-  lv_obj_set_style_radius(faceEyeR, 6, 0);
-  lv_obj_set_style_bg_color(faceEyeR, lv_color_make(225, 230, 240), 0);
-  lv_obj_set_style_border_width(faceEyeR, 0, 0);
-  lv_obj_set_style_pad_all(faceEyeR, 0, 0);
-  lv_obj_set_size(faceEyeR, 16, 18);
+  // LISTEN: six small orbit dots (a soft listening halo).
+  for (int i = 0; i < 6; i++) {
+    const lv_coord_t cx = FACE_CX + kDotOrbit[i][0] - 6;
+    const lv_coord_t cy = FACE_CY + kDotOrbit[i][1] - 6;
+    faceEarDots[i] = dotCircle(cx, cy, 12, accCol);
+    faceSetHidden(faceEarDots[i], true);
+  }
 
-  // Mouth: a horizontal rounded bar; opens tall during SPEAK (amplitude).
-  faceMouth = lv_obj_create(scr);
-  lv_obj_set_style_radius(faceMouth, 8, 0);
-  lv_obj_set_style_bg_color(faceMouth, lv_color_make(90, 220, 120), 0);
-  lv_obj_set_style_border_width(faceMouth, 0, 0);
-  lv_obj_set_style_pad_all(faceMouth, 0, 0);
-  lv_obj_set_size(faceMouth, 40, 6);
-
-  // Ears: attach at the head sides; shown (accent) only while LISTEN.
-  faceEarL = lv_obj_create(scr);
-  lv_obj_set_style_radius(faceEarL, 4, 0);
-  lv_obj_set_style_bg_color(faceEarL, lv_color_make(90, 220, 120), 0);
-  lv_obj_set_style_border_width(faceEarL, 0, 0);
-  lv_obj_set_style_pad_all(faceEarL, 0, 0);
-  lv_obj_set_size(faceEarL, 14, 30);
-  lv_obj_add_flag(faceEarL, LV_OBJ_FLAG_HIDDEN);
-
-  faceEarR = lv_obj_create(scr);
-  lv_obj_set_style_radius(faceEarR, 4, 0);
-  lv_obj_set_style_bg_color(faceEarR, lv_color_make(90, 220, 120), 0);
-  lv_obj_set_style_border_width(faceEarR, 0, 0);
-  lv_obj_set_style_pad_all(faceEarR, 0, 0);
-  lv_obj_set_size(faceEarR, 14, 30);
-  lv_obj_add_flag(faceEarR, LV_OBJ_FLAG_HIDDEN);
-
-  // THINK ring: an lv_arc sweeping 0..thinkPct around the head, accent coloured.
+  // THINK: a big sweeping ring around the face (accent-coloured).
   faceThink = lv_arc_create(scr);
-  lv_obj_set_pos(faceThink, FACE_CX - 60, FACE_CY - 69);
-  lv_obj_set_size(faceThink, 120, 138);
-  lv_arc_set_rotation(faceThink, 0);
+  lv_obj_set_pos(faceThink, FACE_CX - 115, FACE_CY - 115);
+  lv_obj_set_size(faceThink, 230, 230);
   lv_arc_set_bg_angles(faceThink, 0, 360);
   lv_arc_set_value(faceThink, 0);
-  lv_obj_set_style_arc_width(faceThink, 3, 0);
-  lv_obj_set_style_arc_color(faceThink, lv_color_make(90, 220, 120), LV_PART_MAIN);
-  lv_obj_set_style_arc_color(faceThink, lv_color_make(90, 220, 120), LV_PART_INDICATOR);
+  lv_obj_set_style_arc_width(faceThink, 4, 0);
+  lv_obj_set_style_arc_color(faceThink, accCol, LV_PART_MAIN);
+  lv_obj_set_style_arc_color(faceThink, accCol, LV_PART_INDICATOR);
   lv_obj_set_style_arc_rounded(faceThink, true, 0);
-  lv_obj_add_flag(faceThink, LV_OBJ_FLAG_HIDDEN);
+  faceSetHidden(faceThink, true);
+
+  // ---- CHIBI skin: 160x160 canvas in PSRAM, repainted on frame change ----
+  const uint32_t canvasPx = 160u * 160u;
+  chibiBuf = (lv_color_t*)heap_caps_malloc(canvasPx * sizeof(lv_color_t), MALLOC_CAP_SPIRAM);
+  if (!chibiBuf) chibiBuf = (lv_color_t*)malloc(canvasPx * sizeof(lv_color_t));  // internal fallback
+  chibiCanvas = lv_canvas_create(scr);
+  lv_obj_set_pos(chibiCanvas, FACE_CX - 80, FACE_CY - 80);
+  lv_obj_set_size(chibiCanvas, 160, 160);
+  lv_obj_set_style_bg_opa(chibiCanvas, LV_OPA_TRANSP, 0);  // pixels ARE the pic
+  if (chibiBuf) {
+    lv_canvas_set_buffer(chibiCanvas, chibiBuf, 160, 160, LV_IMG_CF_TRUE_COLOR);
+    chibiPaintFrame(CHIBI_FRAME_IDLE, g_faceAccent);
+    const bool inPsram = ((uintptr_t)chibiBuf >= 0x3C000000u &&
+                          (uintptr_t)chibiBuf < 0x3E000000u);
+    char m[64];
+    snprintf(m, sizeof(m), "chibi skin: 160x160 canvas %s (51 KB)",
+             inPsram ? "PSRAM" : "internal RAM");
+    logLine("FACE", m);
+  }
+// ===CHUNK4===
+  // ---- EMOJI skin: one lv_img (only when the generated art exists) ----
+#if FACE_EMOJI_READY
+  emojiImg = lv_img_create(scr);
+  lv_obj_set_pos(emojiImg, FACE_CX - 96, FACE_CY - 96);
+  lv_img_set_zoom(emojiImg, 200);          // 96px art -> 192px on the 2.8" TFT
+  lv_img_set_src(emojiImg, &kEmojiIdle);
+#endif
+
+  faceApplySkin(g_faceSkin);
 }
 
 // ------------------------------------------------------------------
@@ -1879,12 +2009,106 @@ static void warnBlinkCb(lv_timer_t* t) {
 }
 
 // ------------------------------------------------------------------
-// Phase 2 Avatar: refresh the procedural face from src/face.h each frame.
+// Phase 2 Avatar: refresh the ACTIVE skin from src/face.h each frame.
 // Runs in the loop (via lv_timer_handler), same thread that mutates g_sm, so
 // reading g_sm.state here is single-threaded. The accent follows the effective
 // tier (spoken `g_jobModel` wins, else the armed `g_modelName`), blended so a
-// mid-session tier change fades instead of snapping.
+// mid-session tier change fades instead of snapping. An active AI-error banner
+// (g_warnUntil) also turns the face sad — the face IS the status display now.
 // ------------------------------------------------------------------
+
+// DOT skin: morph the discs + mouth + ring from the FaceParams each frame.
+static void faceDotUpdate(const FaceParams& p) {
+  const FaceColor& c = g_faceAccent;
+  const lv_coord_t kEyeH = 44;
+  // Blink: disc height shrinks (anchored at the bottom edge -> closes downward);
+  // gaze shifts the eyes a little in the look direction.
+  const lv_coord_t eh = (kEyeH * p.eyeOpenPct) / 100;
+  const lv_coord_t gx = p.gazeDx * 2;
+  const lv_coord_t eyeTop = FACE_CY - 36 + (kEyeH - eh) + p.gazeDy;
+  lv_obj_set_size(faceEyeL, 44, eh);
+  lv_obj_set_pos(faceEyeL, FACE_CX - 65 + gx, eyeTop);
+  lv_obj_set_size(faceEyeR, 44, eh);
+  lv_obj_set_pos(faceEyeR, FACE_CX + 21 + gx, eyeTop);
+  // Glints ride the eye tops.
+  lv_obj_set_pos(faceEyeGlintL, FACE_CX - 60 + gx, eyeTop + 4);
+  lv_obj_set_pos(faceEyeGlintR, FACE_CX + 26 + gx, eyeTop + 4);
+
+  // Mouth by mood: smile arc / frown arc / flat bar / amplitude-driven bar.
+  switch (p.mood) {
+    case FACE_CALM:
+      faceSetHidden(faceMouthArc, false);
+      faceSetHidden(faceMouthBar, true);
+      lv_arc_set_bg_angles(faceMouthArc, 205, 335);      // smile
+      lv_obj_set_style_arc_color(faceMouthArc, lv_color_make(c.r, c.g, c.b), LV_PART_MAIN);
+      lv_obj_set_style_arc_color(faceMouthArc, lv_color_make(c.r, c.g, c.b), LV_PART_INDICATOR);
+      break;
+    case FACE_SAD:
+      faceSetHidden(faceMouthArc, false);
+      faceSetHidden(faceMouthBar, true);
+      lv_arc_set_bg_angles(faceMouthArc, 25, 155);        // frown (top arc)
+      lv_obj_set_style_arc_color(faceMouthArc, lv_color_make(c.r, c.g, c.b), LV_PART_MAIN);
+      lv_obj_set_style_arc_color(faceMouthArc, lv_color_make(c.r, c.g, c.b), LV_PART_INDICATOR);
+      break;
+    case FACE_TALK:
+      faceSetHidden(faceMouthArc, true);
+      faceSetHidden(faceMouthBar, false);
+      lv_obj_set_size(faceMouthBar, 44, 6 + (p.mouthOpenPct * 26) / 100);  // 6..32
+      lv_obj_set_pos(faceMouthBar, FACE_CX - 22, FACE_CY + 22);
+      faceSetColor(faceMouthBar, c);
+      break;
+    default:                                              // ALERT / THINK
+      faceSetHidden(faceMouthArc, true);
+      faceSetHidden(faceMouthBar, false);
+      lv_obj_set_size(faceMouthBar, 44, 6);               // flat, ready / pressed
+      lv_obj_set_pos(faceMouthBar, FACE_CX - 22, FACE_CY + 30);
+      faceSetColor(faceMouthBar, c);
+      break;
+  }
+
+  // LISTEN: orbit dots appear (accent). THINK: the sweeping ring.
+  const bool listen = (p.mood == FACE_ALERT);
+  for (int i = 0; i < 6; i++) {
+    faceSetHidden(faceEarDots[i], !listen);
+    if (listen) faceSetColor(faceEarDots[i], c);
+  }
+  if (p.mood == FACE_THINK) {
+    faceSetHidden(faceThink, false);
+    lv_arc_set_value(faceThink, (int16_t)p.thinkPct);
+    lv_obj_set_style_arc_color(faceThink, lv_color_make(c.r, c.g, c.b), LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(faceThink, lv_color_make(c.r, c.g, c.b), LV_PART_MAIN);
+  } else {
+    faceSetHidden(faceThink, true);
+  }
+}
+
+// CHIBI skin: repaint the canvas ONLY when the sprite frame changes, then a
+// subtle breathing bob (peaks ~20..32 -> shift -2..+2 px) keeps it alive.
+static void chibiUpdate(const FaceParams& p) {
+  if (!chibiCanvas) return;
+  const int frame = chibiFrameFor(p);
+  if (frame != chibiPainted) chibiPaintFrame(frame, g_faceAccent);
+  lv_obj_set_pos(chibiCanvas, FACE_CX - 80, FACE_CY - 80 + (p.breathePct - 26) / 3);
+}
+
+// EMOJI skin: swap the sprite per mood (talk alternates two jaw frames by time).
+static void emojiUpdate(const FaceParams& p, uint32_t nowMs) {
+  if (!emojiImg) return;
+#if FACE_EMOJI_READY
+  switch (p.mood) {
+    case FACE_TALK:
+      lv_img_set_src(emojiImg, ((nowMs / 500) & 1) ? &kEmojiTalkB : &kEmojiTalkA);
+      break;
+    case FACE_ALERT: lv_img_set_src(emojiImg, &kEmojiListen); break;
+    case FACE_THINK: lv_img_set_src(emojiImg, &kEmojiThink);  break;
+    case FACE_SAD:   lv_img_set_src(emojiImg, &kEmojiSad);    break;
+    default:         lv_img_set_src(emojiImg, &kEmojiIdle);   break;
+  }
+#else
+  (void)nowMs;
+#endif
+}
+
 void faceCb(lv_timer_t* t) {
   const uint32_t now = millis();
   if (g_sm.state != g_facePrev) {       // remember the wall-clock the state began
@@ -1897,48 +2121,16 @@ void faceCb(lv_timer_t* t) {
   const ModelEntry e = modelByName((shown && shown[0]) ? shown : "");
   const FaceColor target = faceAccentForTier((int)e.tier);
   g_faceAccent = faceAccentBlend(g_faceAccent, target, 12);   // smooth ~5-frame fade
-  const FaceColor& c = g_faceAccent;
 
   const int amp = (g_sm.state == ST_SPEAK) ? audioPlayAmpPct() : 0;
-  const FaceParams p = faceParamsFor(g_sm.state, now, sinceMs, amp);
+  const bool sad = (g_warnUntil != 0);         // AI error banner -> sad face
+  const FaceParams p = faceParamsFor(g_sm.state, now, sinceMs, amp, sad);
 
-  // Head border follows the tier accent.
-  lv_obj_set_style_border_color(faceCont, lv_color_make(c.r, c.g, c.b), 0);
-
-  // Eyes blink (height 0..18; anchored so a blink closes downward to a slit).
-  const int eh = (18 * p.eyeOpenPct) / 100;
-  lv_obj_set_size(faceEyeL, 16, eh);
-  lv_obj_set_pos(faceEyeL, FACE_CX - 28, (FACE_CY - 40) + (18 - eh));
-  lv_obj_set_size(faceEyeR, 16, eh);
-  lv_obj_set_pos(faceEyeR, FACE_CX + 12, (FACE_CY - 40) + (18 - eh));
-
-  // Mouth opens with amplitude while SPEAK, subtle otherwise.
-  const int mh = 6 + (p.mouthOpenPct * 24) / 100;     // 6..30
-  lv_obj_set_size(faceMouth, 40, mh);
-  lv_obj_set_pos(faceMouth, FACE_CX - 20, FACE_CY + 20);
-  faceSetColor(faceMouth, c);
-
-  // Ears (LISTEN): shown + accent-tinted.
-  if (p.listening) {
-    lv_obj_clear_flag(faceEarL, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_clear_flag(faceEarR, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_set_pos(faceEarL, FACE_CX - 62, FACE_CY - 16);
-    lv_obj_set_pos(faceEarR, FACE_CX + 48, FACE_CY - 16);
-    faceSetColor(faceEarL, c);
-    faceSetColor(faceEarR, c);
-  } else {
-    lv_obj_add_flag(faceEarL, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(faceEarR, LV_OBJ_FLAG_HIDDEN);
-  }
-
-  // THINK: a sweeping ring (lv_arc value 0..100).
-  if (g_sm.state == ST_THINK) {
-    lv_obj_clear_flag(faceThink, LV_OBJ_FLAG_HIDDEN);
-    lv_arc_set_value(faceThink, (int16_t)p.thinkPct);
-    lv_obj_set_style_arc_color(faceThink, lv_color_make(c.r, c.g, c.b), LV_PART_INDICATOR);
-    lv_obj_set_style_arc_color(faceThink, lv_color_make(c.r, c.g, c.b), LV_PART_MAIN);
-  } else {
-    lv_obj_add_flag(faceThink, LV_OBJ_FLAG_HIDDEN);
+  switch (g_faceSkin) {
+    case FACE_SKIN_DOT:   faceDotUpdate(p);    break;
+    case FACE_SKIN_CHIBI: chibiUpdate(p);      break;
+    case FACE_SKIN_EMOJI: emojiUpdate(p, now); break;
+    default: break;
   }
 }
 
@@ -2046,6 +2238,8 @@ void printHelp() {
   Serial.println("  model     - show the model tier registry + current tier");
   Serial.println("  model <m> - switch tier: echo | atlas | oracle (writes NVS)");
   Serial.println("  ask <m> <p> - one-shot LLM question via that tier");
+  Serial.println("  face     - show the face skin (dot | chibi | emoji; persists)");   // v1.16.0
+  Serial.println("  face <s> - switch face skin on the TFT (BOOT tap cycles too)");
   Serial.println("  key <k>   - set the AI API key (persists in NVS; empty clears)");
   Serial.println("  record   - record 3 s, then put it through the pipeline");
   Serial.println("  play     - replay the last WAV (recording or last reply)");
@@ -2060,7 +2254,7 @@ void printHelp() {
   Serial.println("  buffers  - show AI buffer tuning (written/spoken reply sizes)");
   Serial.println("  log      - dump on-board log ring (last 48 lines, newest first)");
   Serial.println("  help     - this list");
-  Serial.println("Also: BOOT tap = scroll chat (read older); BOOT hold = push-to-talk");
+  Serial.println("Also: BOOT tap = next face skin (A/B on the TFT); BOOT hold = push-to-talk");
   Serial.println("  (STT+LLM+TTS via the AI base; a warning flashes on screen if it fails).");
 }
 
@@ -2304,6 +2498,13 @@ void handleSerial() {
             if (rest.startsWith("model ")) { rest = rest.substring(6); rest.trim(); }
             else rest = "";
             runModelCmd(rest.isEmpty() ? nullptr : rest.c_str());
+            break;
+          }
+          case CMD_FACE: {                      // (v1.16.0) face skin switch
+            String rest = raw;
+            if (rest.startsWith("face ")) { rest = rest.substring(5); rest.trim(); }
+            else rest = "";
+            runFaceCmd(rest.isEmpty() ? nullptr : rest.c_str());
             break;
           }
           case CMD_ASK: {                       // `ask <name> <prompt>` (one-shot LLM)

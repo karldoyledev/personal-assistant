@@ -15,6 +15,10 @@
 //   mouth     : opens with playback amplitude while SPEAK; small otherwise
 //   think     : a 0..100 sweep that drives the THINK spinner/dots
 //   listening : LISTEN shows "ears"/a highlight ring
+//   mood      : the expressive state each skin renders — IDLE=calm,
+//               LISTEN=alert, THINK=thinking, SPEAK=talking, error=sad
+//   gaze      : pupil drift guide (dx/dy in -3..3 px) so the eyes look around
+//               lazily in IDLE and "up-right while thinking" etc.
 //   accent    : per-tier colour (LOW green / MEDIUM blue / HARD amber) — the
 //               LVGL glue overrides this with the tier actually in play.
 
@@ -28,6 +32,16 @@ struct FaceColor {
   uint8_t r, g, b;
 };
 
+// (v1.16.0) The assistant state machine maps onto five moods every skin
+// renders (a skin may shade them differently, but the concept is shared):
+enum FaceMood {
+  FACE_CALM,    // IDLE        - relaxed, present, breathing
+  FACE_ALERT,   // LISTEN      - ears open, listening for speech
+  FACE_THINK,   // THINK       - concentrating (spinner / dots)
+  FACE_TALK,    // SPEAK       - mouth follows playback amplitude
+  FACE_SAD      // AI error    - droop + dim (glue sets it while a warning shows)
+};
+
 struct FaceParams {
   int       eyeOpenPct;    // 0..100  — blink curve (100 = wide open)
   int       mouthOpenPct;  // 0..100  — SPEAK: follows playback amplitude
@@ -35,7 +49,25 @@ struct FaceParams {
   bool      listening;     // LISTEN: highlight ears / ring
   FaceColor accent;        // per-tier accent (default LOW green; glue overrides)
   int       breathePct;    // 0..100  — idle breathing swell (~20..32)
+  // (v1.16.0) expressive layer — every skin renders the same mood/pose guide.
+  FaceMood  mood;          // what the face is *feeling* right now
+  int       gazeDx;        // -3..3   pupil x-offset guide (eyes look around)
+  int       gazeDy;        // -3..3   pupil y-offset guide
 };
+
+// --- face skins (v1.16.0) ---
+// The same FaceParams drives three interchangeable LVGL renderers, so the user
+// can A/B the look live on the board (`face <dot|chibi|emoji>`, BOOT tap, NVS).
+// This stays PURE so the skin registry + name mapping are host-testable.
+enum FaceSkin { FACE_SKIN_DOT = 0, FACE_SKIN_CHIBI = 1, FACE_SKIN_EMOJI = 2 };
+const int kFaceSkinCount = 3;                 // FACE_SKIN_DOT..FACE_SKIN_EMOJI
+
+// "dot" | "chibi" | "emoji" (NULL / out of range -> "?").
+const char* faceSkinName(int skin);
+// "dot" -> FACE_SKIN_DOT etc.; anything else -> -1 (caller keeps the skin).
+int faceSkinIndexForName(const char* name);
+// Next skin, wrapping 0..2; out-of-range input wraps from 0.
+int faceSkinNextIndex(int skin);
 
 // Per-tier accent colour (ROADMAP-face.md "Per-tier accent colour"):
 //   0 = LOW green · 1 = MEDIUM blue · 2 = HARD amber. Anything else -> LOW
@@ -51,4 +83,5 @@ FaceColor faceAccentBlend(FaceColor a, FaceColor b, uint8_t blend);
 //   nowMs   — wall clock (drives blink / think sweep / breathing)
 //   sinceMs — ms since the current assistant state began
 //   ampPct  — 0..100 playback amplitude while speaking, else ~0
-FaceParams faceParamsFor(AssistantState s, uint32_t nowMs, uint32_t sinceMs, int ampPct);
+//   sad     — (v1.16.0) AI error active; overrides the mood to FACE_SAD
+FaceParams faceParamsFor(AssistantState s, uint32_t nowMs, uint32_t sinceMs, int ampPct, bool sad = false);

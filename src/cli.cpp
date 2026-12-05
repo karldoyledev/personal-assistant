@@ -47,6 +47,7 @@ CliCommand cliParse(const char* line) {
   if (strcmp(buf, "chat") == 0)     return CMD_CHAT;
   if (strcmp(buf, "model") == 0)    return CMD_MODEL;
   if (strcmp(buf, "ask") == 0)      return CMD_ASK;
+  if (strcmp(buf, "face") == 0)     return CMD_FACE;   // (v1.16.0) skin select
   if (strcmp(buf, "sttprov") == 0)  return CMD_STTPROV;
   if (strcmp(buf, "sttregion") == 0) return CMD_STTREGION;
   if (strcmp(buf, "ttshint") == 0)  return CMD_TTSHINT;

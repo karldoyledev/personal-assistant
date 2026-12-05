@@ -13,9 +13,21 @@
 ---
 
 ## ✅ Status
-- **BUILT (v1.15.0 build 47, 2026-12-05)** — pure `face` module + procedural LVGL widget
-  landed and host-verified (**264/264** native + sanitizer). **Hardware-verify pending**
-  (flash is the user's call — one COM owner). Core animation ships; polish stays S7.
+- **BUILT v2 — FULL-SCREEN FACE MODE (v1.16.0 build 49, 2026-12-05)** — the v1.15.0
+  avatar was reviewed and rejected ("not happy with the Avatar"); the redesign is a
+  **black full-screen background + one face** (error banner is the only other
+  element) with **THREE selectable skins over one pure `face` module**:
+  `face <dot|chibi|emoji>` or a BOOT tap cycles them live, NVS `fc` persists.
+  Host-verified (**272/272** native + sanitizer). **Hardware-verify pending**
+  (flash is the user's call — one COM owner), then the user keeps the winner.
+
+## How to A/B on the board (after flashing b49)
+1. `face` — shows the current skin; `face dot` / `face chibi` / `face emoji` switches live.
+2. BOOT **tap** while IDLE also cycles skins (no serial needed); BOOT hold = talk.
+3. `idle` / `listen` / `think` / `speak` force-states show each skin's reactions;
+   a real reply drives the mouth; `model echo|atlas|oracle` changes the tier accent.
+4. The AI-error banner (on a failed call) also turns the face sad.
+5. The chosen skin survives reboot; switch back any time.
 
 ---
 
@@ -66,11 +78,13 @@ LVGL rendering (the actual widgets) stays in thin glue (`src/main.cpp`).
 | S7 Polish | face polish |
 
 ## Acceptance
-- [x] Face renders + animates for all four states (IDLE blink, LISTEN ears, THINK ring, SPEAK mouth) — **built** (v1.15.0); only remains to be *seen* on hardware.
-- [x] Face mouth reacts to playback amplitude while speaking — **built** (`audioPlayAmpPct` → `faceParamsFor` SPEAK mouth); live path uses real WAV amplitude.
-- [x] `face` module host tests pass (`pio test -e native`) — **13 tests, 264/264 + sanitizer gate**.
-- [x] Runs on the board; low RAM/flash footprint (LVGL procedural, no big assets) — **`pio run` SUCCESS v1.15.0** (RAM 55.7 %, Flash 42.3 %).
-- [ ] **Hardware-verify pending** (flash + live-check the four states + a real reply's mouth + tier accent).
+- [x] Face renders + animates for all four states (IDLE blink, LISTEN ears, THINK ring, SPEAK mouth) — **built twice** (v1.15.0 procedural, then v1.16.0 skins); remains to be *seen* on hardware.
+- [x] Face mouth reacts to playback amplitude while speaking — **built** (`audioPlayAmpPct` → `faceParamsFor` SPEAK mouth; DOT opens the mouth, CHIBI switches jaw frames).
+- [x] Black full-screen face mode — **built** (v1.16.0): dashboard chrome removed; the red error banner + a sad face are the only non-face elements.
+- [x] Three skins selectable + persisted (`face dot|chibi|emoji`, BOOT tap, NVS `fc`) — **built**.
+- [x] `face` module host tests pass (`pio test -e native`) — **272/272 + sanitizer gate**.
+- [x] Runs on the board; low RAM/flash footprint — **`pio run` SUCCESS v1.16.0** (RAM 55.8 %, Flash 45.1 %; the +~95 KB flash = the 6 Twemoji emoji frames).
+- [ ] **Hardware-verify pending** (flash b49 + A/B the three skins + the four states + a real reply's mouth + tier accent; user keeps the winner).
 
 ## Risks & deferred
 | Item | Risk / why deferred |
