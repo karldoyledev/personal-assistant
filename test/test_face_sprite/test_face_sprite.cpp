@@ -1,0 +1,155 @@
+// Host unit tests for src/face_sprite.{h,cpp} (the v1.25.0 pure EYES sprite
+// art + renderer, ROADMAP-face.md). Dev rule 1.6: Arduino-free so it runs
+// under `pio test -e native` and the `native_san` sanitizer gate.
+#include <unity.h>
+#include <cstring>
+#include "face.h"
+#include "../../src/face_sprite.cpp"   // definitions (dev rule 1.6: host-TU pattern)
+
+// Build a FaceParams by hand (the pure frame picker only reads these fields).
+static FaceParams mk(FaceMood mood, int open, int gazeDx, int gazeDy, int mouth,
+                     int breathe = 26) {
+  FaceParams p;
+  p.eyeOpenPct  = open;
+  p.mouthOpenPct = mouth;
+  p.thinkPct    = 0;
+  p.listening   = (mood == FACE_ALERT);
+  p.accent      = { 90, 220, 120 };
+  p.breathePct  = breathe;
+  p.mood        = mood;
+  p.gazeDx      = gazeDx;
+  p.gazeDy      = gazeDy;
+  return p;
+}
+
+void setUp(void) {}
+void tearDown(void) {}
+
+// --- poseFor() frame-picker mapping --------------------------------------
+
+void test_pose_calm_round(void) {
+  FaceSprite::Params g = FaceSprite::poseFor(mk(FACE_CALM, 100, 0, 0, 8), 10, 20, 50, 20, 16);
+  TEST_ASSERT_EQUAL_INT(100, g.openPct);
+  TEST_ASSERT_EQUAL_INT(102, g.squash);
+  TEST_ASSERT_EQUAL_INT(38,  g.pupilPct);
+  TEST_ASSERT_EQUAL_INT(10,  g.cxL);
+  TEST_ASSERT_EQUAL_INT(16,  g.irisR);
+}
+
+void test_pose_alert_wide_big_pupil(void) {
+  FaceSprite::Params g = FaceSprite::poseFor(mk(FACE_ALERT, 100, 3, 3, 16), 10, 20, 50, 20, 16);
+  TEST_ASSERT_EQUAL_INT(125, g.squash);       // tall / wide
+  TEST_ASSERT_EQUAL_INT(50,  g.pupilPct);     // big pupil
+  TEST_ASSERT_EQUAL_INT(0,   g.gazeX);        // centred while listening
+  TEST_ASSERT_EQUAL_INT(0,   g.gazeY);
+}
+
+void test_pose_think_squints(void) {
+  FaceSprite::Params g = FaceSprite::poseFor(mk(FACE_THINK, 100, 2, -2, 8), 10, 20, 50, 20, 16);
+  TEST_ASSERT_EQUAL_INT(70, g.squash);
+  TEST_ASSERT(g.openPct <= 62);               // half-lid
+  TEST_ASSERT(g.gazeX > 0 && g.gazeY < 0);    // looks up-right
+}
+
+void test_pose_talk_opens_with_amp(void) {
+  FaceSprite::Params quiet = FaceSprite::poseFor(mk(FACE_TALK, 100, 0, 1, 0),   10, 20, 50, 20, 16);
+  FaceSprite::Params loud  = FaceSprite::poseFor(mk(FACE_TALK, 100, 0, 1, 100), 10, 20, 50, 20, 16);
+  TEST_ASSERT_EQUAL_INT(72, quiet.openPct);
+  TEST_ASSERT_EQUAL_INT(100, loud.openPct);
+  TEST_ASSERT(loud.openPct > quiet.openPct);  // mouth amplitude → eyes open wider
+}
+
+void test_pose_sad_droops(void) {
+  FaceSprite::Params g = FaceSprite::poseFor(mk(FACE_SAD, 100, 0, 2, 8), 10, 20, 50, 20, 16);
+  TEST_ASSERT_EQUAL_INT(70, g.squash);
+  TEST_ASSERT(g.openPct < 100);               // heavy lids
+  TEST_ASSERT(g.gazeY > 0);                   // pupil droops down
+}
+
+void test_pose_gaze_clamped_inside_iris(void) {
+  FaceSprite::Params g = FaceSprite::poseFor(mk(FACE_CALM, 100, 3, 3, 8), 30, 30, 70, 30, 16);
+  const int maxOff = (16 * 55) / 100;         // 8
+  TEST_ASSERT(g.gazeX >= -maxOff && g.gazeX <= maxOff);
+  TEST_ASSERT(g.gazeY >= -maxOff && g.gazeY <= maxOff);
+}
+
+// --- render() painter + buffer-boundary canary ---------------------------
+
+void test_render_does_not_overflow(void) {
+  const int W = 80, H = 60, PAD = 16;
+  // A big-enough arena: the logical buffer + trailing pad to catch overruns.
+  uint16_t* mem = new uint16_t[W * H + PAD];
+  for (int i = 0; i < W * H + PAD; ++i) mem[i] = 0xCAFE;
+
+  // A pose pushed hard into the corner → the painter MUST clamp, never write
+  // negative indices or past W*H.
+  FaceSprite::Params pose;
+  pose.cxL = 2;   pose.cyL = 2;
+  pose.cxR = 4;   pose.cyR = 2;
+  pose.irisR   = 40;     // much bigger than the room to the top/left
+  pose.openPct = 100;
+  pose.pupilPct = 40;
+  pose.squash  = 100;
+  pose.gazeX = 0; pose.gazeY = 0;
+
+  FaceSprite::render(mem, W, H, pose);
+
+  // Pad after the logical buffer must be untouched by the renderer.
+  for (int i = W * H; i < W * H + PAD; ++i)
+    TEST_ASSERT_EQUAL_UINT16(0xCAFE, mem[i]);
+
+  delete[] mem;
+}
+
+// Decode an RGB565 little-endian pixel (LV_COLOR_DEPTH 16, no byte swap).
+static void px565(uint16_t v, int& r, int& g, int& b) {
+  r = (v >> 11) & 0x1F;   r <<= 3;
+  g = (v >> 5)  & 0x3F;   g <<= 2;
+  b = v & 0x1F;           b <<= 3;
+}
+
+void test_render_has_pupil_and_iris(void) {
+  const int W = 80, H = 70;
+  uint16_t* buf = new uint16_t[W * H];
+
+  FaceSprite::Params pose;
+  pose.cxL = 20;  pose.cyL = 35;
+  pose.cxR = 60;  pose.cyR = 35;
+  pose.irisR   = 16;
+  pose.openPct = 100;
+  pose.pupilPct = 40;      // pupil radius = 6.4 px
+  pose.squash  = 100;
+  pose.gazeX = 0; pose.gazeY = 0;
+
+  FaceSprite::render(buf, W, H, pose);
+
+  int r, g, b;
+  // Eye centre → dark pupil (not black, but strongly dark blue).
+  px565(buf[35 * W + 20], r, g, b);
+  TEST_ASSERT(r < 40);                    // dark
+  TEST_ASSERT(b >= 3);                    // but not pure black (has blue)
+
+  // Above the pupil, inside the iris → bright cyan-ish gradient.
+  px565(buf[(35 - 12) * W + 20], r, g, b);
+  TEST_ASSERT(b > 30);                    // clearly blue
+  TEST_ASSERT(g > 20);
+
+  // Specular glint region → near-white.
+  px565(buf[(35 - 6) * W + (20 - 5)], r, g, b);
+  TEST_ASSERT(r > 60 && g > 60 && b > 60);
+
+  delete[] buf;
+}
+
+int main(int, char**) {
+  UNITY_BEGIN();
+  RUN_TEST(test_pose_calm_round);
+  RUN_TEST(test_pose_alert_wide_big_pupil);
+  RUN_TEST(test_pose_think_squints);
+  RUN_TEST(test_pose_talk_opens_with_amp);
+  RUN_TEST(test_pose_sad_droops);
+  RUN_TEST(test_pose_gaze_clamped_inside_iris);
+  RUN_TEST(test_render_does_not_overflow);
+  RUN_TEST(test_render_has_pupil_and_iris);
+  return UNITY_END();
+}

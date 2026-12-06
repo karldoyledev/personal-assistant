@@ -5,7 +5,7 @@
 > while speaking. This is a **display / UI** feature — it is **not AI** (the AI pipeline lives in
 > [`ROADMAP-voice.md`](ROADMAP-voice.md) and merely *drives* this face via state + audio amplitude).
 >
-> **Status:** PLANNED (proposed 2026-11-23) — not built. It is the **Avatar (face)** element of **Phase 2** ([`ROADMAP-phase2.md`](ROADMAP-phase2.md)) and is driven by the voice pipeline (state + amplitude).
+> **Status:** **BUILT v9 (v1.25.0, 2026-12-06)** — see the ✅ Status block below. It is the **Avatar (face)** element of **Phase 2** ([`ROADMAP-phase2.md`](ROADMAP-phase2.md)) and is driven by the voice pipeline (state + amplitude).
 > **Current state:** [`STATUS.md`](STATUS.md) · **History:** [`CHANGELOG.md`](CHANGELOG.md) ·
 > **Builds on:** the Phase-1 UI/state work — [`archive/ROADMAP-MVP.md`](archive/ROADMAP-MVP.md) (S4 UI shell + S5 state machine) ·
 > **Hardware/LVGL rules:** [`FOUNDATION.md`](FOUNDATION.md).
@@ -13,29 +13,37 @@
 ---
 
 ## ✅ Status
-- **BUILT v8 — ONE face: `eyes` (v1.24.0 build 59, 2026-12-06).**
+- **BUILT v9 — ONE face: `eyes` (v1.25.0 build 61, 2026-12-06).**
   v1.22.0 removed `dot` + `tamagotchi` (v1.21.0 had already pruned retro /
   ring / anki / bmo / aibo); the user keeps only the default EYES face.
-  **v1.24.0 re-rendered EYES from blocky sprite art to two smooth discs** —
-  the user said the sprite eyes "looks boxy" with "bad ... contrast between
-  the white edge and inner blue" and pointed at `docs/face.png` (a solid,
-  round, single-colour eye, no pupils) as the look they want.
-  - **EYES** (`face eyes`, the only skin) — **two SMOOTH SOLID-CYAN ROUND
-    disc eyes** on black: single colour `(40,232,250)` (sampled from
-    `docs/face.png`), **no pupils / no light edge**. Per-mood geometry in
-    `faceEyesUpdate()` (mirrors the old `eyesFrameFor` behaviour): CALM round
-    + idle gaze-wander, smooth blink squash via `eyeOpenPct`, LISTEN wide,
-    THINK squint + gaze up-right, TALK opens with the playback amplitude,
-    SAD droop + squash, plus a subtle breathing bob.
+  **v1.24.0 flattened EYES to two single-colour discs** (per an earlier
+  "round, no pupils, one colour" request) — the user then rejected that look
+  ("just circles with a flouresant blue colour", a frozen green mouth, a
+  "blue dot at the mouth" — the LVGL arc knob — and "far away from ... sprite
+  level animation") and **chose the Anki/Vector style: proper sprite frames
+  with defined pupils, shading and per-mood animation**.
+  - **EYES** (`face eyes`, the only skin) — now **glossy sprite-level eyes**
+    rendered by the pure `src/face_sprite.{h,cpp}` module onto a PSRAM
+    `lv_canvas`: a **radial-gradient iris** (deep navy rim → bright cyan
+    centre), a **defined dark pupil** that tracks the gaze, a **white
+    specular glint**, and an **eyelid** that closes for the smooth blink /
+    THINK squint / SAD droop. Per-mood poses from the `FaceSprite::poseFor()`
+    frame picker (CALM round + idle gaze-wander, LISTEN wide big-pupil,
+    THINK half-lid squint up-right, TALK opens with the amplitude, SAD
+    droop + frown); repainted only when the pose key changes.
+  - **MOUTH** — fixed: recoloured from the green tier accent to a soft
+    white; now a **small rounded bar that animates in every mood** (breathing
+    in idle, parted on LISTEN, pressed on THINK, opens wide with the voice on
+    SPEAK); the SAD frown arc keeps the LVGL **arc knob hidden** so the blue
+    "mouth dot" is gone.
+  - Art preview tool: `tools/gen_face_eyes.py` (dependency-free ASCII render
+    of every pose).
   **default face = `eyes`**. Skin registry `FACE_SKIN_EYES` (count 1);
   `face eyes` / BOOT tap / NVS `fc`.
-  The old 20x20 sprite pipeline is gone: `SpriteSkin` painter, `eyesFrameFor`,
-  the 160x160 PSRAM canvas (freed 51 KB), `src/face_eyes_art.h` (10-frame
-  art) and `tools/gen_face_eyes.py` (generator) were deleted in v1.24.0.
-  Host-verified (**273/273** native + sanitizer); `pio run` SUCCESS v1.24.0
-  b59 (RAM 55.7%, Flash 41.6%). **Hardware-verify pending.**
+  Host-verified (**281/281** native + sanitizer) + `pio run` SUCCESS v1.25.0
+  build 61 (RAM 55.7%, Flash 41.7%). **Hardware-verify pending.**
 
-## How to A/B on the board (after flashing b59)
+## How to A/B on the board (after flashing b61)
 1. `face` — shows the current skin (`eyes`; the only one).
 2. BOOT **tap** while IDLE re-applies the face (wraps on itself); BOOT hold = talk.
 3. `idle` / `listen` / `think` / `speak` force-states show each mood's eyes:

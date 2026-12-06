@@ -8,6 +8,64 @@
 > this file is the one-line history. **Where we are now:** [`STATUS.md`](STATUS.md).
 
 ---
+## 2026-12-06 - feat: EYES face rebuilt as glossy sprite art (defined pupils, shading, glint, eyelid); animated neutral mouth; blue mouth-dot removed (v1.25.0)
+
+Source change -> version MINOR **1.24.0 -> 1.25.0** (user-visible: the avatar's
+eyes + mouth changed look).
+
+Symptom / context: the user rejected the v1.24.0 flat discs — "the eyes look
+terrible, they are just circles with a flouresant blue colour and a green
+mouth with the eyes moving and the moth not. The mouth has a blue dot at it
+also! this feels far away from an animated and sprite level animation". Asked
+for a direction, they chose **"Back to real sprite frames: ... Anki/Vector
+style with defined pupils, shading and per-mood frames that animate."**
+
+Root cause: v1.24.0 rendered each eye as ONE flat cyan `lv_canvas`-free disc
+(40,232,250) — no shading, no pupil, no highlight — so it read as a neon
+circle. The mouth was drawn in the tier **accent** (default LOW = green
+90,220,120) and outside SPEAK stayed **frozen** (a static smile arc). The
+"blue dot at the mouth" was the **LVGL arc knob** (the little drag-handle
+`lv_arc` draws at its value end in LVGL's default theme-blue) on the smile
+`faceMouthArc` — always rendered, never hidden.
+
+Fix / change:
+
+- **New pure module `src/face_sprite.{h,cpp}`** — the sprite art + renderer
+  (dev rule 1.6, host-tested). `FaceSprite::poseFor()` is the frame picker
+  (mood → width/squint/squash, pupil %, gaze offset); `FaceSprite::render()`
+  paints two glossy eyes into a caller RGB565 buffer: radial-gradient iris
+  (deep navy rim → bright cyan centre), a **defined dark pupil** that tracks
+  gaze, a **white specular glint**, and an **eyelid** that closes for
+  blink / THINK squint / SAD droop. Strictly bounded + canary-tested.
+- **`src/main.cpp`** — the two flats discs (**removed**; `faceEyeNew`,
+  `kEyeColour`) are replaced by one `lv_canvas` in PSRAM
+  (240x176 = 84 KB, internal-heap fallback) filled by `FaceSprite::render()`
+  and repainted **only when the pose key changes** (blink ~2.8 s, gaze
+  ~800 ms, talking amplitude), plus the breathing bob moves the canvas.
+- **Mouth (fix the "green, frozen, blue-dot" complaints):** recoloured to a
+  soft white (`kMouthCol 235,238,245`) — no green; the everyday mouth is now
+  a **small rounded bar that animates in every mood** (breathing in idle,
+  parted on LISTEN, pressed on THINK, opening wide with the voice on SPEAK);
+  the SAD frown arc keeps the LVGL **arc knob fully hidden**
+  (`LV_PART_KNOB` bg_opa 0 + zero size) so the blue dot is gone.
+- **`tools/gen_face_eyes.py`** (new) — dependency-free ASCII preview of every
+  sprite pose (mirrors `poseFor`), so the art is reviewable without flashing.
+- **`test/test_face_sprite/test_face_sprite.cpp`** (new, 8 tests) — pose
+  picker mapping (round/wide/think/talk/sad), gaze clamping, and the
+  **render buffer-boundary canary** + pixel checks (pupil dark, iris bright,
+  glint white). Registry stays ONE skin (`eyes`).
+
+Verification: `pio test -e native` -> **281/281 PASS** (273 prior + 8 new
+sprite tests); sanitizer gate `tools\test_native_san.ps1` ->
+**281/281 PASS** (clang ASan+UBSan); `pio run` -> **SUCCESS v1.25.0 build 61**
+(RAM 55.7%, Flash 41.7%; +~33 KB flash for the renderer, -0 RAM vs v1.24.0
+since the 240x176 canvas lives in PSRAM). **Not flashed** (one COM owner;
+flash is the user's call). Hardware-verify: idle round eyes + smooth lid
+blink + gaze wander, LISTEN wide big-pupil, THINK half-lid squint up-right,
+TALK mouth+eyes open with the voice, SAD droop+frown, and "the blue dot at
+the mouth is gone".
+
+---
 ## 2026-12-06 - feat: EYES face = two smooth single-colour round cyan discs - no pupils / no light edge; blocky sprite art removed (v1.24.0)
 
 Source change -> version MINOR **1.23.0 -> 1.24.0** (user-visible: the avatar's

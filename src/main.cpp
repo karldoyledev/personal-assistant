@@ -35,6 +35,7 @@
 #include "multipart.h"         // S3: multipart/form-data upload body layout
 #include "state_machine.h"
 #include "face.h"               // Phase 2 Avatar: pure FaceParams -> LVGL widget
+#include "face_sprite.h"        // v1.25.0: pure EYES sprite art + renderer (glossy eyes)
 #include "transcript.h"
 #include "uri.h"               // S3: request-target splitter (TLS vs plain)
 #include "wav.h"
@@ -303,31 +304,40 @@ static lv_obj_t* chatLabel   = NULL;   // face mode: not created
 static lv_obj_t* netSubLabel = NULL;   // face mode: not created
 static lv_obj_t* warnLabel   = NULL;   // S6: AI-error warning banner (flashes, auto-hides)
 
-// Phase 2 Avatar (ROADMAP-face.md) — v1.24.0: ONE look over ONE pure
-// FaceParams:
+// Phase 2 Avatar (ROADMAP-face.md) — v1.25.0: EYES = a smooth, glossy sprite
+// face (per the v1.25.0 user feedback that the v1.24.0 flat neon discs "look
+// terrible" and "feel far away from ... sprite level animation"; the user
+// chose the Anki/Vector style: proper characters with defined pupils,
+// shading and per-mood frames that animate).
 //
-//   EYES  two SMOOTH SOLID-CYAN ROUND eyes on black, single colour, no
-//         pupils and no light edge (the user's look — per docs/face.png and
-//         the v1.24.0 feedback that the old blocky sprite read as "boxy"
-//         with bad contrast between its near-white edge and inner blue).
+// EYES = one pure `FaceSprite` renderer (src/face_sprite.{h,cpp}) painting
+// two glossy eyes into a PSRAM `lv_canvas` (radial-gradient iris, a defined
+// dark pupil tracking gaze, a white glint, and an eyelid that blinks /
+// squints / droops). The FRAME picker is `FaceSprite::poseFor()`; the canvas
+// is repainted only when the pose key changes (blink ~2.8 s, gaze ~800 ms,
+// idle breathing always-keyed lighter) and otherwise gently bobs in place.
+// The old 20x20 pixel art (blocky 8x upscale) and the flat discs are gone.
 //
-// (v1.21.0 PRUNED retro/ring/anki/bmo/aibo; v1.22.0 removed the dot +
-// tamagotchi skins too — the user keeps only the default EYES. v1.24.0
-// replaced the 20x20 sprite canvas + 10-frame art with two LVGL discs.)
-//
-// EYES = two LVGL disc objects (radius = half the smaller side) animated
-// each frame from FaceParams: round calm with idle gaze-wander and a smooth
-// blink squash, wide while LISTEN, squint + gaze up-right while THINK,
-// opening with the playback amplitude while SPEAK, droop + squash when SAD.
-// No sprite buffer any more (the old 160x160 canvas + face_eyes_art.h frames
-// were removed in v1.24.0). Shared around the eyes: the mouth (arc +
-// amplitude bar), LISTEN orbit dots and the THINK sweeping ring. `face` / a
-// BOOT tap shows the skin (persisted in NVS key "fc"); faceCb (~40 ms)
-// updates the face.
+// Shared around the eyes: the mouth (a small rounded bar that animates in
+// every mood — breathing in idle, opening wide with the voice — in a soft
+// white, NOT the green tier accent; the v1.24.0 smile `lv_arc` and its blue
+// knob were removed), the LISTEN orbit dots and the THINK sweeping ring
+// (both keep the tier accent). `face` / a BOOT tap shows the skin
+// (persisted in NVS key "fc"); faceCb (~40 ms) updates the face.
 static int g_faceSkin = FACE_SKIN_EYES;  // default: the face (user's pick)
-// --- EYES: the two smooth solid-cyan disc eyes (v1.24.0, no sprite canvas) ---
-static lv_obj_t* faceEyeL = NULL;        // left eye disc
-static lv_obj_t* faceEyeR = NULL;        // right eye disc
+// --- EYES: the smooth glossy sprite canvas (v1.25.0) ---
+#define FACE_CANVAS_W 240
+#define FACE_CANVAS_H 176
+#define FACE_CANVAS_X 40
+#define FACE_CANVAS_Y 32
+#define EYE_IRIS_R    36
+// Mouth / shared-widget colour (v1.25.0): a soft warm white so the mouth is
+// neutral and clearly visible, NOT the green tier accent (user: "green
+// mouth"). The tier accent still tints the LISTEN orbit dots + THINK ring.
+static const lv_color_t kMouthCol = lv_color_make(235, 238, 245);
+static lv_obj_t*  faceSprite     = NULL;        // the LVGL canvas showing the eyes
+static uint16_t*  faceSpriteBuf  = NULL;        // its pixel buffer (PSRAM)
+static uint32_t   faceSpriteKey  = 0xFFFFFFFFu; // last-painted pose key (forces first paint)
 // --- SHARED widgets (every skin) ---
 static lv_obj_t* faceMouthArc   = NULL;    // smile / frown arc
 static lv_obj_t* faceMouthBar   = NULL;    // flat / open mouth bar (TALK)
@@ -1747,44 +1757,14 @@ static lv_obj_t* dotCircle(lv_coord_t x, lv_coord_t y, lv_coord_t d, lv_color_t 
   return o;
 }
 
-// --- EYES skin (v1.24.0): two smooth, single-colour, round LVGL discs — no
-// sprite art. The old blocky vector-style sprite (near-white edge + blue
-// inner + a deeper pupil) read as "boxy" with bad contrast; the user's
-// reference (docs/face.png) is a SOLID, ROUND eye in ONE colour with no
-// pupils. So EYES = two discs in flat cyan; the per-mood geometry mirrors
-// the old eyesFrameFor picker but as smooth shapes:
-//   CALM round + idle gaze-wander, blink = smooth squash via eyeOpenPct,
-//   LISTEN wide, THINK squint + gaze up-right, TALK opens with the playback
-//   amplitude, SAD droops down + squashed.
-enum { kEyeW = 84, kEyeH = 80 };        // open eye size (slight oval, reads round)
-static const lv_coord_t kEyeSep = 120;  // distance between the two eye centres
-static const lv_color_t kEyeColour = lv_color_make(40, 232, 250);  // solid cyan (docs/face.png)
-
-// Create one solid round eye disc. Radius is kept = half the smaller side so
-// any blink / squint squash still has round ends.
-static lv_obj_t* faceEyeNew(lv_coord_t cx, lv_coord_t cy) {
-  lv_obj_t* o = lv_obj_create(scr);
-  lv_obj_set_size(o, kEyeW, kEyeH);
-  lv_obj_set_style_radius(o, (kEyeW < kEyeH ? kEyeW : kEyeH) / 2, 0);
-  lv_obj_set_style_bg_color(o, kEyeColour, 0);
-  lv_obj_set_style_border_width(o, 0, 0);
-  lv_obj_set_style_pad_all(o, 0, 0);
-  lv_obj_clear_flag(o, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_pos(o, cx - kEyeW / 2, cy - kEyeH / 2);
-  return o;
-}
-
-// The two discs are created in createFace() (under the EYES section) and
-// repositioned/re-sized every frame by faceEyesUpdate().
-
 // ===CHUNK2===
-// EYES is the single face (its own animated eye discs); the sprite skins
+// EYES is the single face (its own glossy sprite canvas); the sprite skins
 // (dot / tamagotchi / retro / ring / anki / bmo / aibo) were all removed.
 static void faceApplySkin(int skin) {
   if (skin < 0 || skin >= kFaceSkinCount) skin = FACE_SKIN_EYES;
   g_faceSkin = skin;
-  // the two eye discs are always visible; only the shared mood widgets reset
-  // (the updater hides them per mood)
+  // the glossy sprite canvas is always visible; only the shared mood widgets
+  // reset (the updater hides them per mood)
   faceSetHidden(faceMouthArc, false);
   faceSetHidden(faceMouthBar, false);
   for (int i = 0; i < 6; i++) faceSetHidden(faceEarDots[i], false);
@@ -1819,31 +1799,40 @@ static const lv_coord_t kDotOrbit[6][2] = {
 };
 
 void createFace(void) {
-  // Shared mood widgets around the two EYES discs: the mouth (arc + bar),
-  // LISTEN orbit dots and the THINK sweeping ring (the discs carry the eye
-  // shapes per mood).
+  // Shared mood widgets around the glossy EYES canvas: the mouth (a small
+  // rounded breathing bar + a frown arc for SAD), LISTEN orbit dots and the
+  // THINK sweeping ring (the canvas carries the glossy eyes per pose).
   const lv_color_t accCol   = lv_color_make(90, 220, 120);
-  // Mouth: one lv_arc (smile = bottom half, frown = top half) + a bar for the
-  // flat / talking mouth; exactly one is visible per mood (faceMoodCommon).
+  // SAD mouth: a frown arc (top half). The LVGL arc knob — a little circle
+  // LVGL draws at the arc's value end in its default (blue) theme colour —
+  // was the "blue dot at the mouth" the user saw; it is hidden here by
+  // making the LV_PART_KNOB fully transparent + zero size.
   faceMouthArc = lv_arc_create(scr);
   lv_obj_set_pos(faceMouthArc, FACE_CX - 32, FACE_CY + 12);
   lv_obj_set_size(faceMouthArc, 64, 64);
-  lv_arc_set_bg_angles(faceMouthArc, 205, 335);          // smile through 270
+  lv_arc_set_bg_angles(faceMouthArc, 25, 155);   // frown (top arc)
   lv_arc_set_value(faceMouthArc, 100);
-  lv_obj_set_style_arc_width(faceMouthArc, 10, 0);
+  lv_obj_set_style_arc_width(faceMouthArc, 8, 0);
   lv_obj_set_style_arc_rounded(faceMouthArc, true, 0);
-  lv_obj_set_style_arc_color(faceMouthArc, accCol, LV_PART_MAIN);
-  lv_obj_set_style_arc_color(faceMouthArc, accCol, LV_PART_INDICATOR);
+  lv_obj_set_style_arc_color(faceMouthArc, kMouthCol, LV_PART_MAIN);
+  lv_obj_set_style_arc_color(faceMouthArc, kMouthCol, LV_PART_INDICATOR);
+  lv_obj_set_style_bg_opa(faceMouthArc, LV_OPA_TRANSP, LV_PART_KNOB);        // no blue dot
+  lv_obj_set_style_border_opa(faceMouthArc, 0, LV_PART_KNOB);
+  lv_obj_set_style_transform_width(faceMouthArc, 0, LV_PART_KNOB);
+  lv_obj_set_style_transform_height(faceMouthArc, 0, LV_PART_KNOB);
+  // The everyday mouth: a small rounded bar that animates per mood (see
+  // faceMoodCommon) — soft white, not green.
   faceMouthBar = lv_obj_create(scr);
-  lv_obj_set_pos(faceMouthBar, FACE_CX - 22, FACE_CY + 30);
-  lv_obj_set_size(faceMouthBar, 44, 6);
-  lv_obj_set_style_radius(faceMouthBar, 3, 0);
-  lv_obj_set_style_bg_color(faceMouthBar, accCol, 0);
+  lv_obj_set_pos(faceMouthBar, FACE_CX - 22, FACE_CY + 34);
+  lv_obj_set_size(faceMouthBar, 44, 7);
+  lv_obj_set_style_radius(faceMouthBar, 4, 0);
+  lv_obj_set_style_bg_color(faceMouthBar, kMouthCol, 0);
   lv_obj_set_style_border_width(faceMouthBar, 0, 0);
   lv_obj_set_style_pad_all(faceMouthBar, 0, 0);
-  faceSetHidden(faceMouthBar, true);
+  faceSetHidden(faceMouthArc, true);
+  faceSetHidden(faceMouthBar, false);
 
-  // LISTEN: six small orbit dots (a soft listening halo).
+  // LISTEN: six small orbit dots (a soft listening halo, tier accent).
   for (int i = 0; i < 6; i++) {
     const lv_coord_t cx = FACE_CX + kDotOrbit[i][0] - 6;
     const lv_coord_t cy = FACE_CY + kDotOrbit[i][1] - 6;
@@ -1863,13 +1852,30 @@ void createFace(void) {
   lv_obj_set_style_arc_rounded(faceThink, true, 0);
   faceSetHidden(faceThink, true);
 
-  // ---- EYES skin (v1.24.0): two SMOOTH solid-cyan round disc eyes on
-  // black — single colour, no pupils / no light edge (the look from
-  // docs/face.png). Repositioned/re-sized every frame in faceEyesUpdate();
-  // no sprite buffer / canvas (the old 160x160 canvas was removed).
-  faceEyeL = faceEyeNew(FACE_CX - kEyeSep / 2, FACE_CY);
-  faceEyeR = faceEyeNew(FACE_CX + kEyeSep / 2, FACE_CY);
-  logLine("FACE", "eyes skin: two smooth solid-cyan disc eyes (no canvas)");
+  // ---- EYES skin (v1.25.0): the glossy sprite canvas. A PSRAM buffer is
+  // filled by FaceSprite::render() (see faceEyesUpdate) and shown 1:1 here.
+  // The canvas is black + borderless so only the painted eyes show.
+  faceSprite = lv_canvas_create(scr);
+  lv_obj_set_pos(faceSprite, FACE_CANVAS_X, FACE_CANVAS_Y);
+  lv_obj_set_style_bg_color(faceSprite, lv_color_black(), 0);
+  lv_obj_set_style_border_width(faceSprite, 0, 0);
+  lv_obj_set_style_pad_all(faceSprite, 0, 0);
+  lv_obj_set_style_radius(faceSprite, 0, 0);
+  faceSpriteBuf = (uint16_t*)heap_caps_malloc(FACE_CANVAS_W * FACE_CANVAS_H * sizeof(uint16_t),
+                                               MALLOC_CAP_SPIRAM);
+  if (!faceSpriteBuf) faceSpriteBuf = (uint16_t*)malloc(FACE_CANVAS_W * FACE_CANVAS_H * sizeof(uint16_t));
+  if (faceSpriteBuf) {
+    lv_canvas_set_buffer(faceSprite, faceSpriteBuf, FACE_CANVAS_W, FACE_CANVAS_H, LV_IMG_CF_TRUE_COLOR);
+    faceSpriteKey = 0xFFFFFFFFu;       // force the first paint
+  }
+  const bool inPsram = (faceSpriteBuf &&
+                        (uintptr_t)faceSpriteBuf >= 0x3C000000u &&
+                        (uintptr_t)faceSpriteBuf < 0x3E000000u);
+  char m[72];
+  snprintf(m, sizeof(m), "eyes skin: glossy sprite canvas %dx%d, %s",
+           FACE_CANVAS_W, FACE_CANVAS_H,
+           faceSpriteBuf ? (inPsram ? "PSRAM" : "internal RAM") : "NO BUFFER");
+  logLine("FACE", m);
 
   // Discreet build-version tag, top-left corner (small + low-contrast grey so
   // it never distracts from the eyes). Uses fwVersionShort() -> "v1.x.y bN".
@@ -1949,38 +1955,40 @@ static void warnBlinkCb(lv_timer_t* t) {
 // ------------------------------------------------------------------
 
 // Shared mood widgets (mouth + LISTEN orbit dots + THINK ring) around the
-// two EYES discs; faceEyesUpdate calls this every frame.
+// glossy EYES canvas; faceEyesUpdate calls this every frame.
 static void faceMoodCommon(const FaceParams& p) {
   const FaceColor& c = g_faceAccent;
-  // Mouth by mood: smile arc / frown arc / flat bar / amplitude-driven bar.
+  // Mouth by mood — v1.25.0: the everyday mouth is a small rounded bar in a
+  // soft white that ANIMATES (breathing in idle, wide when listening,
+  // pressing while thinking, opening with the voice). No green, no arc knob.
   switch (p.mood) {
-    case FACE_CALM:
-      faceSetHidden(faceMouthArc, false);
-      faceSetHidden(faceMouthBar, true);
-      lv_arc_set_bg_angles(faceMouthArc, 205, 335);      // smile
-      lv_obj_set_style_arc_color(faceMouthArc, lv_color_make(c.r, c.g, c.b), LV_PART_MAIN);
-      lv_obj_set_style_arc_color(faceMouthArc, lv_color_make(c.r, c.g, c.b), LV_PART_INDICATOR);
-      break;
-    case FACE_SAD:
-      faceSetHidden(faceMouthArc, false);
-      faceSetHidden(faceMouthBar, true);
-      lv_arc_set_bg_angles(faceMouthArc, 25, 155);        // frown (top arc)
-      lv_obj_set_style_arc_color(faceMouthArc, lv_color_make(c.r, c.g, c.b), LV_PART_MAIN);
-      lv_obj_set_style_arc_color(faceMouthArc, lv_color_make(c.r, c.g, c.b), LV_PART_INDICATOR);
-      break;
-    case FACE_TALK:
+    case FACE_CALM:                       // gentle breathing smile
       faceSetHidden(faceMouthArc, true);
       faceSetHidden(faceMouthBar, false);
-      lv_obj_set_size(faceMouthBar, 44, 6 + (p.mouthOpenPct * 26) / 100);  // 6..32
-      lv_obj_set_pos(faceMouthBar, FACE_CX - 22, FACE_CY + 22);
-      faceSetColor(faceMouthBar, c);
+      lv_obj_set_size(faceMouthBar, 40, 6 + (p.breathePct * 6) / 100);  // 6..9
+      lv_obj_set_pos(faceMouthBar, FACE_CX - 20, FACE_CY + 40);
       break;
-    default:                                              // ALERT / THINK
+    case FACE_ALERT:                      // slightly parted, ready to reply
       faceSetHidden(faceMouthArc, true);
       faceSetHidden(faceMouthBar, false);
-      lv_obj_set_size(faceMouthBar, 44, 6);               // flat, ready / pressed
-      lv_obj_set_pos(faceMouthBar, FACE_CX - 22, FACE_CY + 30);
-      faceSetColor(faceMouthBar, c);
+      lv_obj_set_size(faceMouthBar, 44, 12);
+      lv_obj_set_pos(faceMouthBar, FACE_CX - 22, FACE_CY + 36);
+      break;
+    case FACE_THINK:                      // lips pressed while thinking
+      faceSetHidden(faceMouthArc, true);
+      faceSetHidden(faceMouthBar, false);
+      lv_obj_set_size(faceMouthBar, 38, 6);
+      lv_obj_set_pos(faceMouthBar, FACE_CX - 19, FACE_CY + 40);
+      break;
+    case FACE_TALK:                       // opens wide with the playback amplitude
+      faceSetHidden(faceMouthArc, true);
+      faceSetHidden(faceMouthBar, false);
+      lv_obj_set_size(faceMouthBar, 48, 6 + (p.mouthOpenPct * 30) / 100);  // 6..36
+      lv_obj_set_pos(faceMouthBar, FACE_CX - 24, FACE_CY + 40);
+      break;
+    default:                              // FACE_SAD: a frown arc
+      faceSetHidden(faceMouthArc, false);
+      faceSetHidden(faceMouthBar, true);
       break;
   }
 
@@ -2000,34 +2008,41 @@ static void faceMoodCommon(const FaceParams& p) {
   }
 }
 
-// EYES skin: move the two disc eyes every frame from FaceParams. Geometry
-// per mood (round / wide-listen / think-squint / talk / sad-droop), gaze
-// wander (no pupil — the whole eye drifts), smooth blink squash (eyeOpenPct),
-// a gentle breathing bob, then the shared mood widgets (faceMoodCommon).
+// EYES skin (v1.25.0): paint the two glossy sprite eyes into the canvas when
+// the pose key changes, and gently bob the canvas every frame. The pose is
+// chosen by the pure FaceSprite::poseFor() frame picker (mood width / think
+// squint / talk-open / sad droop, idle gaze-wander, smooth lid blink), then
+// FaceSprite::render() fills the PSRAM buffer. The canvas is repainted only
+// on a pose change (blink ~2.8 s, gaze ~800 ms, talking amplitude), never on
+// the ~40 ms timer itself.
 static void faceEyesUpdate(const FaceParams& p) {
-  if (!faceEyeL || !faceEyeR) return;
+  if (!faceSprite || !faceSpriteBuf) return;
 
-  int w = kEyeW, h = kEyeH;
-  int dx = p.gazeDx * 5, dy = p.gazeDy * 4;   // gaze wander guide
-  switch (p.mood) {
-    case FACE_ALERT: w += 8; h += 8; break;                   // wide while listening
-    case FACE_THINK: h = kEyeH * 55 / 100; dx += 5; dy -= 5; break;  // squint, looks up-right
-    case FACE_TALK:  h = kEyeH * (72 + p.mouthOpenPct * 28 / 100) / 100; break;  // opens with the voice
-    case FACE_SAD:   h = kEyeH * 55 / 100; dy += 14; break;   // droop down + squash
-    default:         break;                                   // CALM: round disc
+  const FaceSprite::Params pose = FaceSprite::poseFor(
+      p,
+      FACE_CANVAS_W / 4,            FACE_CANVAS_H / 2,
+      (3 * FACE_CANVAS_W) / 4,      FACE_CANVAS_H / 2,
+      EYE_IRIS_R);
+
+  // Quantized pose key — collapse continuous params to a bounded bucket set
+  // so tiny idle wobbles don't force a full-canvas repaint every tick.
+  auto bucket = [](int v, int m) -> uint32_t {
+    int x = v / m;
+    return (uint32_t)(x < 0 ? 0 : (x & 0x3F));
+  };
+  const uint32_t key = bucket(pose.openPct, 6)
+                     | (bucket(pose.squash, 8)    << 6)
+                     | (bucket(pose.pupilPct, 6)  << 12)
+                     | (bucket(pose.gazeX, 3)     << 18)
+                     | (bucket(pose.gazeY, 3)     << 24);
+  if (key != faceSpriteKey) {
+    FaceSprite::render(faceSpriteBuf, FACE_CANVAS_W, FACE_CANVAS_H, pose);
+    faceSpriteKey = key;
+    lv_obj_invalidate(faceSprite);
   }
-  h = (h * p.eyeOpenPct) / 100;               // smooth blink closure (any mood)
-  if (h < 5) h = 5;
 
-  const lv_coord_t cx = FACE_CX - kEyeSep / 2;
-  const lv_coord_t cy = FACE_CY + (p.breathePct - 26) / 3;   // gentle breathing bob
-  const lv_coord_t r  = (w < h ? w : h) / 2;                 // round ends on any squash
-  lv_obj_set_size(faceEyeL, w, h);
-  lv_obj_set_pos(faceEyeL, cx + dx - w / 2, cy + dy - h / 2);
-  lv_obj_set_style_radius(faceEyeL, r, 0);
-  lv_obj_set_size(faceEyeR, w, h);
-  lv_obj_set_pos(faceEyeR, cx + kEyeSep + dx - w / 2, cy + dy - h / 2);
-  lv_obj_set_style_radius(faceEyeR, r, 0);
+  // Gentle breathing bob (peaks ~20..32 -> shift -2..+2 px).
+  lv_obj_set_pos(faceSprite, FACE_CANVAS_X, FACE_CANVAS_Y + (p.breathePct - 26) / 3);
 
   faceMoodCommon(p);
 }
