@@ -56,26 +56,23 @@ struct FaceParams {
   int       gazeDy;        // -3..3   pupil y-offset guide
 };
 
-// --- face skins (v1.21.0) ---
-// THREE looks over ONE pure FaceParams: flat dark discs (DOT), the blocky
-// retro TAMAGOTCHI digital-pet sprite face, and EYES — just two big glowing
-// cool-blue eyes with the complete Anki behaviour (shape per mood, gaze,
-// emotional blink, pupil-size, idle wander) chosen by a custom frame picker.
-// (v1.21.0 PRUNED retro/ring/anki/bmo/aibo — the user keeps only dot,
-// tamagotchi, eyes; the next session builds the same Anki emotions/flows
-// into dot + tamagotchi, mirroring EYES' custom-picker engine.) All render
-// the same FaceParams, switched live via `face <skin>` / BOOT tap / NVS.
-// Pure so the registry + name mapping stay host-testable.
+// --- face skins (v1.22.0) ---
+// ONE look over the pure FaceParams: EYES — just two big glowing cool-blue
+// eyes with the complete Anki behaviour (shape per mood, gaze, emotional
+// blink, pupil-size, idle wander, talking eyes) chosen by a custom frame
+// picker. (v1.21.0 PRUNED retro/ring/anki/bmo/aibo; v1.22.0 removed the
+// dot + tamagotchi skins — the user kept only the default EYES.) Pure so
+// the registry + name mapping stay host-testable.
 enum FaceSkin {
-  FACE_SKIN_DOT = 0, FACE_SKIN_TAMAGOTCHI = 1, FACE_SKIN_EYES = 2,
+  FACE_SKIN_EYES = 0,
 };
-const int kFaceSkinCount = 3;  // FACE_SKIN_DOT..FACE_SKIN_EYES
+const int kFaceSkinCount = 1;  // just FACE_SKIN_EYES
 
-// "dot" | "tamagotchi" | "eyes" (NULL / out of range -> "?").
+// "eyes" (NULL / out of range -> "?").
 const char* faceSkinName(int skin);
-// "dot" -> FACE_SKIN_DOT etc.; anything else -> -1 (caller keeps the skin).
+// "eyes" -> FACE_SKIN_EYES; anything else -> -1 (caller keeps the skin).
 int faceSkinIndexForName(const char* name);
-// Next skin, wrapping 0..2; out-of-range input wraps from 0.
+// Next skin, wrapping 0..(count-1); out-of-range input wraps from 0.
 int faceSkinNextIndex(int skin);
 
 // Per-tier accent colour (ROADMAP-face.md "Per-tier accent colour"):

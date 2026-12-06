@@ -73,8 +73,6 @@ void test_argument_commands_parse_by_first_token(void) {
   TEST_ASSERT_EQUAL(CMD_MODEL, cliParse("MODEL oracle"));
   TEST_ASSERT_EQUAL(CMD_ASK, cliParse("ask atlas what is 2+2"));
   TEST_ASSERT_EQUAL(CMD_FACE, cliParse("face"));               // v1.21.0
-  TEST_ASSERT_EQUAL(CMD_FACE, cliParse("face dot"));
-  TEST_ASSERT_EQUAL(CMD_FACE, cliParse("face tamagotchi"));
   TEST_ASSERT_EQUAL(CMD_FACE, cliParse("FACE eyes"));
   TEST_ASSERT_EQUAL(CMD_LOG, cliParse("log"));
 }

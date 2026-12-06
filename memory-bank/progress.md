@@ -5,16 +5,14 @@
 > [`docs/CHANGELOG.md`](../docs/CHANGELOG.md) (full history). Keep this a **lean pointer**.
 
 ## Current snapshot (2026-12-06, END OF SESSION)
-- **Tests:** `pio test -e native` → **274/274 PASS** (22 host suites; art-shape canary now checks the two remaining sprite sets: tamagotchi 7 frames, eyes 10); sanitizer gate `native_san` → **274/274** (clang ASan+UBSan).
-- **Build:** `pio run` → **SUCCESS v1.21.0 build 56** (RAM ~56.1% [-0.7 from the prune], Flash ~41.8%), **NOT flashed** (one COM owner; flash is the user's call).
-- **Avatar (face) = dot | tamagotchi | eyes (v1.21.0, PRUNED from 8):**
-  the user kept only these three and removed retro/ring/anki/bmo/aibo (+ their
-  art files). **dot** (procedural disc eyes), **tamagotchi** (sprite, standard
-  7-frame mood mapping), **eyes** (sprite, the full-Anki custom-picker skin:
-  shape per mood, look-at-you gaze, emotional blink, growing pupils, idle
-  wander, talking eyes). **Default = eyes**. **Hardware-verify + HANDOFF
-  pending**: the next session builds the SAME Anki emotions/flows into `dot`
-  + `tamagotchi` (mirror `eyesFrameFor`).
+- **Tests:** `pio test -e native` → **274/274 PASS** (22 host suites; art-shape canary now checks the one remaining sprite set: eyes 10); sanitizer gate `native_san` → **274/274** (clang ASan+UBSan).
+- **Build:** `pio run` → **SUCCESS v1.22.0 build 57** (RAM ~55.9% [-0.2 from the prune], Flash ~41.7%), **NOT flashed** (one COM owner; flash is the user's call).
+- **Avatar (face) = EYES only (v1.22.0, PRUNED from 3):** the user said "just
+  concentrate on getting the default ...eyes (just blue eyes right and remove
+  everything else)" → removed `dot` + `tamagotchi` (+ their art). The single
+  skin is **eyes** (sprite, the full-Anki custom-picker: shape per mood,
+  look-at-you gaze, emotional blink, growing pupils, idle wander, talking
+  eyes), and it is the default. **Hardware-verify the EYES skin pending**.
 - **Voice A/B concluded:** Azure `emma` + GCP `Neural2-F` = **natural**; Groq Orpheus (all variants) =
   robotic/slow. Root cause = source voice (slow cadence + low frication), NOT the chain →
   `docs/ROADMAP-voice.md` §3.3. **Priority Azure → GCP → Groq; Groq PARKED. Board on Azure `emma` (:8001).**
@@ -23,11 +21,11 @@
 ## What works (verified on hardware)
 - **Phase 1 (archived):** S1–S6 hw-verified (S7 unbuilt) · L1–L9 labs done → `docs/archive/`.
 - **Phase 2 — Models (routing):** ✅ DONE + HW-VERIFIED (v1.10.4 build 37; `model`/`ask`, tier switching, C1 STT failover chain).
-- **Phase 2 — Avatar (face):** ✅ BUILT v7 (v1.21.0: 3 skins = dot | tamagotchi | eyes, host-verified; retro/ring/anki/bmo/aibo PRUNED) — **hw-verify + HANDOFF pending** ("build the same Anki emotions/flows into dot + tamagotchi") → `docs/ROADMAP-face.md`.
+- **Phase 2 — Avatar (face):** ✅ BUILT v8 (v1.22.0: ONE skin = **eyes**, host-verified; dot/tamagotchi/retro/ring/anki/bmo/aibo all PRUNED) — **hw-verify the EYES skin pending** → `docs/ROADMAP-face.md`.
 - **Hardening — Track C COMPLETE:** A1–A3 + B1/B2 (v1.5.3/v1.5.4) · C1 (v1.9.0) · C2 (v1.10.0) · C3 (v1.11.0). Details → STATUS.md hardening table.
 
 ## What's left
-- **Avatar (face):** **handoff + hardware-verify** (flash b56, then `face dot|tamagotchi|eyes` — the NEXT session first gives `dot` + `tamagotchi` the same Anki emotions/flows as `eyes` (mirror `eyesFrameFor`: shape-per-mood, look-at-you gaze, emotional blink, growing pupils, idle wander, talking eyes); then verify `idle/listen/think/speak` force-states + real-reply mouth + tier accent; user keeps the winner); polish = S7.
+- **Avatar (face):** **hardware-verify the single EYES skin** (flash b57, then watch `idle/listen/think/speak` force-states + real-reply mouth + tier accent + sad droop); polish = S7 (optionally strip the surrounding mouth/orbit/ring so the screen is only the two eyes).
 - **Hardening:** **A5** leak tripwire + **B5** live regression gate (together), then **B3** canary audit; A4/A6/A7/A8 as effort allows.
 - **Voice:** per-tier TTS voices; mic/playback amplitude for the face.
 - **Local AI tier:** NOT STARTED (needs Raspberry Pi).

@@ -8,22 +8,25 @@
 > "Recent changes", leave "Immediate next steps" as the payload for the next task.
 
 ## Current focus (2026-12-06, END OF SESSION — handoff)
-- **Avatar PRUNED to 3 skins: dot | tamagotchi | eyes (v1.21.0 build 56,
-  NOT flashed).** The user kept only `dot` + `tamagotchi` (+ the full-Anki
-  `eyes`) and asked to **remove all other faces** and hand off to build the
-  same Anki emotions/flows into `dot` + `tamagotchi`. v1.21.0 removed
-  retro/ring/anki/bmo/aibo + their art (`face_{retro,anki,bmo,aibo}_art.h`
-  deleted); registry is now `FACE_SKIN_DOT|TAMAGOTCHI|EYES` (count 3,
-  renumbered 0..2), **default = eyes**. 274/274 native + sanitizer; `pio run`
-  SUCCESS v1.21.0 b56 (RAM 56.1%, Flash 41.8%). **Hardware-verify pending**
-  after the handoff builds the dot/tamagotchi emotions.
+- **Avatar = ONE skin: EYES (v1.22.0 build 57, NOT flashed).** The user said
+  "just concentrate on getting the default ...eyes (just blue eyes right and
+  remove everything else)" → **removed `dot` + `tamagotchi`** too. v1.22.0
+  registry is now just `FACE_SKIN_EYES = 0` (count 1); deleted
+  `face_tamagotchi_art.h` + `kSpriteTamagotchi` + `spriteFrameFor` + the DOT
+  disc-eye widgets/`faceDotUpdate`. EYES is the only/default skin and its
+  behaviour is unchanged. 274/274 native + sanitizer; `pio run` SUCCESS
+  v1.22.0 b57 (RAM 55.9%, Flash 41.7%). **Hardware-verify the EYES skin
+  pending** (flash + watch idle/listen/think/speak + a real reply mouth).
 - **Voice A/B = CONCLUSION (prior):** Azure `emma` + GCP `Neural2-F` sound **natural**; every
   Groq Orpheus variant is robotic/slow. Root cause = source voice render, NOT the chain →
   `docs/ROADMAP-voice.md` §3.3. **Groq PARKED; priority Azure → GCP → Groq.** Board on Azure `emma`
   (:8001 proxy). **User wants NO more TTS changes for now** — native-Azure default (ask #3) paused.
 
 ## Recent changes (one line per item; detail → CHANGELOG.md)
-- **v1.21.0 (b56, not flashed):** Avatar — **pruned to THREE faces**
+- **v1.22.0 (b57, not flashed):** Avatar — **pruned to ONE face: EYES**
+  (removed `dot` + `tamagotchi` + their art; the user wants only the default
+  blue eyes).
+- **v1.21.0 (b56, superseded):** Avatar — **pruned to THREE faces**
   `dot`/`tamagotchi`/`eyes` (removed retro/ring/anki/bmo/aibo + their art);
   default = eyes.
 - **v1.20.0 (b55, superseded):** new **`eyes`** skin (full-Anki: two big blue
@@ -33,22 +36,17 @@
 - **Earlier:** v1.18 (`retro`) · v1.17 (DOT family) · v1.16 (full-screen face) · v1.15 (procedural avatar).
 
 ## Immediate next steps (handoff payload)
-0. **HANDOFF — build the SAME Anki emotions/flows into `dot` + `tamagotchi`,
-   exactly as `eyes` does.** Model on `eyesFrameFor()` (`src/main.cpp` +
-   `src/face_eyes_art.h`) — the behavioural repertoire: shape per mood
-   (round / listen-wide / think-squint / talk / sad-droop), "looking at you"
-   centred gaze, emotional blink (slow in calm / quick in alert), growing
-   pupils when listening, idle gaze-wander, talking eyes by playback
-   amplitude.
-   - **TAMAGOTCHI** (sprite skin, currently the standard 7-frame mood mapping
-     in `spriteFrameFor`): add more frames to `face_tamagotchi_art.h` and give
-     `kSpriteTamagotchi` a custom `frameFor = tamagotchiFrameFor` implementing
-     the same behaviour.
-   - **DOT** (procedural, no sprite canvas): extend `faceDotUpdate()` (and its
-     eye widgets) to render the same Anki mood shapes/gaze/blink/pupil.
-   Then flash + hardware-verify all three (the user keeps the winner).
-1. **User taste note:** they like `dot` + `tamagotchi` (+ `eyes`); only these
-   three faces remain — do not re-add pruned skins.
+0. **HANDOFF — flash + hardware-verify the single EYES skin (v1.22.0 b57).**
+   Watch on the board: idle (calm blink + gaze wander), `listen` (eyes go
+   wide, LISTEN orbit halo), `think` (squint + THINK ring), `speak` (talking
+   eyes open with playback amplitude / a real reply mouth), and the sad
+   droop on an AI error. The face is now just the EYES skin; there are no
+   other skins to switch to (`face` prints `eyes`; `face <anything else>` is
+   rejected). If the user wants the surrounding mouth/orbit/ring removed so
+   the screen is *only* the two eyes, that's a small follow-up in
+   `faceMoodCommon`/`createFace`.
+1. **User taste note (v1.22.0):** they now want ONLY the default blue `eyes` —
+   dot/tamagotchi are gone too. Do not re-add any pruned skin.
 2. **A5/B5 (hardening):** leak tripwire + live regression gate together (then **B3** canary audit; A6/A7/A8 as effort allows).
 3. **Voice:** per-tier TTS voices; expose mic amplitude for the face (playback amplitude already exposed).
 4. **Local AI tier** (once a Raspberry Pi is available).
@@ -57,4 +55,4 @@
 - Azure/GCP native STT need adapters (not OpenAI-compatible) — deferred to Voice element.
 - OpenRouter `:free` LLM rotation + paid backup stay Persona-Lab/Voice scope (C3 deferral).
 - Local AI tier (Pi) **not started** — no Raspberry Pi yet.
-- Avatar polish (S7): the next session gives dot + tamagotchi the EYES-style Anki emotions; the user picks winners after hardware-verify.
+- Avatar polish (S7): hardware-verify the single EYES skin; optionally strip the surrounding mouth/orbit/ring so the screen is only the two eyes.

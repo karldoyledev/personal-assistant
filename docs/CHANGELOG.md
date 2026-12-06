@@ -8,6 +8,31 @@
 > this file is the one-line history. **Where we are now:** [`STATUS.md`](STATUS.md).
 
 ---
+## 2026-12-06 - feat: Avatar pruned to ONE face - EYES (blue) only; dot + tamagotchi removed (v1.22.0)
+
+Source change -> version MINOR **1.21.0 -> 1.22.0** (user-visible: only the
+default EYES skin remains).
+
+Symptom / context: after the 3-skin v1.21.0 the user said "Lets just concentrate
+on getting the default ...eyes (just blue eyes right and remove everything else".
+
+- **Pruned to one skin** — dot + tamagotchi removed:
+  - `face.h`/`face.cpp` registry 3 -> 1 (`FACE_SKIN_EYES = 0`, count 1). A
+    stored NVS `fc` index from an older build (0/1/2) now maps to EYES.
+  - Deleted `src/face_tamagotchi_art.h`; removed `kSpriteTamagotchi`,
+    `spriteFrameFor`, the DOT procedural disc-eye widgets + `faceDotUpdate`,
+    and trimmed `faceApplySkin`/`createFace`/`faceCb`/CLI help to the
+    EYES-only sprite path. Renamed the shared `faceDotMoodCommon` ->
+    `faceMoodCommon`. The EYES behaviour (mood shapes, gaze, blink, pupils,
+    talking eyes) is unchanged.
+- **Tests:** `test_face` registry asserts to 1 skin + the art canary now
+  checks only the `eyes` art set; `test_cli` face-arg lines trimmed.
+  `pio test -e native` -> **274/274 PASS**; `tools\\test_native_san.ps1` ->
+  **274/274 PASS**. `pio run` -> **SUCCESS v1.22.0 build 57** (RAM ~55.9%
+  [-0.2 from the prune], Flash ~41.7%). **Not flashed** (one COM owner) —
+  hardware-verify the EYES skin.
+
+---
 
 ## 2026-12-06 - feat: Avatar pruned from 8 to 3 faces - dot | tamagotchi | eyes - handoff to give dot + tamagotchi the same Anki emotions/flows (v1.21.0)
 

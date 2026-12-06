@@ -35,7 +35,6 @@
 #include "multipart.h"         // S3: multipart/form-data upload body layout
 #include "state_machine.h"
 #include "face.h"               // Phase 2 Avatar: pure FaceParams -> LVGL widget
-#include "face_tamagotchi_art.h"// v1.19.0 TAMAGOTCHI skin: digital-pet frames (own art)
 #include "face_eyes_art.h"      // v1.20.0 EYES skin: full-Anki two-eye frames (own art)
 #include "transcript.h"
 #include "uri.h"               // S3: request-target splitter (TLS vs plain)
@@ -305,34 +304,24 @@ static lv_obj_t* chatLabel   = NULL;   // face mode: not created
 static lv_obj_t* netSubLabel = NULL;   // face mode: not created
 static lv_obj_t* warnLabel   = NULL;   // S6: AI-error warning banner (flashes, auto-hides)
 
-// Phase 2 Avatar (ROADMAP-face.md) — v1.21.0: THREE looks over ONE pure
+// Phase 2 Avatar (ROADMAP-face.md) — v1.22.0: ONE look over ONE pure
 // FaceParams:
 //
-//   DOT   flat dark discs + white glints (the user's original favourite)
-//   TAMAGOTCHI 90s digital pet: egg shell + antenna + LCD screen eyes
 //   EYES  just two BIG glowing cool-blue eyes on black (Vector-style) with
 //         the complete ANKI behaviour (shape per mood, gaze, emotional
-//         blink, growing pupils, idle wander) via a custom frame picker
+//         blink, growing pupils, idle wander, talking eyes) via a custom
+//         frame picker
 //
-// (v1.21.0 PRUNED retro/ring/anki/bmo/aibo — the user keeps only dot,
-// tamagotchi, eyes. Handoff: the NEXT session builds the same Anki
-// emotions/flows into DOT + TAMAGOTCHI, mirroring EYES' custom-picker
-// engine, so all three read the same way.)
+// (v1.21.0 PRUNED retro/ring/anki/bmo/aibo; v1.22.0 removed the dot +
+// tamagotchi skins too — the user keeps only the default EYES.)
 //
-// TAMAGOTCHI + EYES share ONE 160x160 PSRAM sprite canvas (a single 51 KB
-// buffer), repainted from the ACTIVE skin's 20x20 frames only when the frame
-// changes; DOT is procedural (no canvas). Shared across all three: the mouth
-// (arc + amplitude bar), LISTEN orbit dots and the THINK sweeping ring.
-// `face <skin>` or a BOOT tap switches live (persisted in NVS key "fc");
-// faceCb (~40 ms) updates only the ACTIVE skin.
+// EYES renders on ONE 160x160 PSRAM sprite canvas (a single 51 KB buffer),
+// repainted from its 20x20 frames only when the frame changes. Shared around
+// it: the mouth (arc + amplitude bar), LISTEN orbit dots and the THINK
+// sweeping ring. `face` / a BOOT tap shows the skin (persisted in NVS key
+// "fc"); faceCb (~40 ms) updates the face.
 static int g_faceSkin = FACE_SKIN_EYES;  // default: the full-Anki face (user's pick)
-// --- DOT eyes (flat discs + glints) ---
-static lv_obj_t* faceEyeL       = NULL;
-static lv_obj_t* faceEyeR       = NULL;
-static lv_obj_t* faceEyeGlintL  = NULL;    // white glint dot on the eye
-static lv_obj_t* faceEyeGlintR  = NULL;
-// --- SPRITE eyes (TAMAGOTCHI | EYES): one 160x160 PSRAM canvas shared by the
-// two sprite skins, repainted when the skin x frame key changes ---
+// --- EYES sprite canvas (one 160x160 PSRAM buffer, repainted on frame change) ---
 static lv_obj_t*   spriteCanvas  = NULL;
 static lv_color_t* spriteBuf     = NULL;   // 160x160 RGB565 (session-owned)
 static int         spritePainted = -1;     // last (skin<<8|frame) painted
@@ -974,7 +963,7 @@ static void aiConfigLoad() {
   if (p.isKey("dh")) { s = p.getString("dh", ""); strlcpy(g_ttsHint, s.c_str(), sizeof(g_ttsHint)); }
   g_spkVolume = p.getInt("vl", g_spkVolume);   if (g_spkVolume < 0 || g_spkVolume > 100) g_spkVolume = 90;
   // (v1.16.0) persisted face skin ("fc"); invalid stored values fall back.
-  // (v1.21.0) PRUNED to 3 skins; default = EYES (the full-Anki face).
+  // (v1.22.0) EYES is the only skin, so any stored index maps to it.
   g_faceSkin = p.getInt("fc", FACE_SKIN_EYES);
   if (g_faceSkin < 0 || g_faceSkin >= kFaceSkinCount) g_faceSkin = FACE_SKIN_EYES;
   p.end();
@@ -1755,13 +1744,12 @@ static lv_obj_t* dotCircle(lv_coord_t x, lv_coord_t y, lv_coord_t d, lv_color_t 
   return o;
 }
 
-// --- SPRITE skins (TAMAGOTCHI | EYES): generic 20x20 frame painter (v1.19.0,
-// EYES added v1.20.0). A skin = its frames + a role palette + an optional
-// custom frame picker. TAMAGOTCHI uses the standard 7-frame order
-// (idle/blink/listen/think/speak1/speak2/sad) mapped from FaceParams; EYES
-// has 10 frames (two-eye Anki behaviour) and supplies its OWN picker. Role
-// chars: '.' transparent '#' light shell 'D' dark plate/pupil 'B' cool-blue
-// eye 'C' light-blue highlight 'm' mouth (else -> eye blue).
+// --- EYES sprite skin: generic 20x20 frame painter (v1.19.0, EYES added
+// v1.20.0). A skin = its frames + a role palette + an optional custom frame
+// picker. EYES has 10 frames (two-eye Anki behaviour) and supplies its OWN
+// picker (eyesFrameFor). Role chars: '.' transparent '#' light shell 'D'
+// dark plate/pupil 'B' cool-blue eye 'C' light-blue highlight 'm' mouth
+// (else -> eye blue).
 struct SpriteSkin {
   const char* const* const* frames;   // [frame][row] 20x20 grid
   int frameCount;
@@ -1775,15 +1763,6 @@ struct SpriteSkin {
 // All RETRO-family frames are 20x20, painted x8 onto the 160x160 canvas.
 static const int kSpriteGridW = 20, kSpriteGridH = 20;
 
-// Minimal cool-blue palettes (EVE vibe) — one per skin.
-static const SpriteSkin kSpriteTamagotchi = {
-  kTamagotchiFrames, kTamagotchiFrameCount, NULL,   // standard 7-frame mood mapping
-  lv_color_make(210, 218, 225),  // '#' egg shell (cool grey-white)
-  lv_color_make(24, 28, 34),     // 'D' dark LCD screen
-  lv_color_make(60, 170, 255),   // 'B' cool blue eyes
-  lv_color_make(180, 230, 255),  // 'C' light-blue highlight
-  lv_color_make(120, 200, 255),  // 'm' mouth
-};
 // EYES skin: "full Anki" behaviour — a distinct eye SHAPE per mood (mood),
 // looking at you by default, emotional blink (slow in calm, quick in alert),
 // pupils grow while listening (WIDE = big pupil), idle gaze-wander via gazeDx,
@@ -1818,9 +1797,8 @@ static const SpriteSkin kSpriteEyes = {
 // Active sprite skin for the given registry index (NULL = not a sprite skin).
 static const SpriteSkin* spriteSkinFor(int skin) {
   switch (skin) {
-    case FACE_SKIN_TAMAGOTCHI: return &kSpriteTamagotchi;
-    case FACE_SKIN_EYES:       return &kSpriteEyes;
-    default:                   return NULL;
+    case FACE_SKIN_EYES: return &kSpriteEyes;
+    default:             return NULL;
   }
 }
 
@@ -1856,40 +1834,14 @@ static void spritePaintFrame(const SpriteSkin& s, int frame) {
   }
 }
 
-// --- SPRITE family: the frame the current FaceParams calls for. Only
-// TAMAGOTCHI uses the standard 7-frame semantics now (idle..sad = 0..6 in its
-// *_art.h), so the mood mapping below uses TAMAGOTCHI_FRAME_* index values.
-// EYES has its own picker (eyesFrameFor). The NEXT session will give DOT +
-// TAMAGOTCHI the same Anki emotions/flows as EYES.
-static int spriteFrameFor(const FaceParams& p) {
-  switch (p.mood) {
-    case FACE_TALK:
-      // Mouth opens with playback energy: small smile < 30, jaw wide above.
-      return (p.mouthOpenPct >= 30) ? TAMAGOTCHI_FRAME_SPEAK2 : TAMAGOTCHI_FRAME_SPEAK1;
-    case FACE_ALERT: return TAMAGOTCHI_FRAME_LISTEN;
-    case FACE_THINK: return TAMAGOTCHI_FRAME_THINK;
-    case FACE_SAD:   return TAMAGOTCHI_FRAME_SAD;
-    default:         // CALM (IDLE): blink on the periodic eye-closure
-      return (p.eyeOpenPct < 80) ? TAMAGOTCHI_FRAME_BLINK : TAMAGOTCHI_FRAME_IDLE;
-  }
-}
-
-// A hollow ring eye was removed with the RING skin (v1.21.0) — the user kept
-// only dot | tamagotchi | eyes.
 // ===CHUNK2===
-// DOT is fully procedural (disc eyes, zero assets); TAMAGOTCHI + EYES are
-// sprite skins. All always available — no generated-art gate.
+// EYES is the single sprite skin (its own picker, eyesFrameFor); the
+// procedural DOT / TAMAGOTCHI skins were removed (v1.22.0).
 static void faceApplySkin(int skin) {
   if (skin < 0 || skin >= kFaceSkinCount) skin = FACE_SKIN_EYES;
   g_faceSkin = skin;
-  const bool dot    = (skin == FACE_SKIN_DOT);
-  const bool sprite = (spriteSkinFor(skin) != NULL);  // TAMAGOTCHI | EYES
-  faceSetHidden(faceEyeL,      !dot);
-  faceSetHidden(faceEyeR,      !dot);
-  faceSetHidden(faceEyeGlintL, !dot);
-  faceSetHidden(faceEyeGlintR, !dot);
-  faceSetHidden(spriteCanvas,  !sprite);
-  // shared mood widgets are visible in every skin (the updater hides per mood)
+  faceSetHidden(spriteCanvas, false);            // EYES is the only skin
+  // shared mood widgets are visible (the updater hides per mood)
   faceSetHidden(faceMouthArc, false);
   faceSetHidden(faceMouthBar, false);
   for (int i = 0; i < 6; i++) faceSetHidden(faceEarDots[i], false);
@@ -1909,12 +1861,11 @@ void faceCycleSkin() {
 // NVS-persisted.
 void runFaceCmd(const char* v) {
   if (!v || !v[0]) {
-    Serial.printf("face skin: %s (dot | tamagotchi | eyes)\n",
-                  faceSkinName(g_faceSkin));
+    Serial.printf("face skin: %s (eyes)\n", faceSkinName(g_faceSkin));
     return;
   }
   const int skin = faceSkinIndexForName(v);
-  if (skin < 0) { logLine("FACE", "unknown skin (try dot | tamagotchi | eyes)"); return; }
+  if (skin < 0) { logLine("FACE", "unknown skin (try eyes)"); return; }
   faceApplySkin(skin);
   aiConfigSave();
 }
@@ -1925,17 +1876,12 @@ static const lv_coord_t kDotOrbit[6][2] = {
 };
 
 void createFace(void) {
-  // ---- DOT skin: geometric kawaii (just the face on black, no card) ----
-  const lv_color_t eyeCol   = lv_color_make(52, 48, 62);   // warm dark eyes
-  const lv_color_t glintCol = lv_color_white();
+  // Shared mood widgets around the EYES sprite canvas: the mouth (arc + bar),
+  // LISTEN orbit dots and the THINK sweeping ring (the EYES art itself
+  // carries the eye shapes per mood).
   const lv_color_t accCol   = lv_color_make(90, 220, 120);
-  faceEyeL = dotCircle(FACE_CX - 65, FACE_CY - 36, 44, eyeCol);
-  faceEyeR = dotCircle(FACE_CX + 21, FACE_CY - 36, 44, eyeCol);
-  faceEyeGlintL = dotCircle(FACE_CX - 60, FACE_CY - 32, 12, glintCol);
-  faceEyeGlintR = dotCircle(FACE_CX + 26, FACE_CY - 32, 12, glintCol);
-
   // Mouth: one lv_arc (smile = bottom half, frown = top half) + a bar for the
-  // flat / talking mouth; exactly one is visible per mood (faceDotUpdate).
+  // flat / talking mouth; exactly one is visible per mood (faceMoodCommon).
   faceMouthArc = lv_arc_create(scr);
   lv_obj_set_pos(faceMouthArc, FACE_CX - 32, FACE_CY + 12);
   lv_obj_set_size(faceMouthArc, 64, 64);
@@ -1974,11 +1920,9 @@ void createFace(void) {
   lv_obj_set_style_arc_rounded(faceThink, true, 0);
   faceSetHidden(faceThink, true);
 
-  // ---- SPRITE skins (RETRO | ANKI | TAMAGOTCHI | BMO | AIBO): ONE 160x160
-  // canvas in PSRAM shared by the whole RETRO family, painted from the active
-  // skin's 20x20 sprite frames. Same approach the user liked from the v1.16
-  // CHIBI / v1.18 RETRO (blocky pixel-art, animated sprites, big COOL-BLUE
-  // glowing eyes) — NOT the LVGL-primitive GLOW, which was rejected.
+  // ---- EYES sprite skin: ONE 160x160 PSRAM canvas, painted from the EYES
+  // 20x20 sprite frames (v1.20.0 art). Blocky pixel-art with big COOL-BLUE
+  // glowing eyes — NOT the LVGL-primitive GLOW, which was rejected.
   const uint32_t canvasPx = 160u * 160u;
   spriteBuf = (lv_color_t*)heap_caps_malloc(canvasPx * sizeof(lv_color_t), MALLOC_CAP_SPIRAM);
   if (!spriteBuf) spriteBuf = (lv_color_t*)malloc(canvasPx * sizeof(lv_color_t));  // internal fallback
@@ -1991,7 +1935,7 @@ void createFace(void) {
     const bool inPsram = ((uintptr_t)spriteBuf >= 0x3C000000u &&
                           (uintptr_t)spriteBuf < 0x3E000000u);
     char m[64];
-    snprintf(m, sizeof(m), "sprite skins: 160x160 canvas %s (51 KB, tamagotchi|eyes)",
+    snprintf(m, sizeof(m), "eyes skin: 160x160 canvas %s (51 KB)",
              inPsram ? "PSRAM" : "internal RAM");
     logLine("FACE", m);
   }
@@ -2064,9 +2008,9 @@ static void warnBlinkCb(lv_timer_t* t) {
 // (g_warnUntil) also turns the face sad — the face IS the status display now.
 // ------------------------------------------------------------------
 
-// Shared mood widgets (mouth + LISTEN orbit dots + THINK ring) — the same for
-// all three skins; each skin's updater calls this after moving its own eyes.
-static void faceDotMoodCommon(const FaceParams& p) {
+// Shared mood widgets (mouth + LISTEN orbit dots + THINK ring) around the
+// EYES sprite canvas; spriteUpdate calls this after repainting the eyes.
+static void faceMoodCommon(const FaceParams& p) {
   const FaceColor& c = g_faceAccent;
   // Mouth by mood: smile arc / frown arc / flat bar / amplitude-driven bar.
   switch (p.mood) {
@@ -2116,40 +2060,22 @@ static void faceDotMoodCommon(const FaceParams& p) {
   }
 }
 
-// DOT skin: flat dark discs + glints (blink = disc height shrinks downward;
-// gaze shifts the eyes in the look direction).
-static void faceDotUpdate(const FaceParams& p) {
-  const lv_coord_t kEyeH = 44;
-  const lv_coord_t eh = (kEyeH * p.eyeOpenPct) / 100;
-  const lv_coord_t gx = p.gazeDx * 2;
-  const lv_coord_t eyeTop = FACE_CY - 36 + (kEyeH - eh) + p.gazeDy;
-  lv_obj_set_size(faceEyeL, 44, eh);
-  lv_obj_set_pos(faceEyeL, FACE_CX - 65 + gx, eyeTop);
-  lv_obj_set_size(faceEyeR, 44, eh);
-  lv_obj_set_pos(faceEyeR, FACE_CX + 21 + gx, eyeTop);
-  // Glints ride the eye tops.
-  lv_obj_set_pos(faceEyeGlintL, FACE_CX - 60 + gx, eyeTop + 4);
-  lv_obj_set_pos(faceEyeGlintR, FACE_CX + 26 + gx, eyeTop + 4);
-  faceDotMoodCommon(p);
-}
-
-// SPRITE-family skin: repaint the shared canvas ONLY when the skin x frame
-// key changes (blink is the only per-~2.8 s redraw), then a subtle breathing
-// bob keeps it alive; the mouth / orbit / ring mood widgets are shared
-// (faceDotMoodCommon). Each skin picks its frame either via the standard mood
-// mapping (five 7-frame skins) or its own picker (EYES = full-Anki behaviour).
+// EYES skin: repaint the sprite canvas ONLY when the frame key changes (blink
+// is the only per-~2.8 s redraw), then a subtle breathing bob keeps it alive;
+// the mouth / orbit / ring mood widgets are shared (faceMoodCommon). The
+// frame is chosen by the skin's own picker (eyesFrameFor = full-Anki behaviour).
 static void spriteUpdate(const FaceParams& p) {
   const SpriteSkin* s = spriteSkinFor(g_faceSkin);
   if (!s || !spriteCanvas) return;
-  const int frame = (s->frameFor ? s->frameFor(p) : spriteFrameFor(p));
+  const int frame = s->frameFor(p);      // EYES always supplies its own picker
   const int key = (g_faceSkin << 8) | frame;
   if (key != spritePainted) {
     spritePaintFrame(*s, frame);
-    spritePainted = key;    // covers BOTH skin switch and frame change
+    spritePainted = key;
   }
   // gentle breathing bob (peaks ~20..32 -> shift -2..+2 px)
   lv_obj_set_pos(spriteCanvas, FACE_CX - 80, FACE_CY - 80 + (p.breathePct - 26) / 3);
-  faceDotMoodCommon(p);
+  faceMoodCommon(p);
 }
 
 void faceCb(lv_timer_t* t) {
@@ -2169,12 +2095,7 @@ void faceCb(lv_timer_t* t) {
   const bool sad = (g_warnUntil != 0);         // AI error banner -> sad face
   const FaceParams p = faceParamsFor(g_sm.state, now, sinceMs, amp, sad);
 
-  switch (g_faceSkin) {
-    case FACE_SKIN_DOT:           faceDotUpdate(p);   break;
-    case FACE_SKIN_TAMAGOTCHI:
-    case FACE_SKIN_EYES:          spriteUpdate(p);    break;    // the two sprite skins
-    default: break;
-  }
+  spriteUpdate(p);   // the single EYES skin
 }
 
 // ------------------------------------------------------------------

@@ -4,9 +4,8 @@
 #include <unity.h>
 #include <cstring>
 #include "../../src/face.cpp"
-// The sprite-art files are pure data — host-verify their grid shape too
+// The sprite-art file is pure data — host-verify its grid shape too
 // (every folder row must be exactly 20 chars of valid painter roles).
-#include "../../src/face_tamagotchi_art.h"
 #include "../../src/face_eyes_art.h"
 
 void setUp(void) {}
@@ -171,11 +170,11 @@ void test_gaze_sad_droops(void) {
   TEST_ASSERT_EQUAL(2, p.gazeDy);
 }
 
-// --- (v1.21.0) skin registry (dot | tamagotchi | eyes) ---
+// --- (v1.22.0) skin registry (eyes only) ---
 
-// Every sprite skin must be >= 7 frames x 20 rows x exactly 20 chars of valid
+// The sprite skin must be >= 7 frames x 20 rows x exactly 20 chars of valid
 // painter roles (a short/long/bad row would paint wrong on the board, so the
-// host suite refuses to ship it). TAMAGOTCHI has 7, EYES 10 (full-Anki).
+// host suite refuses to ship it). EYES has 10 (full-Anki).
 static void checkArtShape(const char* name, const char* const* const* frames, int n) {
   TEST_ASSERT_TRUE_MESSAGE(n >= 7, name);
   for (int f = 0; f < n; ++f)
@@ -193,37 +192,32 @@ static void checkArtShape(const char* name, const char* const* const* frames, in
 }
 
 void test_sprite_art_shape(void) {
-  checkArtShape("tamagotchi", kTamagotchiFrames, kTamagotchiFrameCount);
-  checkArtShape("eyes",       kEyesFrames,       kEyesFrameCount);
+  checkArtShape("eyes", kEyesFrames, kEyesFrameCount);
 }
 
 void test_skin_count(void) {
-  TEST_ASSERT_EQUAL(3, kFaceSkinCount);
+  TEST_ASSERT_EQUAL(1, kFaceSkinCount);
 }
 
 void test_skin_names(void) {
-  TEST_ASSERT_EQUAL_STRING("dot",        faceSkinName(FACE_SKIN_DOT));
-  TEST_ASSERT_EQUAL_STRING("tamagotchi", faceSkinName(FACE_SKIN_TAMAGOTCHI));
-  TEST_ASSERT_EQUAL_STRING("eyes",       faceSkinName(FACE_SKIN_EYES));
-  TEST_ASSERT_EQUAL_STRING("?",          faceSkinName(3));     // defensive
-  TEST_ASSERT_EQUAL_STRING("?",          faceSkinName(-1));
+  TEST_ASSERT_EQUAL_STRING("eyes", faceSkinName(FACE_SKIN_EYES));
+  TEST_ASSERT_EQUAL_STRING("?",     faceSkinName(3));     // defensive
+  TEST_ASSERT_EQUAL_STRING("?",     faceSkinName(-1));
 }
 
 void test_skin_index_for_name(void) {
-  TEST_ASSERT_EQUAL(FACE_SKIN_DOT,        faceSkinIndexForName("dot"));
-  TEST_ASSERT_EQUAL(FACE_SKIN_TAMAGOTCHI, faceSkinIndexForName("tamagotchi"));
-  TEST_ASSERT_EQUAL(FACE_SKIN_EYES,       faceSkinIndexForName("eyes"));
-  TEST_ASSERT_EQUAL(-1,                   faceSkinIndexForName("retro"));  // pruned skin
-  TEST_ASSERT_EQUAL(-1,                   faceSkinIndexForName("glow"));   // removed skin
-  TEST_ASSERT_EQUAL(-1,                   faceSkinIndexForName(nullptr));
-  TEST_ASSERT_EQUAL(-1,                   faceSkinIndexForName(""));
+  TEST_ASSERT_EQUAL(FACE_SKIN_EYES, faceSkinIndexForName("eyes"));
+  TEST_ASSERT_EQUAL(-1,             faceSkinIndexForName("dot"));        // pruned skin
+  TEST_ASSERT_EQUAL(-1,             faceSkinIndexForName("tamagotchi")); // pruned skin
+  TEST_ASSERT_EQUAL(-1,             faceSkinIndexForName("retro"));      // pruned skin
+  TEST_ASSERT_EQUAL(-1,             faceSkinIndexForName(nullptr));
+  TEST_ASSERT_EQUAL(-1,             faceSkinIndexForName(""));
 }
 
 void test_skin_next_wraps(void) {
-  TEST_ASSERT_EQUAL(FACE_SKIN_TAMAGOTCHI, faceSkinNextIndex(FACE_SKIN_DOT));
-  TEST_ASSERT_EQUAL(FACE_SKIN_EYES,       faceSkinNextIndex(FACE_SKIN_TAMAGOTCHI));
-  TEST_ASSERT_EQUAL(FACE_SKIN_DOT,        faceSkinNextIndex(FACE_SKIN_EYES));   // wraps
-  TEST_ASSERT_EQUAL(FACE_SKIN_TAMAGOTCHI, faceSkinNextIndex(99));   // wraps from 0 (100%3=1)
+  // Only one skin, so next is always EYES (wraps on itself).
+  TEST_ASSERT_EQUAL(FACE_SKIN_EYES, faceSkinNextIndex(FACE_SKIN_EYES));
+  TEST_ASSERT_EQUAL(FACE_SKIN_EYES, faceSkinNextIndex(99));   // (100)%1 = 0
 }
 
 int main(int, char**) {
