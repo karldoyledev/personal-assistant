@@ -9,6 +9,24 @@
 
 
 
+## 2026-12-06 - fix: eyebrows off by default + thinner mouth stroke to match studio (v1.32.0)
+
+Source change -> version MINOR **1.31.0 -> 1.32.0** (fix behaviour mismatch between the studio default and the flashed firmware).
+
+Symptom / context: user flashed the firmware and saw (a) eyebrows on the default face even though the studio default has them off, and (b) a mouth that looks tiny/chunky and nothing like the studio's thin small semi-circle smile.
+
+Root cause: two firmware bugs — `FaceSprite::poseFor()` hardcoded `g.browEnable = true` instead of reading `design().browEnable` (so brows were always drawn), and the LVGL mouth arc was created with `arc_width = 8` (chunky) instead of the studio's thin `thick:3` stroke.
+
+Fix / change:
+- **`src/face_sprite.cpp`** — `poseFor()` now initializes `g.browEnable = design().browEnable` and `g.browLift = design().browLift` from the live design (default `browEnable=0` → no eyebrows on the default face; knob stays re-enableable via preset/studio).
+- **`src/main.cpp`** — `faceMouthArc` created with `arc_width = 3` (was `8`) to match the studio's small cuter semi-circle smile.
+- **`src/version.h`**: 1.31.0 -> 1.32.0 (MINOR). docs/CHANGELOG.md + STATUS.md updated.
+
+Verification: `pio test -e native` face suites + `pio run` + sanitizer gate to be re-run before flashing.
+
+---
+## 2026-12-06 - feat: smaller cuter mouth (v1.31.0)
+
 ## 2026-12-06 - feat: smaller cuter mouth (v1.31.0)
 
 Source change -> version MINOR **1.30.0 -> 1.31.0** (user-visible behaviour change: the default smile is smaller and cuter).

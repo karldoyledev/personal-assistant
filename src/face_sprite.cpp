@@ -55,8 +55,8 @@ Params poseFor(const FaceParams& p,
   g.pupilPct = 38;
   g.eyeStyle = 0;
   // (v1.29.0) eyebrows — base from the runtime design, then per-mood override.
-  g.browEnable = true;
-  g.browLift   = 8;
+  g.browEnable = design().browEnable;
+  g.browLift   = design().browLift;
   g.browSlant  = 0;   // + = inner brow lower (angry), - = inner brow up (sad)
   g.browCurve  = 12;  // + = arch up at the middle (cheerful)
   g.browThick  = 6;

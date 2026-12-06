@@ -1955,7 +1955,8 @@ void createFace(void) {
   lv_obj_set_size(faceMouthArc, 64, 64);
   lv_arc_set_bg_angles(faceMouthArc, 180, 360);  // frown = the top half (v1.27.0)
   lv_arc_set_value(faceMouthArc, 100);
-  lv_obj_set_style_arc_width(faceMouthArc, 8, 0);
+  // Thin stroke to match the studio's small cuter semi-circle smile (thick:3).
+  lv_obj_set_style_arc_width(faceMouthArc, 3, 0);
   lv_obj_set_style_arc_rounded(faceMouthArc, true, 0);
   lv_obj_set_style_arc_color(faceMouthArc, kMouthCol, LV_PART_MAIN);
   lv_obj_set_style_arc_color(faceMouthArc, kMouthCol, LV_PART_INDICATOR);
