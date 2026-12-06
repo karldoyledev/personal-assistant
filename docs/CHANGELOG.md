@@ -9,6 +9,45 @@
 
 ---
 
+## 2026-12-06 - feat: Avatar pruned from 8 to 3 faces - dot | tamagotchi | eyes - handoff to give dot + tamagotchi the same Anki emotions/flows (v1.21.0)
+
+Source change -> version MINOR **1.20.0 -> 1.21.0** (user-visible: only three
+faces remain; the default face is now EYES).
+
+Symptom / context: after the 8-skin v1.20.0 the user said they only like `dot`
+and `tamagotchi` (plus the new `eyes`), and asked to **remove all other faces
+bar these 3** and hand off to start building the same Anki emotions/flows into
+`dot` + `tamagotchi`.
+
+- **Pruned to three skins** — retro/ring/anki/bmo/aibo removed:
+  - `face.h`/`face.cpp` registry 8 -> 3 (`FACE_SKIN_DOT|TAMAGOTCHI|EYES`,
+    count 3, renumbered 0..2 — a stored NVS skin index from an older build may
+    now map differently; re-pick on first boot).
+  - `dot` (flat disc eyes, procedural) kept; `tamagotchi` + `eyes` are the two
+    sprite skins on the one shared canvas; `ring` (procedural) removed.
+  - Deleted `src/face_retro_art.h` / `face_anki_art.h` / `face_bmo_art.h` /
+    `face_aibo_art.h`; removed the ring palette/widgets/updater, the 4 pruned
+    sprite palettes + their `spriteSkinFor` entries + `ringEye()`, and trimmed
+    `faceApplySkin`/createFace/faceCb/CLI-help.
+  - `spriteFrameFor` now uses `TAMAGOTCHI_FRAME_*` (no longer depends on the
+    deleted retro header).
+  - **Default face = `eyes`** (the full-Anki face) for both the fresh-NVS and
+    invalid-stored-value fallback.
+- **Handoff target (next session):** give `dot` + `tamagotchi` the SAME Anki
+  emotions/flows as `eyes` (mirror `eyesFrameFor`): shape per mood, look-at-you
+  gaze, emotional blink, growing pupils when listening, idle wander, talking
+  eyes. For `tamagotchi` that means more frames + a custom `frameFor` picker;
+  for `dot` (procedural) extend `faceDotUpdate` with the same mood shapes.
+- **Tests:** `test_face` registry asserts to the 3 skins + the art canary now
+  checks only the two remaining art sets (`tamagotchi` 7, `eyes` 10); `test_cli`
+  face args trimmed. `pio test -e native` -> **274/274 PASS (22 suites)**;
+  `tools\\test_native_san.ps1` -> **274/274 PASS**. `pio run` ->
+  **SUCCESS v1.21.0 build 56** (RAM ~56.1% [-0.7 from the prune],
+  Flash ~41.8%). **Not flashed** (one COM owner) — hardware-verify after the
+  handoff builds the dot/tamagotchi emotions.
+
+---
+
 ## 2026-12-06 - feat: Avatar adds EYES - the "full Anki" skin - two big glowing blue eyes with complete Anki behaviour (v1.20.0)
 
 Source change -> version MINOR **1.19.0 -> 1.20.0** (user-visible: a new

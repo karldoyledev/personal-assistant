@@ -4,13 +4,9 @@
 #include <unity.h>
 #include <cstring>
 #include "../../src/face.cpp"
-// The RETRO-family sprite art is pure data — host-verify its grid shape too
+// The sprite-art files are pure data — host-verify their grid shape too
 // (every folder row must be exactly 20 chars of valid painter roles).
-#include "../../src/face_retro_art.h"
-#include "../../src/face_anki_art.h"
 #include "../../src/face_tamagotchi_art.h"
-#include "../../src/face_bmo_art.h"
-#include "../../src/face_aibo_art.h"
 #include "../../src/face_eyes_art.h"
 
 void setUp(void) {}
@@ -175,12 +171,11 @@ void test_gaze_sad_droops(void) {
   TEST_ASSERT_EQUAL(2, p.gazeDy);
 }
 
-// --- (v1.19.0) skin registry (dot | retro | ring | anki | tamagotchi | bmo | aibo) ---
+// --- (v1.21.0) skin registry (dot | tamagotchi | eyes) ---
 
-// Every RETRO-family sprite skin must be >= 7 frames x 20 rows x exactly 20
-// chars of valid painter roles (the painter assumes this grid; a short/long/
-// bad row would paint wrong on the board, so the host suite refuses to ship
-// it). EYES has 10 frames (full-Anki behaviour) — hence the >= 7 check.
+// Every sprite skin must be >= 7 frames x 20 rows x exactly 20 chars of valid
+// painter roles (a short/long/bad row would paint wrong on the board, so the
+// host suite refuses to ship it). TAMAGOTCHI has 7, EYES 10 (full-Anki).
 static void checkArtShape(const char* name, const char* const* const* frames, int n) {
   TEST_ASSERT_TRUE_MESSAGE(n >= 7, name);
   for (int f = 0; f < n; ++f)
@@ -198,55 +193,37 @@ static void checkArtShape(const char* name, const char* const* const* frames, in
 }
 
 void test_sprite_art_shape(void) {
-  checkArtShape("retro",      kRetroFrames,      kRetroFrameCount);
-  checkArtShape("anki",       kAnkiFrames,       kAnkiFrameCount);
   checkArtShape("tamagotchi", kTamagotchiFrames, kTamagotchiFrameCount);
-  checkArtShape("bmo",        kBmoFrames,        kBmoFrameCount);
-  checkArtShape("aibo",       kAiboFrames,       kAiboFrameCount);
   checkArtShape("eyes",       kEyesFrames,       kEyesFrameCount);
 }
 
 void test_skin_count(void) {
-  TEST_ASSERT_EQUAL(8, kFaceSkinCount);
+  TEST_ASSERT_EQUAL(3, kFaceSkinCount);
 }
 
 void test_skin_names(void) {
   TEST_ASSERT_EQUAL_STRING("dot",        faceSkinName(FACE_SKIN_DOT));
-  TEST_ASSERT_EQUAL_STRING("retro",      faceSkinName(FACE_SKIN_RETRO));
-  TEST_ASSERT_EQUAL_STRING("ring",       faceSkinName(FACE_SKIN_RING));
-  TEST_ASSERT_EQUAL_STRING("anki",       faceSkinName(FACE_SKIN_ANKI));
   TEST_ASSERT_EQUAL_STRING("tamagotchi", faceSkinName(FACE_SKIN_TAMAGOTCHI));
-  TEST_ASSERT_EQUAL_STRING("bmo",        faceSkinName(FACE_SKIN_BMO));
-  TEST_ASSERT_EQUAL_STRING("aibo",       faceSkinName(FACE_SKIN_AIBO));
   TEST_ASSERT_EQUAL_STRING("eyes",       faceSkinName(FACE_SKIN_EYES));
-  TEST_ASSERT_EQUAL_STRING("?",          faceSkinName(8));     // defensive
+  TEST_ASSERT_EQUAL_STRING("?",          faceSkinName(3));     // defensive
   TEST_ASSERT_EQUAL_STRING("?",          faceSkinName(-1));
 }
 
 void test_skin_index_for_name(void) {
   TEST_ASSERT_EQUAL(FACE_SKIN_DOT,        faceSkinIndexForName("dot"));
-  TEST_ASSERT_EQUAL(FACE_SKIN_RETRO,      faceSkinIndexForName("retro"));
-  TEST_ASSERT_EQUAL(FACE_SKIN_RING,       faceSkinIndexForName("ring"));
-  TEST_ASSERT_EQUAL(FACE_SKIN_ANKI,       faceSkinIndexForName("anki"));
   TEST_ASSERT_EQUAL(FACE_SKIN_TAMAGOTCHI, faceSkinIndexForName("tamagotchi"));
-  TEST_ASSERT_EQUAL(FACE_SKIN_BMO,        faceSkinIndexForName("bmo"));
-  TEST_ASSERT_EQUAL(FACE_SKIN_AIBO,       faceSkinIndexForName("aibo"));
   TEST_ASSERT_EQUAL(FACE_SKIN_EYES,       faceSkinIndexForName("eyes"));
-  TEST_ASSERT_EQUAL(-1,                   faceSkinIndexForName("glow"));  // removed skin
+  TEST_ASSERT_EQUAL(-1,                   faceSkinIndexForName("retro"));  // pruned skin
+  TEST_ASSERT_EQUAL(-1,                   faceSkinIndexForName("glow"));   // removed skin
   TEST_ASSERT_EQUAL(-1,                   faceSkinIndexForName(nullptr));
   TEST_ASSERT_EQUAL(-1,                   faceSkinIndexForName(""));
 }
 
 void test_skin_next_wraps(void) {
-  TEST_ASSERT_EQUAL(FACE_SKIN_RETRO,      faceSkinNextIndex(FACE_SKIN_DOT));
-  TEST_ASSERT_EQUAL(FACE_SKIN_RING,       faceSkinNextIndex(FACE_SKIN_RETRO));
-  TEST_ASSERT_EQUAL(FACE_SKIN_ANKI,       faceSkinNextIndex(FACE_SKIN_RING));
-  TEST_ASSERT_EQUAL(FACE_SKIN_TAMAGOTCHI, faceSkinNextIndex(FACE_SKIN_ANKI));
-  TEST_ASSERT_EQUAL(FACE_SKIN_BMO,        faceSkinNextIndex(FACE_SKIN_TAMAGOTCHI));
-  TEST_ASSERT_EQUAL(FACE_SKIN_AIBO,       faceSkinNextIndex(FACE_SKIN_BMO));
-  TEST_ASSERT_EQUAL(FACE_SKIN_EYES,       faceSkinNextIndex(FACE_SKIN_AIBO));
-  TEST_ASSERT_EQUAL(FACE_SKIN_DOT,        faceSkinNextIndex(FACE_SKIN_EYES));  // wraps
-  TEST_ASSERT_EQUAL(FACE_SKIN_TAMAGOTCHI, faceSkinNextIndex(99));   // wraps from 0 (100%8=4)
+  TEST_ASSERT_EQUAL(FACE_SKIN_TAMAGOTCHI, faceSkinNextIndex(FACE_SKIN_DOT));
+  TEST_ASSERT_EQUAL(FACE_SKIN_EYES,       faceSkinNextIndex(FACE_SKIN_TAMAGOTCHI));
+  TEST_ASSERT_EQUAL(FACE_SKIN_DOT,        faceSkinNextIndex(FACE_SKIN_EYES));   // wraps
+  TEST_ASSERT_EQUAL(FACE_SKIN_TAMAGOTCHI, faceSkinNextIndex(99));   // wraps from 0 (100%3=1)
 }
 
 int main(int, char**) {

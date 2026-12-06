@@ -35,11 +35,7 @@
 #include "multipart.h"         // S3: multipart/form-data upload body layout
 #include "state_machine.h"
 #include "face.h"               // Phase 2 Avatar: pure FaceParams -> LVGL widget
-#include "face_retro_art.h"     // v1.18.0 RETRO skin: 20x20 sprite frames (own art)
-#include "face_anki_art.h"      // v1.19.0 ANKI skin: Cozmo-look sprite frames (own art)
 #include "face_tamagotchi_art.h"// v1.19.0 TAMAGOTCHI skin: digital-pet frames (own art)
-#include "face_bmo_art.h"       // v1.19.0 BMO skin: boxy-console-pal frames (own art)
-#include "face_aibo_art.h"      // v1.19.0 AIBO skin: robot-pup frames (own art)
 #include "face_eyes_art.h"      // v1.20.0 EYES skin: full-Anki two-eye frames (own art)
 #include "transcript.h"
 #include "uri.h"               // S3: request-target splitter (TLS vs plain)
@@ -309,41 +305,37 @@ static lv_obj_t* chatLabel   = NULL;   // face mode: not created
 static lv_obj_t* netSubLabel = NULL;   // face mode: not created
 static lv_obj_t* warnLabel   = NULL;   // S6: AI-error warning banner (flashes, auto-hides)
 
-// Phase 2 Avatar (ROADMAP-face.md) — v1.19.0: SEVEN looks over ONE pure
+// Phase 2 Avatar (ROADMAP-face.md) — v1.21.0: THREE looks over ONE pure
 // FaceParams:
 //
-//   DOT   flat dark discs + white glints (the original user favourite)
-//   RETRO blocky pixel face with two BIG glowing COOL-BLUE eyes (EVE
-//         vibe), drawn as animated SPRITE frames — the v1.18 winner
-//   RING  hollow rounded rings (negative-space eyes)
-//   ANKI  Cozmo-look: dark faceplate + ASYMMETRIC glowing blue eyes
-//         (small left / big right — the docs/face.png motif, redrawn)
-//   TAMAGOTCHI 90s digital pet: egg shell + antenna + LCD screen face
-//   BMO   boxy game-console pal: square body + antenna + screen face
-//   AIBO  retro robot dog: rounded head + floppy ears + big blue eyes
-//   (all four new ones are own pixel art, same RETRO sprite family)
+//   DOT   flat dark discs + white glints (the user's original favourite)
+//   TAMAGOTCHI 90s digital pet: egg shell + antenna + LCD screen eyes
+//   EYES  just two BIG glowing cool-blue eyes on black (Vector-style) with
+//         the complete ANKI behaviour (shape per mood, gaze, emotional
+//         blink, growing pupils, idle wander) via a custom frame picker
 //
-// The five RETRO-family skins share ONE 160x160 PSRAM sprite canvas (a
-// single 51 KB buffer), repainted from the ACTIVE skin's 20x20 frames only
-// when the frame changes. Shared across all seven: the mouth (arc +
-// amplitude bar), LISTEN orbit dots and the THINK sweeping ring.
+// (v1.21.0 PRUNED retro/ring/anki/bmo/aibo — the user keeps only dot,
+// tamagotchi, eyes. Handoff: the NEXT session builds the same Anki
+// emotions/flows into DOT + TAMAGOTCHI, mirroring EYES' custom-picker
+// engine, so all three read the same way.)
+//
+// TAMAGOTCHI + EYES share ONE 160x160 PSRAM sprite canvas (a single 51 KB
+// buffer), repainted from the ACTIVE skin's 20x20 frames only when the frame
+// changes; DOT is procedural (no canvas). Shared across all three: the mouth
+// (arc + amplitude bar), LISTEN orbit dots and the THINK sweeping ring.
 // `face <skin>` or a BOOT tap switches live (persisted in NVS key "fc");
 // faceCb (~40 ms) updates only the ACTIVE skin.
-static int g_faceSkin = FACE_SKIN_RETRO;  // default: the user's favourite look
+static int g_faceSkin = FACE_SKIN_EYES;  // default: the full-Anki face (user's pick)
 // --- DOT eyes (flat discs + glints) ---
 static lv_obj_t* faceEyeL       = NULL;
 static lv_obj_t* faceEyeR       = NULL;
 static lv_obj_t* faceEyeGlintL  = NULL;    // white glint dot on the eye
 static lv_obj_t* faceEyeGlintR  = NULL;
-// --- SPRITE eyes (RETRO | ANKI | TAMAGOTCHI | BMO | AIBO): one 160x160 PSRAM
-// canvas shared by the whole family, repainted when the skin x frame key
-// changes ---
+// --- SPRITE eyes (TAMAGOTCHI | EYES): one 160x160 PSRAM canvas shared by the
+// two sprite skins, repainted when the skin x frame key changes ---
 static lv_obj_t*   spriteCanvas  = NULL;
 static lv_color_t* spriteBuf     = NULL;   // 160x160 RGB565 (session-owned)
 static int         spritePainted = -1;     // last (skin<<8|frame) painted
-// --- RING eyes (hollow rounded rings) ---
-static lv_obj_t* faceRingL  = NULL;
-static lv_obj_t* faceRingR  = NULL;
 // --- SHARED widgets (every skin) ---
 static lv_obj_t* faceMouthArc   = NULL;    // smile / frown arc
 static lv_obj_t* faceMouthBar   = NULL;    // flat / open mouth bar (TALK)
@@ -982,9 +974,9 @@ static void aiConfigLoad() {
   if (p.isKey("dh")) { s = p.getString("dh", ""); strlcpy(g_ttsHint, s.c_str(), sizeof(g_ttsHint)); }
   g_spkVolume = p.getInt("vl", g_spkVolume);   if (g_spkVolume < 0 || g_spkVolume > 100) g_spkVolume = 90;
   // (v1.16.0) persisted face skin ("fc"); invalid stored values fall back.
-  // (v1.19.0) default = RETRO — the user's favourite look.
-  g_faceSkin = p.getInt("fc", FACE_SKIN_RETRO);
-  if (g_faceSkin < 0 || g_faceSkin >= kFaceSkinCount) g_faceSkin = FACE_SKIN_RETRO;
+  // (v1.21.0) PRUNED to 3 skins; default = EYES (the full-Anki face).
+  g_faceSkin = p.getInt("fc", FACE_SKIN_EYES);
+  if (g_faceSkin < 0 || g_faceSkin >= kFaceSkinCount) g_faceSkin = FACE_SKIN_EYES;
   p.end();
 }
 
@@ -1763,14 +1755,13 @@ static lv_obj_t* dotCircle(lv_coord_t x, lv_coord_t y, lv_coord_t d, lv_color_t 
   return o;
 }
 
-// --- SPRITE skins (RETRO | ANKI | TAMAGOTCHI | BMO | AIBO | EYES): generic
-// 20x20 frame painter for the RETRO family (v1.19.0, EYES added v1.20.0). A
-// skin = its frames + a role palette + an optional custom frame picker. The
-// five standard skins share the SAME 7-frame order (idle/blink/listen/think/
-// speak1/speak2/sad) mapped from FaceParams; EYES has 10 frames (two-eye
-// Anki behaviour) and supplies its OWN picker. Role chars: '.' transparent
-// '#' light shell 'D' dark plate/pupil 'B' cool-blue eye 'C' light-blue
-// highlight 'm' mouth (else -> eye blue).
+// --- SPRITE skins (TAMAGOTCHI | EYES): generic 20x20 frame painter (v1.19.0,
+// EYES added v1.20.0). A skin = its frames + a role palette + an optional
+// custom frame picker. TAMAGOTCHI uses the standard 7-frame order
+// (idle/blink/listen/think/speak1/speak2/sad) mapped from FaceParams; EYES
+// has 10 frames (two-eye Anki behaviour) and supplies its OWN picker. Role
+// chars: '.' transparent '#' light shell 'D' dark plate/pupil 'B' cool-blue
+// eye 'C' light-blue highlight 'm' mouth (else -> eye blue).
 struct SpriteSkin {
   const char* const* const* frames;   // [frame][row] 20x20 grid
   int frameCount;
@@ -1785,43 +1776,11 @@ struct SpriteSkin {
 static const int kSpriteGridW = 20, kSpriteGridH = 20;
 
 // Minimal cool-blue palettes (EVE vibe) — one per skin.
-static const SpriteSkin kSpriteRetro = {
-  kRetroFrames, kRetroFrameCount, NULL,   // standard 7-frame mood mapping
-  lv_color_make(214, 220, 230),  // '#' head (cool grey-white)
-  lv_color_make(214, 220, 230),  // 'D' unused by RETRO art
-  lv_color_make(50, 155, 255),   // 'B' cool blue eyes
-  lv_color_make(172, 222, 255),  // 'C' light-blue highlight
-  lv_color_make(92, 188, 255),   // 'm' mouth
-};
-static const SpriteSkin kSpriteAnki = {
-  kAnkiFrames, kAnkiFrameCount, NULL,   // standard 7-frame mood mapping
-  lv_color_make(214, 220, 230),  // '#' unused by ANKI art
-  lv_color_make(32, 34, 40),     // 'D' dark charcoal faceplate
-  lv_color_make(60, 170, 255),   // 'B' cool blue eyes
-  lv_color_make(180, 230, 255),  // 'C' light-blue highlight
-  lv_color_make(120, 200, 255),  // 'm' mouth
-};
 static const SpriteSkin kSpriteTamagotchi = {
   kTamagotchiFrames, kTamagotchiFrameCount, NULL,   // standard 7-frame mood mapping
   lv_color_make(210, 218, 225),  // '#' egg shell (cool grey-white)
   lv_color_make(24, 28, 34),     // 'D' dark LCD screen
   lv_color_make(60, 170, 255),   // 'B' cool blue eyes
-  lv_color_make(180, 230, 255),  // 'C' light-blue highlight
-  lv_color_make(120, 200, 255),  // 'm' mouth
-};
-static const SpriteSkin kSpriteBmo = {
-  kBmoFrames, kBmoFrameCount, NULL,   // standard 7-frame mood mapping
-  lv_color_make(214, 220, 230),  // '#' boxy body (cool grey-white)
-  lv_color_make(24, 28, 30),     // 'D' dark screen bezel
-  lv_color_make(60, 170, 255),   // 'B' cool blue eyes
-  lv_color_make(180, 230, 255),  // 'C' light-blue highlight
-  lv_color_make(120, 200, 255),  // 'm' mouth
-};
-static const SpriteSkin kSpriteAibo = {
-  kAiboFrames, kAiboFrameCount, NULL,   // standard 7-frame mood mapping
-  lv_color_make(205, 212, 218),  // '#' silver-white head
-  lv_color_make(40, 44, 50),     // 'D' dark floppy ears
-  lv_color_make(70, 180, 255),   // 'B' cool blue eyes
   lv_color_make(180, 230, 255),  // 'C' light-blue highlight
   lv_color_make(120, 200, 255),  // 'm' mouth
 };
@@ -1859,11 +1818,7 @@ static const SpriteSkin kSpriteEyes = {
 // Active sprite skin for the given registry index (NULL = not a sprite skin).
 static const SpriteSkin* spriteSkinFor(int skin) {
   switch (skin) {
-    case FACE_SKIN_RETRO:      return &kSpriteRetro;
-    case FACE_SKIN_ANKI:       return &kSpriteAnki;
     case FACE_SKIN_TAMAGOTCHI: return &kSpriteTamagotchi;
-    case FACE_SKIN_BMO:        return &kSpriteBmo;
-    case FACE_SKIN_AIBO:       return &kSpriteAibo;
     case FACE_SKIN_EYES:       return &kSpriteEyes;
     default:                   return NULL;
   }
@@ -1901,51 +1856,39 @@ static void spritePaintFrame(const SpriteSkin& s, int frame) {
   }
 }
 
-// --- SPRITE family: the frame the current FaceParams calls for. All five
-// skins share the same 7-frame semantics (idle..sad = 0..6 in every *_art.h),
-// so retroFrameFor's mood mapping applies with RETRO_FRAME_* index values.
+// --- SPRITE family: the frame the current FaceParams calls for. Only
+// TAMAGOTCHI uses the standard 7-frame semantics now (idle..sad = 0..6 in its
+// *_art.h), so the mood mapping below uses TAMAGOTCHI_FRAME_* index values.
+// EYES has its own picker (eyesFrameFor). The NEXT session will give DOT +
+// TAMAGOTCHI the same Anki emotions/flows as EYES.
 static int spriteFrameFor(const FaceParams& p) {
   switch (p.mood) {
     case FACE_TALK:
       // Mouth opens with playback energy: small smile < 30, jaw wide above.
-      return (p.mouthOpenPct >= 30) ? RETRO_FRAME_SPEAK2 : RETRO_FRAME_SPEAK1;
-    case FACE_ALERT: return RETRO_FRAME_LISTEN;
-    case FACE_THINK: return RETRO_FRAME_THINK;
-    case FACE_SAD:   return RETRO_FRAME_SAD;
+      return (p.mouthOpenPct >= 30) ? TAMAGOTCHI_FRAME_SPEAK2 : TAMAGOTCHI_FRAME_SPEAK1;
+    case FACE_ALERT: return TAMAGOTCHI_FRAME_LISTEN;
+    case FACE_THINK: return TAMAGOTCHI_FRAME_THINK;
+    case FACE_SAD:   return TAMAGOTCHI_FRAME_SAD;
     default:         // CALM (IDLE): blink on the periodic eye-closure
-      return (p.eyeOpenPct < 80) ? RETRO_FRAME_BLINK : RETRO_FRAME_IDLE;
+      return (p.eyeOpenPct < 80) ? TAMAGOTCHI_FRAME_BLINK : TAMAGOTCHI_FRAME_IDLE;
   }
 }
 
-// A hollow ring eye: rounded square with TRANSPARENT fill + thick border
-// (negative-space look — the screen itself is the pupil).
-static lv_obj_t* ringEye(lv_coord_t x, lv_coord_t y, lv_coord_t d, lv_coord_t w, lv_color_t c) {
-  lv_obj_t* o = lv_obj_create(scr);
-  lv_obj_set_pos(o, x, y);
-  lv_obj_set_size(o, d, d);
-  lv_obj_set_style_radius(o, d / 2, 0);
-  lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_width(o, w, 0);
-  lv_obj_set_style_border_color(o, c, 0);
-  lv_obj_set_style_pad_all(o, 0, 0);
-  return o;
-}
+// A hollow ring eye was removed with the RING skin (v1.21.0) — the user kept
+// only dot | tamagotchi | eyes.
 // ===CHUNK2===
-// The DOT family is fully procedural (three eye styles, zero assets), so every
-// skin is always available — there is no generated-art gate any more.
+// DOT is fully procedural (disc eyes, zero assets); TAMAGOTCHI + EYES are
+// sprite skins. All always available — no generated-art gate.
 static void faceApplySkin(int skin) {
-  if (skin < 0 || skin >= kFaceSkinCount) skin = FACE_SKIN_RETRO;
+  if (skin < 0 || skin >= kFaceSkinCount) skin = FACE_SKIN_EYES;
   g_faceSkin = skin;
   const bool dot    = (skin == FACE_SKIN_DOT);
-  const bool sprite = (spriteSkinFor(skin) != NULL);   // the five RETRO-family skins
-  const bool ring   = (skin == FACE_SKIN_RING);
+  const bool sprite = (spriteSkinFor(skin) != NULL);  // TAMAGOTCHI | EYES
   faceSetHidden(faceEyeL,      !dot);
   faceSetHidden(faceEyeR,      !dot);
   faceSetHidden(faceEyeGlintL, !dot);
   faceSetHidden(faceEyeGlintR, !dot);
   faceSetHidden(spriteCanvas,  !sprite);
-  faceSetHidden(faceRingL,     !ring);
-  faceSetHidden(faceRingR,     !ring);
   // shared mood widgets are visible in every skin (the updater hides per mood)
   faceSetHidden(faceMouthArc, false);
   faceSetHidden(faceMouthBar, false);
@@ -1962,16 +1905,16 @@ void faceCycleSkin() {
   aiConfigSave();                             // remember the choice across reboots
 }
 
-// `face` | `face <dot|retro|ring|anki|tamagotchi|bmo|aibo|eyes>` (v1.20.0) —
-// live skin switch, NVS-persisted.
+// `face` | `face <dot|tamagotchi|eyes>` (v1.21.0) — live skin switch,
+// NVS-persisted.
 void runFaceCmd(const char* v) {
   if (!v || !v[0]) {
-    Serial.printf("face skin: %s (dot | retro | ring | anki | tamagotchi | bmo | aibo | eyes)\n",
+    Serial.printf("face skin: %s (dot | tamagotchi | eyes)\n",
                   faceSkinName(g_faceSkin));
     return;
   }
   const int skin = faceSkinIndexForName(v);
-  if (skin < 0) { logLine("FACE", "unknown skin (try dot | retro | ring | anki | tamagotchi | bmo | aibo | eyes)"); return; }
+  if (skin < 0) { logLine("FACE", "unknown skin (try dot | tamagotchi | eyes)"); return; }
   faceApplySkin(skin);
   aiConfigSave();
 }
@@ -2048,14 +1991,10 @@ void createFace(void) {
     const bool inPsram = ((uintptr_t)spriteBuf >= 0x3C000000u &&
                           (uintptr_t)spriteBuf < 0x3E000000u);
     char m[64];
-    snprintf(m, sizeof(m), "sprite skins: 160x160 canvas %s (51 KB, retro|anki|tamagotchi|bmo|aibo)",
+    snprintf(m, sizeof(m), "sprite skins: 160x160 canvas %s (51 KB, tamagotchi|eyes)",
              inPsram ? "PSRAM" : "internal RAM");
     logLine("FACE", m);
   }
-
-  // ---- RING skin: hollow rounded rings (negative-space eyes) ----
-  faceRingL = ringEye(FACE_CX - 65, FACE_CY - 36, 44, 7, lv_color_make(90, 220, 120));
-  faceRingR = ringEye(FACE_CX + 21, FACE_CY - 36, 44, 7, lv_color_make(90, 220, 120));
 
   faceApplySkin(g_faceSkin);
 }
@@ -2213,28 +2152,6 @@ static void spriteUpdate(const FaceParams& p) {
   faceDotMoodCommon(p);
 }
 
-// RING skin: hollow rings (negative space — the black screen is the pupil).
-// Blink squashes the ring to a slit; gaze shifts both rings together.
-static void faceRingUpdate(const FaceParams& p) {
-  const FaceColor& c = g_faceAccent;
-  const lv_color_t ringCol = lv_color_make(c.r, c.g, c.b);
-  const lv_coord_t gx = p.gazeDx * 2;
-  const int s = p.eyeOpenPct;
-  const lv_coord_t kD = 44;
-  const lv_coord_t h = (kD * s) / 100;
-  const lv_coord_t top = FACE_CY - 36 + (kD - h) + p.gazeDy;
-  const lv_coord_t rad = (h < kD) ? (lv_coord_t)(h / 2) : (lv_coord_t)(kD / 2);
-  lv_obj_set_size(faceRingL, kD, h);
-  lv_obj_set_pos(faceRingL, FACE_CX - 65 + gx, top);
-  lv_obj_set_style_radius(faceRingL, rad, 0);
-  lv_obj_set_style_border_color(faceRingL, ringCol, 0);
-  lv_obj_set_size(faceRingR, kD, h);
-  lv_obj_set_pos(faceRingR, FACE_CX + 21 + gx, top);
-  lv_obj_set_style_radius(faceRingR, rad, 0);
-  lv_obj_set_style_border_color(faceRingR, ringCol, 0);
-  faceDotMoodCommon(p);
-}
-
 void faceCb(lv_timer_t* t) {
   const uint32_t now = millis();
   if (g_sm.state != g_facePrev) {       // remember the wall-clock the state began
@@ -2254,13 +2171,8 @@ void faceCb(lv_timer_t* t) {
 
   switch (g_faceSkin) {
     case FACE_SKIN_DOT:           faceDotUpdate(p);   break;
-    case FACE_SKIN_RETRO:
-    case FACE_SKIN_ANKI:
     case FACE_SKIN_TAMAGOTCHI:
-    case FACE_SKIN_BMO:
-    case FACE_SKIN_AIBO:
-    case FACE_SKIN_EYES:          spriteUpdate(p);    break;    // six RETRO-family skins
-    case FACE_SKIN_RING:          faceRingUpdate(p);  break;
+    case FACE_SKIN_EYES:          spriteUpdate(p);    break;    // the two sprite skins
     default: break;
   }
 }
@@ -2369,7 +2281,7 @@ void printHelp() {
   Serial.println("  model     - show the model tier registry + current tier");
   Serial.println("  model <m> - switch tier: echo | atlas | oracle (writes NVS)");
   Serial.println("  ask <m> <p> - one-shot LLM question via that tier");
-  Serial.println("  face     - show the face skin (dot | retro | ring | anki | tamagotchi | bmo | aibo | eyes; persists)");  // v1.20.0
+  Serial.println("  face     - show the face skin (dot | tamagotchi | eyes; persists)");  // v1.21.0
   Serial.println("  face <s> - switch face skin on the TFT (BOOT tap cycles too)");
   Serial.println("  key <k>   - set the AI API key (persists in NVS; empty clears)");
   Serial.println("  record   - record 3 s, then put it through the pipeline");

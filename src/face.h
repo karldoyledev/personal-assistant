@@ -56,24 +56,22 @@ struct FaceParams {
   int       gazeDy;        // -3..3   pupil y-offset guide
 };
 
-// --- face skins (v1.20.0) ---
-// EIGHT looks over ONE pure FaceParams: flat dark discs (DOT), six blocky
-// RETRO-family pixel-art faces (RETRO / ANKI / TAMAGOTCHI / BMO / AIBO / EYES
-// — all big COOL-BLUE glowing eyes, drawn as animated sprite frames, not LVGL
-// primitives), and negative-space hollow rings (RING). EYES is the "full
-// Anki" skin: just two big glowing blue eyes whose behaviour (shape per mood,
-// gaze, emotional blink, pupil-size, idle wander) is chosen by a custom frame
-// picker. All render the same FaceParams, switched live via `face <skin>` /
-// BOOT tap / NVS. Pure so the registry + name mapping stay host-testable.
+// --- face skins (v1.21.0) ---
+// THREE looks over ONE pure FaceParams: flat dark discs (DOT), the blocky
+// retro TAMAGOTCHI digital-pet sprite face, and EYES — just two big glowing
+// cool-blue eyes with the complete Anki behaviour (shape per mood, gaze,
+// emotional blink, pupil-size, idle wander) chosen by a custom frame picker.
+// (v1.21.0 PRUNED retro/ring/anki/bmo/aibo — the user keeps only dot,
+// tamagotchi, eyes; the next session builds the same Anki emotions/flows
+// into dot + tamagotchi, mirroring EYES' custom-picker engine.) All render
+// the same FaceParams, switched live via `face <skin>` / BOOT tap / NVS.
+// Pure so the registry + name mapping stay host-testable.
 enum FaceSkin {
-  FACE_SKIN_DOT = 0, FACE_SKIN_RETRO = 1, FACE_SKIN_RING = 2,
-  FACE_SKIN_ANKI = 3, FACE_SKIN_TAMAGOTCHI = 4,
-  FACE_SKIN_BMO = 5, FACE_SKIN_AIBO = 6, FACE_SKIN_EYES = 7,
+  FACE_SKIN_DOT = 0, FACE_SKIN_TAMAGOTCHI = 1, FACE_SKIN_EYES = 2,
 };
-const int kFaceSkinCount = 8;  // FACE_SKIN_DOT..FACE_SKIN_EYES
+const int kFaceSkinCount = 3;  // FACE_SKIN_DOT..FACE_SKIN_EYES
 
-// "dot" | "retro" | "ring" | "anki" | "tamagotchi" | "bmo" | "aibo" | "eyes"
-// (NULL / out of range -> "?").
+// "dot" | "tamagotchi" | "eyes" (NULL / out of range -> "?").
 const char* faceSkinName(int skin);
 // "dot" -> FACE_SKIN_DOT etc.; anything else -> -1 (caller keeps the skin).
 int faceSkinIndexForName(const char* name);
