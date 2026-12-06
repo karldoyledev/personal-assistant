@@ -61,6 +61,7 @@ const char* faceSkinName(int skin) {
     case FACE_SKIN_TAMAGOTCHI: return "tamagotchi";
     case FACE_SKIN_BMO:        return "bmo";
     case FACE_SKIN_AIBO:       return "aibo";
+    case FACE_SKIN_EYES:       return "eyes";
     default:                   return "?";
   }
 }
@@ -74,6 +75,7 @@ int faceSkinIndexForName(const char* name) {
   if (strcmp(name, "tamagotchi") == 0) return FACE_SKIN_TAMAGOTCHI;
   if (strcmp(name, "bmo") == 0)        return FACE_SKIN_BMO;
   if (strcmp(name, "aibo") == 0)       return FACE_SKIN_AIBO;
+  if (strcmp(name, "eyes") == 0)       return FACE_SKIN_EYES;
   return -1;   // unknown — caller keeps the current skin
 }
 

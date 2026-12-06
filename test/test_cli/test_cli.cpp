@@ -79,6 +79,7 @@ void test_argument_commands_parse_by_first_token(void) {
   TEST_ASSERT_EQUAL(CMD_FACE, cliParse("face tamagotchi"));
   TEST_ASSERT_EQUAL(CMD_FACE, cliParse("face bmo"));
   TEST_ASSERT_EQUAL(CMD_FACE, cliParse("face aibo"));
+  TEST_ASSERT_EQUAL(CMD_FACE, cliParse("face eyes"));
   TEST_ASSERT_EQUAL(CMD_LOG, cliParse("log"));
 }
 

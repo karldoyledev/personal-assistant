@@ -40,6 +40,7 @@
 #include "face_tamagotchi_art.h"// v1.19.0 TAMAGOTCHI skin: digital-pet frames (own art)
 #include "face_bmo_art.h"       // v1.19.0 BMO skin: boxy-console-pal frames (own art)
 #include "face_aibo_art.h"      // v1.19.0 AIBO skin: robot-pup frames (own art)
+#include "face_eyes_art.h"      // v1.20.0 EYES skin: full-Anki two-eye frames (own art)
 #include "transcript.h"
 #include "uri.h"               // S3: request-target splitter (TLS vs plain)
 #include "wav.h"
@@ -1762,15 +1763,18 @@ static lv_obj_t* dotCircle(lv_coord_t x, lv_coord_t y, lv_coord_t d, lv_color_t 
   return o;
 }
 
-// --- SPRITE skins (RETRO | ANKI | TAMAGOTCHI | BMO | AIBO): generic 20x20
-// frame painter for the whole RETRO family (v1.19.0). A skin = its 7 frames
-// + a role palette; the SAME frame order (idle/blink/listen/think/speak1/
-// speak2/sad) maps straight from FaceParams, so adding a skin is just art +
-// palette. Role chars: '.' transparent '#' light shell 'D' dark plate/screen
-// 'B' cool-blue eye 'C' light-blue highlight 'm' mouth (else -> eye blue).
+// --- SPRITE skins (RETRO | ANKI | TAMAGOTCHI | BMO | AIBO | EYES): generic
+// 20x20 frame painter for the RETRO family (v1.19.0, EYES added v1.20.0). A
+// skin = its frames + a role palette + an optional custom frame picker. The
+// five standard skins share the SAME 7-frame order (idle/blink/listen/think/
+// speak1/speak2/sad) mapped from FaceParams; EYES has 10 frames (two-eye
+// Anki behaviour) and supplies its OWN picker. Role chars: '.' transparent
+// '#' light shell 'D' dark plate/pupil 'B' cool-blue eye 'C' light-blue
+// highlight 'm' mouth (else -> eye blue).
 struct SpriteSkin {
   const char* const* const* frames;   // [frame][row] 20x20 grid
   int frameCount;
+  int (*frameFor)(const FaceParams&);  // NULL = use the standard mood mapping
   lv_color_t head;    // '#'
   lv_color_t dark;    // 'D'
   lv_color_t eye;     // 'B'
@@ -1782,7 +1786,7 @@ static const int kSpriteGridW = 20, kSpriteGridH = 20;
 
 // Minimal cool-blue palettes (EVE vibe) — one per skin.
 static const SpriteSkin kSpriteRetro = {
-  kRetroFrames, kRetroFrameCount,
+  kRetroFrames, kRetroFrameCount, NULL,   // standard 7-frame mood mapping
   lv_color_make(214, 220, 230),  // '#' head (cool grey-white)
   lv_color_make(214, 220, 230),  // 'D' unused by RETRO art
   lv_color_make(50, 155, 255),   // 'B' cool blue eyes
@@ -1790,7 +1794,7 @@ static const SpriteSkin kSpriteRetro = {
   lv_color_make(92, 188, 255),   // 'm' mouth
 };
 static const SpriteSkin kSpriteAnki = {
-  kAnkiFrames, kAnkiFrameCount,
+  kAnkiFrames, kAnkiFrameCount, NULL,   // standard 7-frame mood mapping
   lv_color_make(214, 220, 230),  // '#' unused by ANKI art
   lv_color_make(32, 34, 40),     // 'D' dark charcoal faceplate
   lv_color_make(60, 170, 255),   // 'B' cool blue eyes
@@ -1798,7 +1802,7 @@ static const SpriteSkin kSpriteAnki = {
   lv_color_make(120, 200, 255),  // 'm' mouth
 };
 static const SpriteSkin kSpriteTamagotchi = {
-  kTamagotchiFrames, kTamagotchiFrameCount,
+  kTamagotchiFrames, kTamagotchiFrameCount, NULL,   // standard 7-frame mood mapping
   lv_color_make(210, 218, 225),  // '#' egg shell (cool grey-white)
   lv_color_make(24, 28, 34),     // 'D' dark LCD screen
   lv_color_make(60, 170, 255),   // 'B' cool blue eyes
@@ -1806,7 +1810,7 @@ static const SpriteSkin kSpriteTamagotchi = {
   lv_color_make(120, 200, 255),  // 'm' mouth
 };
 static const SpriteSkin kSpriteBmo = {
-  kBmoFrames, kBmoFrameCount,
+  kBmoFrames, kBmoFrameCount, NULL,   // standard 7-frame mood mapping
   lv_color_make(214, 220, 230),  // '#' boxy body (cool grey-white)
   lv_color_make(24, 28, 30),     // 'D' dark screen bezel
   lv_color_make(60, 170, 255),   // 'B' cool blue eyes
@@ -1814,12 +1818,42 @@ static const SpriteSkin kSpriteBmo = {
   lv_color_make(120, 200, 255),  // 'm' mouth
 };
 static const SpriteSkin kSpriteAibo = {
-  kAiboFrames, kAiboFrameCount,
+  kAiboFrames, kAiboFrameCount, NULL,   // standard 7-frame mood mapping
   lv_color_make(205, 212, 218),  // '#' silver-white head
   lv_color_make(40, 44, 50),     // 'D' dark floppy ears
   lv_color_make(70, 180, 255),   // 'B' cool blue eyes
   lv_color_make(180, 230, 255),  // 'C' light-blue highlight
   lv_color_make(120, 200, 255),  // 'm' mouth
+};
+// EYES skin: "full Anki" behaviour — a distinct eye SHAPE per mood (mood),
+// looking at you by default, emotional blink (slow in calm, quick in alert),
+// pupils grow while listening (WIDE = big pupil), idle gaze-wander via gazeDx,
+// squint-up while thinking, droop when sad, and "talking eyes" that open with
+// the playback amplitude. Everything maps from FaceParams onto the 10 EYES
+// frames in src/face_eyes_art.h.
+static int eyesFrameFor(const FaceParams& p) {
+  switch (p.mood) {
+    case FACE_SAD:   return EYES_FRAME_SAD;
+    case FACE_ALERT: return (p.eyeOpenPct < 80) ? EYES_FRAME_BLINK_ALERT : EYES_FRAME_WIDE;
+    case FACE_THINK: return EYES_FRAME_THINK;
+    case FACE_TALK:  return (p.mouthOpenPct >= 30) ? EYES_FRAME_TALK_OPEN : EYES_FRAME_TALK_SOFT;
+    default:         // CALM (IDLE)
+      if (p.eyeOpenPct < 80) return EYES_FRAME_BLINK;   // calm slow blink
+      if (p.gazeDx <= -1)    return EYES_FRAME_LOOK_L;  // idle wander left
+      if (p.gazeDx >= 1)     return EYES_FRAME_LOOK_R;  // idle wander right
+      return EYES_FRAME_ROUND;                          // centred = looking at you
+  }
+}
+
+// EYES — the "full Anki" skin: just two big glowing blue eyes whose frame is
+// chosen by eyesFrameFor() (NOT the standard mood mapping — 10 frames).
+static const SpriteSkin kSpriteEyes = {
+  kEyesFrames, kEyesFrameCount, eyesFrameFor,
+  lv_color_make(214, 220, 230),  // '#' unused by EYES art
+  lv_color_make(18, 70, 140),    // 'D' deep-blue pupil
+  lv_color_make(60, 170, 255),   // 'B' cool blue eyes
+  lv_color_make(185, 232, 255),  // 'C' light-blue highlight
+  lv_color_make(120, 200, 255),  // 'm' unused by EYES art
 };
 
 // Active sprite skin for the given registry index (NULL = not a sprite skin).
@@ -1830,6 +1864,7 @@ static const SpriteSkin* spriteSkinFor(int skin) {
     case FACE_SKIN_TAMAGOTCHI: return &kSpriteTamagotchi;
     case FACE_SKIN_BMO:        return &kSpriteBmo;
     case FACE_SKIN_AIBO:       return &kSpriteAibo;
+    case FACE_SKIN_EYES:       return &kSpriteEyes;
     default:                   return NULL;
   }
 }
@@ -1927,16 +1962,16 @@ void faceCycleSkin() {
   aiConfigSave();                             // remember the choice across reboots
 }
 
-// `face` | `face <dot|retro|ring|anki|tamagotchi|bmo|aibo>` (v1.19.0) —
+// `face` | `face <dot|retro|ring|anki|tamagotchi|bmo|aibo|eyes>` (v1.20.0) —
 // live skin switch, NVS-persisted.
 void runFaceCmd(const char* v) {
   if (!v || !v[0]) {
-    Serial.printf("face skin: %s (dot | retro | ring | anki | tamagotchi | bmo | aibo)\n",
+    Serial.printf("face skin: %s (dot | retro | ring | anki | tamagotchi | bmo | aibo | eyes)\n",
                   faceSkinName(g_faceSkin));
     return;
   }
   const int skin = faceSkinIndexForName(v);
-  if (skin < 0) { logLine("FACE", "unknown skin (try dot | retro | ring | anki | tamagotchi | bmo | aibo)"); return; }
+  if (skin < 0) { logLine("FACE", "unknown skin (try dot | retro | ring | anki | tamagotchi | bmo | aibo | eyes)"); return; }
   faceApplySkin(skin);
   aiConfigSave();
 }
@@ -2162,11 +2197,12 @@ static void faceDotUpdate(const FaceParams& p) {
 // SPRITE-family skin: repaint the shared canvas ONLY when the skin x frame
 // key changes (blink is the only per-~2.8 s redraw), then a subtle breathing
 // bob keeps it alive; the mouth / orbit / ring mood widgets are shared
-// (faceDotMoodCommon).
+// (faceDotMoodCommon). Each skin picks its frame either via the standard mood
+// mapping (five 7-frame skins) or its own picker (EYES = full-Anki behaviour).
 static void spriteUpdate(const FaceParams& p) {
   const SpriteSkin* s = spriteSkinFor(g_faceSkin);
   if (!s || !spriteCanvas) return;
-  const int frame = spriteFrameFor(p);
+  const int frame = (s->frameFor ? s->frameFor(p) : spriteFrameFor(p));
   const int key = (g_faceSkin << 8) | frame;
   if (key != spritePainted) {
     spritePaintFrame(*s, frame);
@@ -2222,7 +2258,8 @@ void faceCb(lv_timer_t* t) {
     case FACE_SKIN_ANKI:
     case FACE_SKIN_TAMAGOTCHI:
     case FACE_SKIN_BMO:
-    case FACE_SKIN_AIBO:          spriteUpdate(p);    break;    // five RETRO-family skins
+    case FACE_SKIN_AIBO:
+    case FACE_SKIN_EYES:          spriteUpdate(p);    break;    // six RETRO-family skins
     case FACE_SKIN_RING:          faceRingUpdate(p);  break;
     default: break;
   }
@@ -2332,7 +2369,7 @@ void printHelp() {
   Serial.println("  model     - show the model tier registry + current tier");
   Serial.println("  model <m> - switch tier: echo | atlas | oracle (writes NVS)");
   Serial.println("  ask <m> <p> - one-shot LLM question via that tier");
-  Serial.println("  face     - show the face skin (dot | retro | ring | anki | tamagotchi | bmo | aibo; persists)");  // v1.19.0
+  Serial.println("  face     - show the face skin (dot | retro | ring | anki | tamagotchi | bmo | aibo | eyes; persists)");  // v1.20.0
   Serial.println("  face <s> - switch face skin on the TFT (BOOT tap cycles too)");
   Serial.println("  key <k>   - set the AI API key (persists in NVS; empty clears)");
   Serial.println("  record   - record 3 s, then put it through the pipeline");
