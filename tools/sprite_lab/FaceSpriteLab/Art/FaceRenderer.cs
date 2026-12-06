@@ -204,17 +204,18 @@ public static class FaceRenderer
                     px[i + 2] = a.MouthCol.B; px[i + 3] = 255;
                 }
         }
-        void Arc(int w, int boxH, int top, bool frown, int thick)  // smile/frown curve
+        void Arc(int w, int boxH, int top, bool frown, int thick)  // smile/frown curve — true semi-circle, uniform stroke thickness
         {
             float scale = a.SmileScale / 100f;
             int wt = (int)(w * scale);
-            int hh = Math.Max(6, (int)(boxH * 0.9f * scale));
+            int radius = Math.Max(3, wt / 2);          // semi-circle: height == radius == width/2
+            int hh = radius;
             int thick2 = Math.Max(1, thick);
-            for (int x = midX - wt / 2; x <= midX + wt / 2; x++)
+            for (int x = midX - radius; x <= midX + radius; x++)
             {
                 if (x < 0 || x >= W) continue;
-                float t = 2f * (x - midX) / wt;          // -1..1
-                float drop = (1f - t * t) * hh;          // 0 at the ends, hh mid
+                float t = (float)(x - midX) / (float)radius;   // -1..1
+                float drop = MathF.Sqrt(Math.Max(0f, 1f - t * t)) * (float)hh;  // circular arc
                 int yc = top + (int)(frown ? -drop : drop);
                 for (int k = 0; k < thick2 && yc + k < H; k++)
                 {

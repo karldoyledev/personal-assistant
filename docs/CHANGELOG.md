@@ -7,6 +7,23 @@
 > [`docs/assistant/`](archive/assistant/README.md) (Track B) and [`docs/lessons/`](archive/lessons/README.md) (Track A);
 > this file is the one-line history. **Where we are now:** [`STATUS.md`](STATUS.md).
 
+
+## 2026-12-06 - feat: default kawaii without eyebrows, uniform semi-circle smile (v1.30.0)
+
+Source change -> version MINOR **1.29.0 -> 1.30.0** (user-visible behaviour change: eyebrows are off by default in the flashed kawaii look, and the smile is a cleaner uniform-thickness semi-circle).
+
+Symptom / context: user wants no eyebrows on the default face and a mouth that's more like a true semi-circle with even thickness from end to end.
+
+Root cause: the studio default preset shipped `browEnable=true` (brows visible by default) and the studio's `Arc()` used a parabolic `(1-t*t)` shape scaled by `boxH*0.9`, which is not a true semi-circle and makes the stroke look uneven at the ends.
+
+Fix / change:
+- **`tools/sprite_lab/`** — Studio default `browEnable=false` (Eyebrows checkbox unchecked), brows only drawn when `BrowEnable`; `Arc()` rewritten as a true circular semi-circle (`sqrt(1-t*t)*radius`, height == width/2) with uniform `thick` stroke from end to end. Default preset "v1.27 Kawaii (current)" is blush-off + brow-off.
+- **`src/face_preset.cpp`** — `kDefaultSettings` ships `browEnable=0` to match the studio default.
+- **`src/version.h`**: 1.29.0 -> 1.30.0 (MINOR). docs/CHANGELOG.md + STATUS.md updated.
+
+Verification: `dotnet build` (studio) 0 errors; `pio test -e native` face suites + `pio run` + sanitizer gate to be re-run before flashing.
+
+---
 ---
 ## 2026-12-06 - feat: expressive eyebrows, elongated eyes + semi-circle smile, no blush by default (v1.29.0)
 

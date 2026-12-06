@@ -129,7 +129,7 @@
         <div class="row-check"><input id="chkLid" type="checkbox" checked><label for="chkLid">Eyelid (blink / squint / droop)</label></div>
         <div class="row-check"><input id="chkMouth" type="checkbox" checked><label for="chkMouth">Mouth (per-mood: smile / "o" / bar / frown)</label></div>
         <div class="row-check"><input id="chkBlush" type="checkbox" onclick="artFromUi(); renderCurrent();"><label for="chkBlush">Blush cheeks (v1.27 kawaii)</label></div>
-        <div class="row-check"><input id="chkBrowEnable" type="checkbox" checked onclick="artFromUi(); renderCurrent();"><label for="chkBrowEnable">Eyebrows (v1.29.0)</label></div>
+        <div class="row-check"><input id="chkBrowEnable" type="checkbox" onclick="artFromUi(); renderCurrent();"><label for="chkBrowEnable">Eyebrows (v1.30.0)</label></div>
 
         <div class="row3">
           <div><label>Eye radius <span class="val" id="vIris">36</span> px</label><input id="sIris" type="range" min="24" max="56" value="36" oninput="onSlider('iris')"></div>
@@ -265,7 +265,7 @@
 // ---------------- state ----------------
 const MOODS = ['Calm','Happy','Alert','Surprised','Think','TalkQuiet','TalkOpen','Sleepy','Sad','Angry'];
 const M_LABEL = { Calm:'IDLE · calm round', Happy:'IDLE · HAPPY ^^ (just replied)', Alert:'LISTEN · wide', Surprised:'LISTEN start · SURPRISED', Think:'THINK · half-lid squint', TalkQuiet:'SPEAK · quiet (amp 0)', TalkOpen:'SPEAK · open (amp 100)', Sleepy:'IDLE · SLEEPY (60 s quiet)', Sad:'ERROR · droop', Angry:'ANGRY · brows slant down' };
-function defaultArt(){ return { flatFill:true, pupil:false, glint:false, eyelid:true, mouthBar:true, irisR:36, eyeSep:120, squashFactor:100, pupilScale:100, glintScale:100, eyeCentre:{r:132,g:214,b:255}, eyeRim:{r:44,g:236,b:250}, pupilCol:{r:8,g:20,b:62}, glintCol:{r:236,g:250,b:255}, lid:{r:0,g:0,b:0}, background:{r:0,g:0,b:0}, mouthCol:{r:44,g:236,b:250}, blushCol:{r:255,g:138,b:160}, soft:0.24, blush:false, blushOpa:0, blushSize:20, archPeak:80, archThick:55, smileScale:100, browLift:8, browSlant:0, browCurve:12, browThick:6, browEnable:true }; }
+function defaultArt(){ return { flatFill:true, pupil:false, glint:false, eyelid:true, mouthBar:true, irisR:36, eyeSep:120, squashFactor:100, pupilScale:100, glintScale:100, eyeCentre:{r:132,g:214,b:255}, eyeRim:{r:44,g:236,b:250}, pupilCol:{r:8,g:20,b:62}, glintCol:{r:236,g:250,b:255}, lid:{r:0,g:0,b:0}, background:{r:0,g:0,b:0}, mouthCol:{r:44,g:236,b:250}, blushCol:{r:255,g:138,b:160}, soft:0.24, blush:false, blushOpa:0, blushSize:20, archPeak:80, archThick:55, smileScale:100, browLift:8, browSlant:0, browCurve:12, browThick:6, browEnable:false }; }
 const state = { art: defaultArt(), presetName:'v1.27 Kawaii (current)', mood:'Calm', open:100, amp:100, playing:false, blink:null, blinkIdx:0, last:0, raf:null, presetList:[], snap:null };
 const $ = id => document.getElementById(id);
 const hexOf = c => '#' + [c.r,c.g,c.b].map(v=>v.toString(16).padStart(2,'0')).join('');

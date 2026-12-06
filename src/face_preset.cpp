@@ -83,7 +83,7 @@ const Settings kDefaultSettings = {
   0.80f,          // archPeak
   0.55f,          // archThick
   36,             // irisR
-  8, 0, 12, 6, 1, // browLift, browSlant, browCurve, browThick, browEnable (v1.29.0)
+  8, 0, 12, 6, 0, // browLift, browSlant, browCurve, browThick, browEnable (v1.30.0: off by default)
   44, 236, 250,   // mouthR, mouthG, mouthB
   255, 138, 160,  // blushR, blushG, blushB
   0,              // blushOpa  — v1.29.0: no blush in the default kawaii look

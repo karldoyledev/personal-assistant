@@ -112,8 +112,8 @@ public class ArtParams
     public int    BrowCurve  { get; set; } = 12;
     /// <summary>brow line thickness px.</summary>
     public int    BrowThick  { get; set; } = 6;
-    /// <summary>false = no eyebrows at all.</summary>
-    public bool   BrowEnable { get; set; } = true;
+    /// <summary>false = no eyebrows at all. v1.30.0: off by default.</summary>
+    public bool   BrowEnable { get; set; } = false;
 
     /// <summary>Deep clone for preset switching / decision-log snapshots.</summary>
     public ArtParams Clone() => (ArtParams)MemberwiseClone();

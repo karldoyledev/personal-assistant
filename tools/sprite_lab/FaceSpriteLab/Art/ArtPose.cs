@@ -99,7 +99,7 @@ public static class ArtPose
             MouthCol = new ArtColor(44, 236, 250),
             Soft = 0.24, Blush = false, BlushCol = new ArtColor(255, 138, 160),
             BlushOpa = 0, BlushSize = 20, SmileScale = 100,
-            BrowLift = 8, BrowSlant = 0, BrowCurve = 12, BrowThick = 6, BrowEnable = true,
+            BrowLift = 8, BrowSlant = 0, BrowCurve = 12, BrowThick = 6, BrowEnable = false,
         }),
         ("Kawaii · soft glow", new ArtParams
         {
