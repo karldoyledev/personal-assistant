@@ -56,16 +56,22 @@ struct FaceParams {
   int       gazeDy;        // -3..3   pupil y-offset guide
 };
 
-// --- face skins (v1.18.0) ---
-// Three looks over ONE pure FaceParams: flat dark discs (DOT), a blocky RETRO
-// pixel-art face with big glowing COOL-BLUE eyes (EVE-style, drawn as animated
-// sprite frames — not LVGL primitives), and negative-space hollow rings (RING).
-// All render the same FaceParams, switched live via `face <skin>` / BOOT tap /
-// NVS. Pure so the registry + name mapping stay host-testable.
-enum FaceSkin { FACE_SKIN_DOT = 0, FACE_SKIN_RETRO = 1, FACE_SKIN_RING = 2 };
-const int kFaceSkinCount = 3;                 // FACE_SKIN_DOT..FACE_SKIN_RING
+// --- face skins (v1.19.0) ---
+// SEVEN looks over ONE pure FaceParams: flat dark discs (DOT), five blocky
+// RETRO-family pixel-art faces (RETRO / ANKI / TAMAGOTCHI / BMO / AIBO — all
+// big COOL-BLUE glowing eyes, drawn as animated sprite frames, not LVGL
+// primitives), and negative-space hollow rings (RING). All render the same
+// FaceParams, switched live via `face <skin>` / BOOT tap / NVS. Pure so the
+// registry + name mapping stay host-testable.
+enum FaceSkin {
+  FACE_SKIN_DOT = 0, FACE_SKIN_RETRO = 1, FACE_SKIN_RING = 2,
+  FACE_SKIN_ANKI = 3, FACE_SKIN_TAMAGOTCHI = 4,
+  FACE_SKIN_BMO = 5, FACE_SKIN_AIBO = 6,
+};
+const int kFaceSkinCount = 7;  // FACE_SKIN_DOT..FACE_SKIN_AIBO
 
-// "dot" | "retro" | "ring" (NULL / out of range -> "?").
+// "dot" | "retro" | "ring" | "anki" | "tamagotchi" | "bmo" | "aibo"
+// (NULL / out of range -> "?").
 const char* faceSkinName(int skin);
 // "dot" -> FACE_SKIN_DOT etc.; anything else -> -1 (caller keeps the skin).
 int faceSkinIndexForName(const char* name);

@@ -36,6 +36,10 @@
 #include "state_machine.h"
 #include "face.h"               // Phase 2 Avatar: pure FaceParams -> LVGL widget
 #include "face_retro_art.h"     // v1.18.0 RETRO skin: 20x20 sprite frames (own art)
+#include "face_anki_art.h"      // v1.19.0 ANKI skin: Cozmo-look sprite frames (own art)
+#include "face_tamagotchi_art.h"// v1.19.0 TAMAGOTCHI skin: digital-pet frames (own art)
+#include "face_bmo_art.h"       // v1.19.0 BMO skin: boxy-console-pal frames (own art)
+#include "face_aibo_art.h"      // v1.19.0 AIBO skin: robot-pup frames (own art)
 #include "transcript.h"
 #include "uri.h"               // S3: request-target splitter (TLS vs plain)
 #include "wav.h"
@@ -304,29 +308,38 @@ static lv_obj_t* chatLabel   = NULL;   // face mode: not created
 static lv_obj_t* netSubLabel = NULL;   // face mode: not created
 static lv_obj_t* warnLabel   = NULL;   // S6: AI-error warning banner (flashes, auto-hides)
 
-// Phase 2 Avatar (ROADMAP-face.md) — v1.18.0: THREE looks over ONE pure
+// Phase 2 Avatar (ROADMAP-face.md) — v1.19.0: SEVEN looks over ONE pure
 // FaceParams:
 //
-//   DOT   flat dark discs + white glints (the user's favourite)
-//   RETRO blocky pixel-art face with two BIG glowing COOL-BLUE eyes (EVE
-//         vibe), drawn as animated SPRITE frames (src/face_retro_art.h) — the
-//         v1.17 GLOW skin was rejected ("LVGL primitives, too many colours");
-//         this is sprite-based (like the v1.16 CHIBI) + a minimal blue palette
+//   DOT   flat dark discs + white glints (the original user favourite)
+//   RETRO blocky pixel face with two BIG glowing COOL-BLUE eyes (EVE
+//         vibe), drawn as animated SPRITE frames — the v1.18 winner
 //   RING  hollow rounded rings (negative-space eyes)
+//   ANKI  Cozmo-look: dark faceplate + ASYMMETRIC glowing blue eyes
+//         (small left / big right — the docs/face.png motif, redrawn)
+//   TAMAGOTCHI 90s digital pet: egg shell + antenna + LCD screen face
+//   BMO   boxy game-console pal: square body + antenna + screen face
+//   AIBO  retro robot dog: rounded head + floppy ears + big blue eyes
+//   (all four new ones are own pixel art, same RETRO sprite family)
 //
-// Shared across all three: the mouth (arc + amplitude bar), LISTEN orbit dots
-// and the THINK sweeping ring. `face <skin>` or a BOOT tap switches live
-// (persisted in NVS key "fc"); faceCb (~40 ms) updates only the ACTIVE skin.
-static int g_faceSkin = FACE_SKIN_DOT;   // default: the user's favourite look
+// The five RETRO-family skins share ONE 160x160 PSRAM sprite canvas (a
+// single 51 KB buffer), repainted from the ACTIVE skin's 20x20 frames only
+// when the frame changes. Shared across all seven: the mouth (arc +
+// amplitude bar), LISTEN orbit dots and the THINK sweeping ring.
+// `face <skin>` or a BOOT tap switches live (persisted in NVS key "fc");
+// faceCb (~40 ms) updates only the ACTIVE skin.
+static int g_faceSkin = FACE_SKIN_RETRO;  // default: the user's favourite look
 // --- DOT eyes (flat discs + glints) ---
 static lv_obj_t* faceEyeL       = NULL;
 static lv_obj_t* faceEyeR       = NULL;
 static lv_obj_t* faceEyeGlintL  = NULL;    // white glint dot on the eye
 static lv_obj_t* faceEyeGlintR  = NULL;
-// --- RETRO eyes: a 160x160 PSRAM canvas, repainted on sprite frame change ---
-static lv_obj_t*   retroCanvas  = NULL;
-static lv_color_t* retroBuf     = NULL;    // 160x160 RGB565 (session-owned)
-static int         retroPainted = -1;      // last frame idx painted (=repaint trigger)
+// --- SPRITE eyes (RETRO | ANKI | TAMAGOTCHI | BMO | AIBO): one 160x160 PSRAM
+// canvas shared by the whole family, repainted when the skin x frame key
+// changes ---
+static lv_obj_t*   spriteCanvas  = NULL;
+static lv_color_t* spriteBuf     = NULL;   // 160x160 RGB565 (session-owned)
+static int         spritePainted = -1;     // last (skin<<8|frame) painted
 // --- RING eyes (hollow rounded rings) ---
 static lv_obj_t* faceRingL  = NULL;
 static lv_obj_t* faceRingR  = NULL;
@@ -968,8 +981,9 @@ static void aiConfigLoad() {
   if (p.isKey("dh")) { s = p.getString("dh", ""); strlcpy(g_ttsHint, s.c_str(), sizeof(g_ttsHint)); }
   g_spkVolume = p.getInt("vl", g_spkVolume);   if (g_spkVolume < 0 || g_spkVolume > 100) g_spkVolume = 90;
   // (v1.16.0) persisted face skin ("fc"); invalid stored values fall back.
-  g_faceSkin = p.getInt("fc", FACE_SKIN_DOT);
-  if (g_faceSkin < 0 || g_faceSkin >= kFaceSkinCount) g_faceSkin = FACE_SKIN_DOT;
+  // (v1.19.0) default = RETRO — the user's favourite look.
+  g_faceSkin = p.getInt("fc", FACE_SKIN_RETRO);
+  if (g_faceSkin < 0 || g_faceSkin >= kFaceSkinCount) g_faceSkin = FACE_SKIN_RETRO;
   p.end();
 }
 
@@ -1748,16 +1762,82 @@ static lv_obj_t* dotCircle(lv_coord_t x, lv_coord_t y, lv_coord_t d, lv_color_t 
   return o;
 }
 
-// --- RETRO: paint a 20x20 sprite frame x8 onto the canvas (glue) ------------
-// Minimal cool-blue palette (EVE vibe): '#' head, 'B' eye, 'C' highlight,
-// 'm' mouth; anything unexpected falls through to the eye blue.
-static void retroPaintFrame(int frame) {
-  if (!retroCanvas || frame < 0 || frame >= kRetroFrameCount || !retroBuf) return;
-  const lv_color_t head  = lv_color_make(214, 220, 230);  // cool grey-white
-  const lv_color_t eye   = lv_color_make(50, 155, 255);   // cool blue eyes
-  const lv_color_t hi    = lv_color_make(172, 222, 255);  // light-blue highlight
-  const lv_color_t mouth = lv_color_make(92, 188, 255);   // mouth
-  const char* const* rows = kRetroFrames[frame];
+// --- SPRITE skins (RETRO | ANKI | TAMAGOTCHI | BMO | AIBO): generic 20x20
+// frame painter for the whole RETRO family (v1.19.0). A skin = its 7 frames
+// + a role palette; the SAME frame order (idle/blink/listen/think/speak1/
+// speak2/sad) maps straight from FaceParams, so adding a skin is just art +
+// palette. Role chars: '.' transparent '#' light shell 'D' dark plate/screen
+// 'B' cool-blue eye 'C' light-blue highlight 'm' mouth (else -> eye blue).
+struct SpriteSkin {
+  const char* const* const* frames;   // [frame][row] 20x20 grid
+  int frameCount;
+  lv_color_t head;    // '#'
+  lv_color_t dark;    // 'D'
+  lv_color_t eye;     // 'B'
+  lv_color_t hi;      // 'C'
+  lv_color_t mouth;   // 'm'
+};
+// All RETRO-family frames are 20x20, painted x8 onto the 160x160 canvas.
+static const int kSpriteGridW = 20, kSpriteGridH = 20;
+
+// Minimal cool-blue palettes (EVE vibe) — one per skin.
+static const SpriteSkin kSpriteRetro = {
+  kRetroFrames, kRetroFrameCount,
+  lv_color_make(214, 220, 230),  // '#' head (cool grey-white)
+  lv_color_make(214, 220, 230),  // 'D' unused by RETRO art
+  lv_color_make(50, 155, 255),   // 'B' cool blue eyes
+  lv_color_make(172, 222, 255),  // 'C' light-blue highlight
+  lv_color_make(92, 188, 255),   // 'm' mouth
+};
+static const SpriteSkin kSpriteAnki = {
+  kAnkiFrames, kAnkiFrameCount,
+  lv_color_make(214, 220, 230),  // '#' unused by ANKI art
+  lv_color_make(32, 34, 40),     // 'D' dark charcoal faceplate
+  lv_color_make(60, 170, 255),   // 'B' cool blue eyes
+  lv_color_make(180, 230, 255),  // 'C' light-blue highlight
+  lv_color_make(120, 200, 255),  // 'm' mouth
+};
+static const SpriteSkin kSpriteTamagotchi = {
+  kTamagotchiFrames, kTamagotchiFrameCount,
+  lv_color_make(210, 218, 225),  // '#' egg shell (cool grey-white)
+  lv_color_make(24, 28, 34),     // 'D' dark LCD screen
+  lv_color_make(60, 170, 255),   // 'B' cool blue eyes
+  lv_color_make(180, 230, 255),  // 'C' light-blue highlight
+  lv_color_make(120, 200, 255),  // 'm' mouth
+};
+static const SpriteSkin kSpriteBmo = {
+  kBmoFrames, kBmoFrameCount,
+  lv_color_make(214, 220, 230),  // '#' boxy body (cool grey-white)
+  lv_color_make(24, 28, 30),     // 'D' dark screen bezel
+  lv_color_make(60, 170, 255),   // 'B' cool blue eyes
+  lv_color_make(180, 230, 255),  // 'C' light-blue highlight
+  lv_color_make(120, 200, 255),  // 'm' mouth
+};
+static const SpriteSkin kSpriteAibo = {
+  kAiboFrames, kAiboFrameCount,
+  lv_color_make(205, 212, 218),  // '#' silver-white head
+  lv_color_make(40, 44, 50),     // 'D' dark floppy ears
+  lv_color_make(70, 180, 255),   // 'B' cool blue eyes
+  lv_color_make(180, 230, 255),  // 'C' light-blue highlight
+  lv_color_make(120, 200, 255),  // 'm' mouth
+};
+
+// Active sprite skin for the given registry index (NULL = not a sprite skin).
+static const SpriteSkin* spriteSkinFor(int skin) {
+  switch (skin) {
+    case FACE_SKIN_RETRO:      return &kSpriteRetro;
+    case FACE_SKIN_ANKI:       return &kSpriteAnki;
+    case FACE_SKIN_TAMAGOTCHI: return &kSpriteTamagotchi;
+    case FACE_SKIN_BMO:        return &kSpriteBmo;
+    case FACE_SKIN_AIBO:       return &kSpriteAibo;
+    default:                   return NULL;
+  }
+}
+
+// Paint one 20x20 sprite frame x8 onto the shared 160x160 canvas (glue).
+static void spritePaintFrame(const SpriteSkin& s, int frame) {
+  if (!spriteCanvas || !spriteBuf || frame < 0 || frame >= s.frameCount) return;
+  const char* const* rows = s.frames[frame];
 
   lv_draw_rect_dsc_t rect;
   lv_draw_rect_dsc_init(&rect);
@@ -1765,29 +1845,31 @@ static void retroPaintFrame(int frame) {
   rect.border_opa = LV_OPA_TRANSP;
 
   rect.bg_color = lv_color_black();            // clears stale pixels
-  for (int py = 0; py < kRetroH; py++)
-    for (int px = 0; px < kRetroW; px++)
-      lv_canvas_draw_rect(retroCanvas, px * 8, py * 8, 8, 8, &rect);
+  for (int py = 0; py < kSpriteGridH; py++)
+    for (int px = 0; px < kSpriteGridW; px++)
+      lv_canvas_draw_rect(spriteCanvas, px * 8, py * 8, 8, 8, &rect);
 
-  for (int py = 0; py < kRetroH; py++) {
+  for (int py = 0; py < kSpriteGridH; py++) {
     const char* row = rows[py];
-    for (int px = 0; px < kRetroW; px++) {
+    for (int px = 0; px < kSpriteGridW; px++) {
       switch (row[px]) {
         case '.': continue;
-        case '#': rect.bg_color = head;  break;
-        case 'B': rect.bg_color = eye;   break;
-        case 'C': rect.bg_color = hi;    break;
-        case 'm': rect.bg_color = mouth; break;
-        default:  rect.bg_color = eye;   break;   // defensive
+        case '#': rect.bg_color = s.head;  break;
+        case 'D': rect.bg_color = s.dark;  break;
+        case 'B': rect.bg_color = s.eye;   break;
+        case 'C': rect.bg_color = s.hi;    break;
+        case 'm': rect.bg_color = s.mouth; break;
+        default:  rect.bg_color = s.eye;   break;   // defensive
       }
-      lv_canvas_draw_rect(retroCanvas, px * 8, py * 8, 8, 8, &rect);
+      lv_canvas_draw_rect(spriteCanvas, px * 8, py * 8, 8, 8, &rect);
     }
   }
-  retroPainted = frame;
 }
 
-// --- RETRO: the frame the current FaceParams calls for -----------------------
-static int retroFrameFor(const FaceParams& p) {
+// --- SPRITE family: the frame the current FaceParams calls for. All five
+// skins share the same 7-frame semantics (idle..sad = 0..6 in every *_art.h),
+// so retroFrameFor's mood mapping applies with RETRO_FRAME_* index values.
+static int spriteFrameFor(const FaceParams& p) {
   switch (p.mood) {
     case FACE_TALK:
       // Mouth opens with playback energy: small smile < 30, jaw wide above.
@@ -1817,16 +1899,16 @@ static lv_obj_t* ringEye(lv_coord_t x, lv_coord_t y, lv_coord_t d, lv_coord_t w,
 // The DOT family is fully procedural (three eye styles, zero assets), so every
 // skin is always available — there is no generated-art gate any more.
 static void faceApplySkin(int skin) {
-  if (skin < 0 || skin >= kFaceSkinCount) skin = FACE_SKIN_DOT;
+  if (skin < 0 || skin >= kFaceSkinCount) skin = FACE_SKIN_RETRO;
   g_faceSkin = skin;
-  const bool dot   = (skin == FACE_SKIN_DOT);
-  const bool retro = (skin == FACE_SKIN_RETRO);
-  const bool ring  = (skin == FACE_SKIN_RING);
+  const bool dot    = (skin == FACE_SKIN_DOT);
+  const bool sprite = (spriteSkinFor(skin) != NULL);   // the five RETRO-family skins
+  const bool ring   = (skin == FACE_SKIN_RING);
   faceSetHidden(faceEyeL,      !dot);
   faceSetHidden(faceEyeR,      !dot);
   faceSetHidden(faceEyeGlintL, !dot);
   faceSetHidden(faceEyeGlintR, !dot);
-  faceSetHidden(retroCanvas,   !retro);
+  faceSetHidden(spriteCanvas,  !sprite);
   faceSetHidden(faceRingL,     !ring);
   faceSetHidden(faceRingR,     !ring);
   // shared mood widgets are visible in every skin (the updater hides per mood)
@@ -1845,16 +1927,16 @@ void faceCycleSkin() {
   aiConfigSave();                             // remember the choice across reboots
 }
 
-// `face` | `face <dot|retro|ring>` (v1.18.0) — live skin switch, NVS-persisted.
+// `face` | `face <dot|retro|ring|anki|tamagotchi|bmo|aibo>` (v1.19.0) —
+// live skin switch, NVS-persisted.
 void runFaceCmd(const char* v) {
   if (!v || !v[0]) {
-    Serial.printf("face skin: %s (%s | %s | %s)\n", faceSkinName(g_faceSkin),
-                  faceSkinName(FACE_SKIN_DOT), faceSkinName(FACE_SKIN_RETRO),
-                  faceSkinName(FACE_SKIN_RING));
+    Serial.printf("face skin: %s (dot | retro | ring | anki | tamagotchi | bmo | aibo)\n",
+                  faceSkinName(g_faceSkin));
     return;
   }
   const int skin = faceSkinIndexForName(v);
-  if (skin < 0) { logLine("FACE", "unknown skin (try dot | retro | ring)"); return; }
+  if (skin < 0) { logLine("FACE", "unknown skin (try dot | retro | ring | anki | tamagotchi | bmo | aibo)"); return; }
   faceApplySkin(skin);
   aiConfigSave();
 }
@@ -1914,24 +1996,24 @@ void createFace(void) {
   lv_obj_set_style_arc_rounded(faceThink, true, 0);
   faceSetHidden(faceThink, true);
 
-  // ---- RETRO skin: 160x160 canvas in PSRAM, painted from 20x20 sprite frames.
-  // Reuses the approach the user liked from the v1.16 CHIBI (blocky pixel-art,
-  // animated sprites) but themed as a gadget with TWO BIG COOL-BLUE glowing
-  // eyes (the EVE vibe) — NOT the LVGL-primitive GLOW, which was rejected.
+  // ---- SPRITE skins (RETRO | ANKI | TAMAGOTCHI | BMO | AIBO): ONE 160x160
+  // canvas in PSRAM shared by the whole RETRO family, painted from the active
+  // skin's 20x20 sprite frames. Same approach the user liked from the v1.16
+  // CHIBI / v1.18 RETRO (blocky pixel-art, animated sprites, big COOL-BLUE
+  // glowing eyes) — NOT the LVGL-primitive GLOW, which was rejected.
   const uint32_t canvasPx = 160u * 160u;
-  retroBuf = (lv_color_t*)heap_caps_malloc(canvasPx * sizeof(lv_color_t), MALLOC_CAP_SPIRAM);
-  if (!retroBuf) retroBuf = (lv_color_t*)malloc(canvasPx * sizeof(lv_color_t));  // internal fallback
-  retroCanvas = lv_canvas_create(scr);
-  lv_obj_set_pos(retroCanvas, FACE_CX - 80, FACE_CY - 80);
-  lv_obj_set_size(retroCanvas, 160, 160);
-  lv_obj_set_style_bg_opa(retroCanvas, LV_OPA_TRANSP, 0);  // pixels ARE the pic
-  if (retroBuf) {
-    lv_canvas_set_buffer(retroCanvas, retroBuf, 160, 160, LV_IMG_CF_TRUE_COLOR);
-    retroPaintFrame(RETRO_FRAME_IDLE);
-    const bool inPsram = ((uintptr_t)retroBuf >= 0x3C000000u &&
-                          (uintptr_t)retroBuf < 0x3E000000u);
+  spriteBuf = (lv_color_t*)heap_caps_malloc(canvasPx * sizeof(lv_color_t), MALLOC_CAP_SPIRAM);
+  if (!spriteBuf) spriteBuf = (lv_color_t*)malloc(canvasPx * sizeof(lv_color_t));  // internal fallback
+  spriteCanvas = lv_canvas_create(scr);
+  lv_obj_set_pos(spriteCanvas, FACE_CX - 80, FACE_CY - 80);
+  lv_obj_set_size(spriteCanvas, 160, 160);
+  lv_obj_set_style_bg_opa(spriteCanvas, LV_OPA_TRANSP, 0);  // pixels ARE the pic
+  if (spriteBuf) {
+    lv_canvas_set_buffer(spriteCanvas, spriteBuf, 160, 160, LV_IMG_CF_TRUE_COLOR);
+    const bool inPsram = ((uintptr_t)spriteBuf >= 0x3C000000u &&
+                          (uintptr_t)spriteBuf < 0x3E000000u);
     char m[64];
-    snprintf(m, sizeof(m), "retro skin: 160x160 canvas %s (51 KB)",
+    snprintf(m, sizeof(m), "sprite skins: 160x160 canvas %s (51 KB, retro|anki|tamagotchi|bmo|aibo)",
              inPsram ? "PSRAM" : "internal RAM");
     logLine("FACE", m);
   }
@@ -2077,15 +2159,21 @@ static void faceDotUpdate(const FaceParams& p) {
   faceDotMoodCommon(p);
 }
 
-// RETRO skin: repaint the canvas ONLY when the sprite frame changes (mood +
-// blink), then a subtle breathing bob keeps it alive; the mouth / orbit /
-// ring mood widgets are shared (faceDotMoodCommon).
-static void retroUpdate(const FaceParams& p) {
-  if (!retroCanvas) return;
-  const int frame = retroFrameFor(p);
-  if (frame != retroPainted) retroPaintFrame(frame);
+// SPRITE-family skin: repaint the shared canvas ONLY when the skin x frame
+// key changes (blink is the only per-~2.8 s redraw), then a subtle breathing
+// bob keeps it alive; the mouth / orbit / ring mood widgets are shared
+// (faceDotMoodCommon).
+static void spriteUpdate(const FaceParams& p) {
+  const SpriteSkin* s = spriteSkinFor(g_faceSkin);
+  if (!s || !spriteCanvas) return;
+  const int frame = spriteFrameFor(p);
+  const int key = (g_faceSkin << 8) | frame;
+  if (key != spritePainted) {
+    spritePaintFrame(*s, frame);
+    spritePainted = key;    // covers BOTH skin switch and frame change
+  }
   // gentle breathing bob (peaks ~20..32 -> shift -2..+2 px)
-  lv_obj_set_pos(retroCanvas, FACE_CX - 80, FACE_CY - 80 + (p.breathePct - 26) / 3);
+  lv_obj_set_pos(spriteCanvas, FACE_CX - 80, FACE_CY - 80 + (p.breathePct - 26) / 3);
   faceDotMoodCommon(p);
 }
 
@@ -2129,9 +2217,13 @@ void faceCb(lv_timer_t* t) {
   const FaceParams p = faceParamsFor(g_sm.state, now, sinceMs, amp, sad);
 
   switch (g_faceSkin) {
-    case FACE_SKIN_DOT:   faceDotUpdate(p);    break;
-    case FACE_SKIN_RETRO: retroUpdate(p);      break;
-    case FACE_SKIN_RING:  faceRingUpdate(p);   break;
+    case FACE_SKIN_DOT:           faceDotUpdate(p);   break;
+    case FACE_SKIN_RETRO:
+    case FACE_SKIN_ANKI:
+    case FACE_SKIN_TAMAGOTCHI:
+    case FACE_SKIN_BMO:
+    case FACE_SKIN_AIBO:          spriteUpdate(p);    break;    // five RETRO-family skins
+    case FACE_SKIN_RING:          faceRingUpdate(p);  break;
     default: break;
   }
 }
@@ -2240,7 +2332,7 @@ void printHelp() {
   Serial.println("  model     - show the model tier registry + current tier");
   Serial.println("  model <m> - switch tier: echo | atlas | oracle (writes NVS)");
   Serial.println("  ask <m> <p> - one-shot LLM question via that tier");
-  Serial.println("  face     - show the face skin (dot | retro | ring; persists)");   // v1.18.0
+  Serial.println("  face     - show the face skin (dot | retro | ring | anki | tamagotchi | bmo | aibo; persists)");  // v1.19.0
   Serial.println("  face <s> - switch face skin on the TFT (BOOT tap cycles too)");
   Serial.println("  key <k>   - set the AI API key (persists in NVS; empty clears)");
   Serial.println("  record   - record 3 s, then put it through the pipeline");

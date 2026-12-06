@@ -13,29 +13,37 @@
 ---
 
 ## ✅ Status
-- **BUILT v4 — THE SKINS ARE dot | retro | ring (v1.18.0 build 51, 2026-12-06).**
-  The v1.17 `glow` skin was rejected by the user: *"this looks terrible and
-  nothing like Anki ... it looks to be using LVGL primitives instead of
-  animated sprites, like Anki ... There are many colours rather than just the
-  cool blue eyes like EVE in Wall-E. redo it like this and you had something
-  like this previously also in a simple blocky retro style."* So `glow`
-  (LAYERED-CIRCLE LVGL primitives = wrong) was replaced by **`retro`** — a
-  **blocky retro pixel face with two BIG glowing COOL-BLUE "EVE" eyes**, drawn
-  as **animated sprite frames** on a 160x160 PSRAM canvas (the same canvas
-  pipeline the user liked from the v1.16 CHIBI — the "blocky retro" look).
-  Minimal **blue-only** palette (grey-white head `#`, cool-blue eye `B`,
-  light-blue highlight `C`, blue mouth `m`) — no tier-colour wash. Seven
-  frames (IDLE/BLINK/LISTEN/THINK/SPEAK1/SPEAK2/SAD) mapped from the pure
-  `FaceParams`. The reference image `docs/face.png` is an *Anki Cozmo* photo
-  (assets proprietary — we draw our own; the blue-eye motif is generic).
-  **dot** and **ring** are unchanged. Host-verified (**272/272** native +
-  sanitizer); `pio run` SUCCESS (RAM 55.8%, Flash 41.7%).
-  **Hardware-verify pending** (flash is the user's call — one COM owner), then
-  the user keeps the winner.
+- **BUILT v5 — THE SKINS ARE dot | retro | ring | anki | tamagotchi | bmo | aibo (v1.19.0 build 52, 2026-12-06).**
+  The user reviewed v1.18.0 and asked for two more retro styles — *"I love the
+  retro with blue eyes and hate the others as they are not simple or like
+  Anki. I want 2 more retro styles, which one is like Anki, or some other
+  personal Assistant that already exists (and it retro style)"* — and when
+  asked which second look, picked **ALL FOUR**: **anki + tamagotchi + bmo +
+  aibo**. All four are **OUR OWN pixel art** in the same blocky RETRO sprite
+  family (20x20 grids, 7 animated frames each: IDLE/BLINK/LISTEN/THINK/
+  SPEAK1/SPEAK2/SAD, minimal cool-blue palettes) painted on **ONE shared
+  160x160 PSRAM canvas** (`src/main.cpp` generic `SpriteSkin` painter):
+  - **ANKI** (`face anki`) — the Cozmo look from `docs/face.png` redrawn:
+    dark charcoal faceplate, **ASYMMETRIC glowing blue eyes (small left / big
+    right)** + smile (a generic motif, not a copy — Anki's art stays
+    proprietary; same "recreated, not copied" line as v1.17).
+  - **TAMAGOTCHI** (`face tamagotchi`) — 90s digital pet: egg shell +
+    antenna (tip glows on LISTEN) + an LCD screen with two big blue eyes.
+  - **BMO** (`face bmo`) — boxy game-console pal: square body + antenna +
+    dark screen bezel with two big blue eyes + smile.
+  - **AIBO** (`face aibo`) — retro robot pup: rounded silver head + dark
+    floppy ears + two big close-set glowing eyes.
+  The **default face is now `retro`** (the user's favourite). Skin registry
+  3 -> 7 (`FACE_SKIN_DOT|RETRO|RING|ANKI|TAMAGOTCHI|BMO|AIBO`, count 7; old
+  stored NVS values unchanged); `face <skin>` / BOOT tap / NVS `fc`.
+  Host-verified (**274/274** native + sanitizer, incl. a `test_face` canary
+  that refuses to ship a malformed pixel grid); `pio run` SUCCESS
+  (RAM 56.5%, Flash 41.9%). **Hardware-verify pending** (flash is the user's
+  call — one COM owner), then the user keeps the winner.
 
-## How to A/B on the board (after flashing b51)
-1. `face` — shows the current skin; `face dot` / `face retro` / `face ring` switches live.
-2. BOOT **tap** while IDLE also cycles skins (no serial needed); BOOT hold = talk.
+## How to A/B on the board (after flashing b52)
+1. `face` — shows the current skin; `face dot|retro|ring|anki|tamagotchi|bmo|aibo` switches live.
+2. BOOT **tap** while IDLE also cycles all seven skins (no serial needed); BOOT hold = talk.
 3. `idle` / `listen` / `think` / `speak` force-states show each skin's reactions;
    a real reply drives the mouth; `model echo|atlas|oracle` changes the tier accent.
 4. The AI-error banner (on a failed call) also turns the face sad.

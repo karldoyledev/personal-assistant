@@ -1,91 +1,182 @@
 # STATUS — where the project is right now
 
+
+
 > **Single source of truth for current state.** The plan files point here instead of repeating
+
 > status. Keep this file current whenever state changes; append the *why/what-happened* to
+
 > [`CHANGELOG.md`](CHANGELOG.md) · project-wide rules/hardware/tooling → [`FOUNDATION.md`](FOUNDATION.md).
+
 >
+
 > **Active plan:** Phase 2 (the elements) → [`ROADMAP-phase2.md`](ROADMAP-phase2.md), plus the
+
 > **cross-cutting hardening track** (memory safety + test gaps) → [`ROADMAP-hardening.md`](ROADMAP-hardening.md).
+
 > **Phase 1 is archived** → [`archive/`](archive/README.md).
 
+
+
 ---
+
+
 
 ## Snapshot (2026-11-29)
 
+
+
 | Track | State |
+
 |---|---|
+
 | **Phase 2 — the elements (ACTIVE)** | **Models (routing) = BUILT + HW-VERIFIED** (registry + tier switching + C1 failover proven live on the board; end-to-end provider calls blocked by a network-side port-443 refusal at verify time) · **Avatar** planned · **Voice** researched (Groq primary, free) · **Pi local** not started |
+
 | **Hardening — review follow-ups (ACTIVE)** | **A1–A3 + B1 shipped** (v1.5.3: two memory bugs fixed · v1.5.4: host-tested chunked de-chunker + heap-integrity gates) · **B2 ASan/UBSan gate shipped** (dev-tooling, **222/222**) · **C1 failover wired v1.9.0** (STT groq→azure→gcp + LLM/TTS classify, `allowPaid=false` gate) · **C2 spoken-name routing v1.10.0** (`name_extractor` wired; "atlas, …" routes one question) · **C3 mid-pipeline failover policy v1.11.0** (THINK budget guard −929 + session cooldowns cleared on success) — **Track C COMPLETE** → [`ROADMAP-hardening.md`](ROADMAP-hardening.md) |
+
 | **Phase 1 — labs + MVP (ARCHIVED)** | S0–S6 built (S1–S6 hw-verified; S7 unbuilt) · L1–L9 done → [`archive/README.md`](archive/README.md) |
-| **Tests** | `pio test -e native` → **272/272 PASS** (22 host suites — incl. the new `test_face`) · **ASan+UBSan gate** (`tools\test_native_san.ps1`) → **272/272 PASS** |
-| **Build** | `pio run` → **SUCCESS v1.18.0 build 51** (RAM ~55.8%, Flash ~41.7% - the dot/retro/ring skins are all lightweight: RETRO is a 51 KB PSRAM sprite canvas, no big flash art), **NOT flashed** (2026-12-06). **Avatar = FULL-SCREEN FACE MODE** (v1.18.0): black screen + one face + red error banner; dashboard chrome removed; **three skins** - `face dot|retro|ring` / BOOT tap, NVS `fc` persists: **DOT** flat dark discs (default) **RETRO** blocky pixel face with two big cool-blue "EVE" eyes - drawn as **animated sprite frames** on a PSRAM canvas (the user liked the blocky-retro sprite look; the LVGL-primitive multi-colour GLOW was rejected) **RING** hollow rings. `chibi`/`emoji`/`glow` + their art/tool removed. Prior build v1.14.1 b46 was **FLASHED + live-tested** (v1.15.0 b47 / v1.16.0 b49 / v1.17.0 b50 = earlier avatars, superseded unflashed). **Voice A/B concluded:** Groq Orpheus = robotic/slow; **Azure `emma` + GCP `Neural2-F` = natural** - root cause = source voice render, NOT the chain - [`ROADMAP-voice.md`](ROADMAP-voice.md) 3.3. **Groq PARKED; Azure `emma` (:8001).** Prior flashes: v1.11.2 b42 / v1.13.0 b44 / v1.14.0 b45. **Next (paused):** native Azure default; board on Azure `emma` (:8001 proxy). |
+
+| **Tests** | `pio test -e native` → **274/274 PASS** (22 host suites — incl. the `test_face` art-shape canary) · **ASan+UBSan gate** (`tools\\test_native_san.ps1`) → **274/274 PASS** |
+
+| **Build** | `pio run` → **SUCCESS v1.19.0 build 52** (RAM ~56.5% [+0.7], Flash ~41.9% [+0.2 = the sprite-art constants] - the five sprite skins share ONE 51 KB PSRAM canvas, no big flash art), **NOT flashed** (2026-12-06). **Avatar = FULL-SCREEN FACE MODE**: black screen + one face + red error banner; dashboard chrome removed; **SEVEN skins** - `face dot|retro|ring|anki|tamagotchi|bmo|aibo` / BOOT tap, NVS `fc` persists (**default = RETRO**, the user's favourite): **DOT** flat dark discs (v1.16 default) **RETRO** blocky pixel face with two big cool-blue "EVE" eyes - drawn as **animated sprite frames** on a PSRAM canvas (the user liked the blocky-retro sprite look; the LVGL-primitive multi-colour GLOW was rejected) **RING** hollow rings **ANKI** Cozmo-look dark faceplate + ASYMMETRIC glowing blue eyes (SMALL left / BIG right - the docs/face.png motif) **TAMAGOTCHI** 90s digital-pet egg with an LCD-screen face **BMO** boxy game-console pal (square body + antenna + screen eyes) **AIBO** rounded robot-pup head + floppy ears + big blue eyes - the four new ones are OUR OWN pixel art (7 frames each). `chibi`/`emoji`/`glow` + their art/tool removed. Prior build v1.14.1 b46 was **FLASHED + live-tested** (v1.15.0 b47 / v1.16.0 b49 / v1.17.0 b50 / v1.18.0 b51 = earlier avatars, superseded unflashed). **Voice A/B concluded:** Groq Orpheus = robotic/slow; **Azure `emma` + GCP `Neural2-F` = natural** - root cause = source voice render, NOT the chain - [`ROADMAP-voice.md`](ROADMAP-voice.md) 3.3. **Groq PARKED; Azure `emma` (:8001).** Prior flashes: v1.11.2 b42 / v1.13.0 b44 / v1.14.0 b45. **Next (paused):** native Azure default; board on Azure `emma` (:8001 proxy). |
+
 | **Architecture ref** | [`STT-TTS-PIPELINE.md`](STT-TTS-PIPELINE.md) — STT→LLM→TTS wire-format (chunked-TE, multipart, WAV quirks) |
 
+
+
 ---
+
+
 
 ## Phase 2 — element status (the active roadmap)
 
+
+
 | Element | Roadmap | State | Next |
+
 |---|---|---|---|
-| **Avatar (face)** | [`ROADMAP-face.md`](ROADMAP-face.md) | ✅ **BUILT** (v1.18.0, 2026-12-06) — full-screen black + `face dot|retro|ring` (flat discs; blocky retro sprite face with big cool-blue "EVE" eyes; hollow rings) + BOOT tap + NVS | **hardware-verify**: `face dot|retro|ring`, four force-states, a real reply's mouth, tier accent — then the user keeps the winner |
+
+| **Avatar (face)** | [`ROADMAP-face.md`](ROADMAP-face.md) | ✅ **BUILT** (v1.19.0, 2026-12-06) — full-screen black + **SEVEN skins** (`face dot|retro|ring|anki|tamagotchi|bmo|aibo`: flat discs; blocky retro sprite face with big cool-blue "EVE" eyes; hollow rings; + ANKI Cozmo-look asymmetric blue eyes, TAMAGOTCHI 90s digital pet, BMO boxy console pal, AIBO robot pup — own pixel art on ONE shared canvas) + BOOT tap + NVS; **default = RETRO** | **hardware-verify**: `face anki|tamagotchi|bmo|aibo`, the four force-states, a real reply's mouth, tier accent — then the user keeps the winner |
+
 | **Voice** | [`ROADMAP-voice.md`](ROADMAP-voice.md) | Research done — Groq covers STT+LLM+TTS free; `allowPaid=false`; failover decided; Persona Lab built | per-tier TTS voices; mic/playback amplitude for the face |
+
 | **Models (routing)** | [`ROADMAP-models.md`](ROADMAP-models.md) | ✅ **BUILT + HW-VERIFIED (all §5.7 boxes CHECKED, 2026-11-29, v1.10.4 build 37)** — `model`/`model echo|atlas|oracle`/`ask` live; keys armed (Groq + OpenRouter); C1 STT failover chain proven on hardware; **full end-to-end voice + LLM verified live: Groq LOW/MEDIUM `HTTP 200` and OpenRouter HARD `HTTP 200`** (the two earlier blockers — TLS `MBEDTLS_ERR_SSL_ALLOC_FAILED` and a `g_chatModel[32]` truncation that clipped the `:free` model name — are fixed in v1.10.3/v1.10.4) | Done — next: the **Avatar** element (hardening **C3** also shipped v1.11.0) |
+
 | **Local AI tier** | [`ROADMAP-pi-local.md`](ROADMAP-pi-local.md) | NOT STARTED — no Raspberry Pi yet | Pi gateway: Piper/Kokoro TTS + whisper STT |
+
+
 
 ## Active cross-cutting track — platform hardening
 
+
+
 > From the 2026-11-29 review of the v1.5.2 PSRAM/heap/Groq-chunking fixes. Memory-safety and test-coverage
+
 > gaps are the priority; `ai_client` failover + `name_extractor` are built+tested but not yet wired into
+
 > the firmware. Itemized action list → [`ROADMAP-hardening.md`](ROADMAP-hardening.md).
 
+
+
 | Track | What it covers | Status |
+
 |---|---|---|
+
 | **A — Memory & heap** | buffer-boundary fixes (A1/A2 ✅ v1.5.3), heap-integrity gates at every hand-off (A3 ✅ v1.5.4), leak tripwire, allocator consolidation, low-water telemetry | ACTIVE — A5, A8 next |
+
 | **B — Test coverage** | host-test the chunked de-chunker (B1 ✅ v1.5.4 — 18 tests), **ASan/UBSan gate (B2 ✅ v1.5.4 — 215/215 under clang)**, canary audit, pipeline boundary mocks (**B4 ✅ v1.8.1 — 215/215 with the 2 MB full-cap WAV + per-hop sentinels**), live regression gate | ACTIVE — B3 next |
+
 | **C — Functional wiring** | **C1 ✅ v1.9.0** — `ai_client` failover wired (STT groq→azure→gcp + LLM/TTS classify + `allowPaid=false` gate) · **C2 ✅ v1.10.0** — `name_extractor` spoken-name routing wired (one-shot tier per question, transcript `A: (atlas) …`) · **C3 ✅ v1.11.0** — mid-pipeline failover policy decided + implemented (per-hop failover/abort policy table, `-929` THINK budget guard, session-scoped cooldowns) | **✅ DONE — Track C COMPLETE** · the motivating Groq `HTTP -1` (Models §5.9 #1) now fails over instead of surfacing as `AI error` |
+
 | **D — Docs & housekeeping** | STATUS drift fixed ✅, roadmap links in place, CHANGELOG discipline | DONE / ongoing |
 
+
+
 ---
+
+
 
 ## Phase 1 (archived) — record only
 
+
+
 > Phase 1 is no longer active. Full history in [`archive/README.md`](archive/README.md).
 
+
+
 | Area | State | Where |
+
 |---|---|---|
+
 | Learning labs | L1–L9 done & approved · L10 (SD/BLE) optional, not started | [`archive/ROADMAP-lessons.md`](archive/ROADMAP-lessons.md) + `archive/lessons/` |
+
 | MVP build | S0–S6 built (S1–S6 hw-verified) · S7 (Polish) unbuilt | [`archive/ROADMAP-MVP.md`](archive/ROADMAP-MVP.md) + `archive/assistant/` |
 
+
+
 ---
+
+
 
 ## Tools
 
+
+
 | Tool | Where | Used for |
+
 |---|---|---|
+
 | `tools/serial_capture.py` | tools/ | scripted/automated serial capture (L1) |
+
 | `tools/echo_server.py` | tools/ | LAN AI server for keyless pipeline testing (STT/LLM/TTS endpoints) |
+
 | `tools/test_native_san.ps1` | tools/ | **ASan + UBSan host-suite gate** → `pio test -e native_san` (llvm-mingw clang; dev rule §1.6 / ROADMAP-hardening B2) |
+
 | `tools/azure_tts_proxy.py` | tools/ | OpenAI-shaped `/v1/audio/speech` → **Azure Speech SSML** (16 kHz board-ready out); lets the board use Azure neural TTS with no firmware change (`apitts http://<pc>:8001/v1`, `voice emma`) |
+
 | `tools/gcp_tts_proxy.py` | tools/ | same proxy trick for **Google Cloud TTS** (`text:synthesize`, LINEAR16 16 kHz board-ready out; voice aliases + WAV passthrough/wrap); `apitts http://<pc>:8002/v1`, `voice en-US-Neural2-F` (or `neural2f`). Mirror of the Azure proxy |
+
 | `tools/groq_tts_proxy.py` | tools/ | **Groq-Orpheus 2× A/B tool**: OpenAI-shaped `/v1/audio/speech` → live Groq render → **phase-vocoder pitch-preserving time-stretch** (`--speed 2.0` default) → 16 kHz WAV. Answers "is Groq only wrong because it's slow?" (`apitts http://<pc>:8003/v1`, `voice troy`, `ttshint none`). numpy required |
+
 | `tools/tts_blazor/TtsPersonaLab` | tools/tts_blazor/ | TTS Persona Lab — server-side TTS/STT/LLM proxy + A/B + self-tests (Voice element) |
+
+
 
 ---
 
+
+
 ## Next actions
 
+
+
 0. **Hardening roadmap (priority)** — [`ROADMAP-hardening.md`](ROADMAP-hardening.md): **B1, A3, B2
+
    (ASan/UBSan gate), B4, C1 (failover wiring, v1.9.0), C2 (spoken-name routing, v1.10.0) and C3
+
    (mid-pipeline failover policy, v1.11.0) all done — Track C COMPLETE** — **251/251** under native +
+
    the sanitizer gate. Next: **A5/B5** (leak tripwire + live regression gate), then **B3** (canary audit).
+
 1. **Models hw-verify — ✅ DONE (2026-11-29, v1.10.4 build 37).** §5.7 complete: tier selection +
+
    C1 failover chain + end-to-end calls all verified live; Groq LOW/MEDIUM and OpenRouter HARD all
+
    returned `HTTP 200` with real replies. The two blockers found live were firmware bugs now fixed:
+
    v1.10.3 (LVGL framebuffer → PSRAM; TLS had been `MBEDTLS_ERR_SSL_ALLOC_FAILED` — a board heap-headroom
+
    shortfall, not ciphers/network, §5.9 #7) and v1.10.4 (`g_chatModel` truncating the OpenRouter `:free`
+
    model → 400). Next roadmap item: **hardening C3 (mid-pipeline failover policy) — SHIPPED v1.11.0 build 38**.
-2. **Avatar (face) — ✅ BUILT (v1.18.0 build 51), hardware-verify pending.** Full-screen black + `face dot|retro|ring` (flat discs; blocky retro sprite eyes — the "EVE" blue-eye look the user wants, drawn as animated frames; hollow rings) / BOOT tap cycles them, persisted in NVS `fc`; the error banner turns the face sad. NEXT: flash b51, cycle the skins, run `idle`/`listen`/`think`/`speak` force-states + a real reply's mouth + `model <name>` tier accent, then the user keeps the winner ([`ROADMAP-face.md`](ROADMAP-face.md)).
+
+2. **Avatar (face) — ✅ BUILT (v1.19.0 build 52), hardware-verify pending.** Full-screen black + `face dot|retro|ring|anki|tamagotchi|bmo|aibo` (default **retro**): flat discs; blocky retro sprite face with the "EVE" blue-eye look (drawn as animated frames); hollow rings; **ANKI** (Cozmo-look asymmetric glowing blue eyes), **TAMAGOTCHI** (90s digital pet), **BMO** (boxy game-console pal), **AIBO** (robot pup) — all our own pixel art sharing one 160x160 PSRAM canvas; BOOT tap cycles, NVS `fc` persists; the error banner turns the face sad. NEXT: flash b52, cycle the skins, run `idle`/`listen`/`think`/`speak` force-states + a real reply's mouth + `model <name>` tier accent, then the user keeps the winner ([`ROADMAP-face.md`](ROADMAP-face.md)).
+
 3. **Voice** — per-tier TTS voices (each `ModelEntry` carries its own `tts`/`voice` → wire the registry into the voice element); expose mic/playback amplitude for the face ([`ROADMAP-voice.md`](ROADMAP-voice.md)).
+
 4. **Local AI tier** — once a Raspberry Pi is available ([`ROADMAP-pi-local.md`](ROADMAP-pi-local.md)).
 
+
+
 Detailed history → [`CHANGELOG.md`](CHANGELOG.md) · start here → [`README.md`](README.md)
+

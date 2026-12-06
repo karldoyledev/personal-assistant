@@ -2,7 +2,15 @@
 // Follows dev rule §1.6: Arduino-free so it runs under `pio test -e native`
 // (and the `native_san` sanitizer gate).
 #include <unity.h>
+#include <cstring>
 #include "../../src/face.cpp"
+// The RETRO-family sprite art is pure data — host-verify its grid shape too
+// (every folder row must be exactly 20 chars of valid painter roles).
+#include "../../src/face_retro_art.h"
+#include "../../src/face_anki_art.h"
+#include "../../src/face_tamagotchi_art.h"
+#include "../../src/face_bmo_art.h"
+#include "../../src/face_aibo_art.h"
 
 void setUp(void) {}
 void tearDown(void) {}
@@ -166,29 +174,73 @@ void test_gaze_sad_droops(void) {
   TEST_ASSERT_EQUAL(2, p.gazeDy);
 }
 
-// --- (v1.18.0) skin registry (dot | retro | ring) ---
+// --- (v1.19.0) skin registry (dot | retro | ring | anki | tamagotchi | bmo | aibo) ---
+
+// Every RETRO-family sprite skin must be 7 frames x 20 rows x exactly 20 chars
+// of valid painter roles (the painter assumes this grid; a short/long/bad row
+// would paint wrong on the board, so the host suite refuses to ship it).
+static void checkArtShape(const char* name, const char* const* const* frames, int n) {
+  TEST_ASSERT_EQUAL_INT_MESSAGE(7, n, name);
+  for (int f = 0; f < n; ++f)
+    for (int y = 0; y < 20; ++y) {
+      const char* row = frames[f][y];
+      TEST_ASSERT_NOT_NULL_MESSAGE(row, name);
+      TEST_ASSERT_EQUAL_INT_MESSAGE(20, (int)strlen(row), name);
+      for (int x = 0; x < 20; ++x) {
+        const char c = row[x];
+        TEST_ASSERT_TRUE_MESSAGE(
+            c == '.' || c == '#' || c == 'D' || c == 'B' || c == 'C' || c == 'm',
+            name);
+      }
+    }
+}
+
+void test_sprite_art_shape(void) {
+  checkArtShape("retro",      kRetroFrames,      kRetroFrameCount);
+  checkArtShape("anki",       kAnkiFrames,       kAnkiFrameCount);
+  checkArtShape("tamagotchi", kTamagotchiFrames, kTamagotchiFrameCount);
+  checkArtShape("bmo",        kBmoFrames,        kBmoFrameCount);
+  checkArtShape("aibo",       kAiboFrames,       kAiboFrameCount);
+}
+
+void test_skin_count(void) {
+  TEST_ASSERT_EQUAL(7, kFaceSkinCount);
+}
+
 void test_skin_names(void) {
-  TEST_ASSERT_EQUAL_STRING("dot",   faceSkinName(FACE_SKIN_DOT));
-  TEST_ASSERT_EQUAL_STRING("retro", faceSkinName(FACE_SKIN_RETRO));
-  TEST_ASSERT_EQUAL_STRING("ring",  faceSkinName(FACE_SKIN_RING));
-  TEST_ASSERT_EQUAL_STRING("?",     faceSkinName(7));     // defensive
-  TEST_ASSERT_EQUAL_STRING("?",     faceSkinName(-1));
+  TEST_ASSERT_EQUAL_STRING("dot",        faceSkinName(FACE_SKIN_DOT));
+  TEST_ASSERT_EQUAL_STRING("retro",      faceSkinName(FACE_SKIN_RETRO));
+  TEST_ASSERT_EQUAL_STRING("ring",       faceSkinName(FACE_SKIN_RING));
+  TEST_ASSERT_EQUAL_STRING("anki",       faceSkinName(FACE_SKIN_ANKI));
+  TEST_ASSERT_EQUAL_STRING("tamagotchi", faceSkinName(FACE_SKIN_TAMAGOTCHI));
+  TEST_ASSERT_EQUAL_STRING("bmo",        faceSkinName(FACE_SKIN_BMO));
+  TEST_ASSERT_EQUAL_STRING("aibo",       faceSkinName(FACE_SKIN_AIBO));
+  TEST_ASSERT_EQUAL_STRING("?",          faceSkinName(7));     // defensive
+  TEST_ASSERT_EQUAL_STRING("?",          faceSkinName(-1));
 }
 
 void test_skin_index_for_name(void) {
-  TEST_ASSERT_EQUAL(FACE_SKIN_DOT,   faceSkinIndexForName("dot"));
-  TEST_ASSERT_EQUAL(FACE_SKIN_RETRO, faceSkinIndexForName("retro"));
-  TEST_ASSERT_EQUAL(FACE_SKIN_RING,  faceSkinIndexForName("ring"));
-  TEST_ASSERT_EQUAL(-1,              faceSkinIndexForName("glow"));  // removed skin
-  TEST_ASSERT_EQUAL(-1,              faceSkinIndexForName(nullptr));
-  TEST_ASSERT_EQUAL(-1,              faceSkinIndexForName(""));
+  TEST_ASSERT_EQUAL(FACE_SKIN_DOT,        faceSkinIndexForName("dot"));
+  TEST_ASSERT_EQUAL(FACE_SKIN_RETRO,      faceSkinIndexForName("retro"));
+  TEST_ASSERT_EQUAL(FACE_SKIN_RING,       faceSkinIndexForName("ring"));
+  TEST_ASSERT_EQUAL(FACE_SKIN_ANKI,       faceSkinIndexForName("anki"));
+  TEST_ASSERT_EQUAL(FACE_SKIN_TAMAGOTCHI, faceSkinIndexForName("tamagotchi"));
+  TEST_ASSERT_EQUAL(FACE_SKIN_BMO,        faceSkinIndexForName("bmo"));
+  TEST_ASSERT_EQUAL(FACE_SKIN_AIBO,       faceSkinIndexForName("aibo"));
+  TEST_ASSERT_EQUAL(-1,                   faceSkinIndexForName("glow"));  // removed skin
+  TEST_ASSERT_EQUAL(-1,                   faceSkinIndexForName(nullptr));
+  TEST_ASSERT_EQUAL(-1,                   faceSkinIndexForName(""));
 }
 
 void test_skin_next_wraps(void) {
-  TEST_ASSERT_EQUAL(FACE_SKIN_RETRO, faceSkinNextIndex(FACE_SKIN_DOT));
-  TEST_ASSERT_EQUAL(FACE_SKIN_RING,  faceSkinNextIndex(FACE_SKIN_RETRO));
-  TEST_ASSERT_EQUAL(FACE_SKIN_DOT,   faceSkinNextIndex(FACE_SKIN_RING));
-  TEST_ASSERT_EQUAL(FACE_SKIN_RETRO, faceSkinNextIndex(99));   // wraps from 0
+  TEST_ASSERT_EQUAL(FACE_SKIN_RETRO,      faceSkinNextIndex(FACE_SKIN_DOT));
+  TEST_ASSERT_EQUAL(FACE_SKIN_RING,       faceSkinNextIndex(FACE_SKIN_RETRO));
+  TEST_ASSERT_EQUAL(FACE_SKIN_ANKI,       faceSkinNextIndex(FACE_SKIN_RING));
+  TEST_ASSERT_EQUAL(FACE_SKIN_TAMAGOTCHI, faceSkinNextIndex(FACE_SKIN_ANKI));
+  TEST_ASSERT_EQUAL(FACE_SKIN_BMO,        faceSkinNextIndex(FACE_SKIN_TAMAGOTCHI));
+  TEST_ASSERT_EQUAL(FACE_SKIN_AIBO,       faceSkinNextIndex(FACE_SKIN_BMO));
+  TEST_ASSERT_EQUAL(FACE_SKIN_DOT,        faceSkinNextIndex(FACE_SKIN_AIBO));
+  TEST_ASSERT_EQUAL(FACE_SKIN_RING,       faceSkinNextIndex(99));   // wraps from 0
 }
 
 int main(int, char**) {
@@ -214,5 +266,7 @@ int main(int, char**) {
   RUN_TEST(test_skin_names);
   RUN_TEST(test_skin_index_for_name);
   RUN_TEST(test_skin_next_wraps);
+  RUN_TEST(test_skin_count);
+  RUN_TEST(test_sprite_art_shape);
   return UNITY_END();
 }

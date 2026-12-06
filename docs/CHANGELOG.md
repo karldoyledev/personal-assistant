@@ -9,6 +9,58 @@
 
 ---
 
+## 2026-12-06 - feat: Avatar grows 3 -> 7 skins - ANKI + TAMAGOTCHI + BMO + AIBO, all RETRO-family sprites on ONE shared canvas (v1.19.0)
+
+Source change -> version MINOR **1.18.0 -> 1.19.0** (user-visible: four new
+face skins + the default face becomes RETRO).
+
+Symptom / context: user reviewed v1.18.0: *"I love the retro with blue eyes
+and hate the others as they are not simple or like Anki. I want 2 more retro
+styles, which one is like Anki, or some other personal Assistant that already
+exists (and it retro style)."* Asked which second skin; the user picked
+**all four**: Anki + Tamagotchi + BMO + Aibo.
+
+- **Four new RETRO-family skins** (all OUR OWN pixel art — no external
+  assets / no licence obligations; same "recreated, not copied" treatment the
+  Cozmo motif has had since v1.17):
+  - **ANKI** (`face anki`): the `docs/face.png` Cozmo look redrawn as a
+    blocky sprite — dark charcoal faceplate, **ASYMMETRIC glowing cool-blue
+    eyes (SMALL left / BIG right)** + a smile (7 animated frames).
+  - **TAMAGOTCHI** (`face tamagotchi`): 90s digital-pet look — egg shell +
+    antenna (tip glows on LISTEN) + a dark LCD screen with two big blue eyes.
+  - **BMO** (`face bmo`): boxy game-console pal — square body + antenna +
+    dark screen bezel with two big blue eyes + smile.
+  - **AIBO** (`face aibo`): retro robot pup — rounded silver head + dark
+    floppy ears + two big close-set glowing eyes.
+  - Each is **7 frames** (IDLE/BLINK/LISTEN/THINK/SPEAK1/SPEAK2/SAD — the
+    same semantics as RETRO), a 20x20 grid, minimal cool-blue palettes
+    (`src/face_anki_art.h` / `face_tamagotchi_art.h` / `face_bmo_art.h` /
+    `face_aibo_art.h`).
+- **One shared sprite canvas (refactor):** the five RETRO-family skins now
+  share a SINGLE 160x160 PSRAM canvas (51 KB) through a generic `SpriteSkin`
+  (frames + palette) painter in `src/main.cpp`. Repaint is keyed on
+  `skin<<8|frame`, so both a frame change AND a skin switch repaint; adding a
+  skin is just art + palette + one registry row. RAM only +0.7%.
+- **Skin registry 3 -> 7** (`face.h/cpp`): `FACE_SKIN_DOT|RETRO|RING|ANKI|
+  TAMAGOTCHI|BMO|AIBO` (count 7, old stored NVS values unchanged);
+  `face <skin>` / BOOT tap / NVS `fc` all cycle the new skins; CLI help +
+  `runFaceCmd` list updated.
+- **Default face now RETRO** (the user's favourite), not DOT — both a fresh
+  NVS boot and the invalid-stored-value fallback land on RETRO.
+- **Tests:** `test_face` +2 — `test_skin_count` and `test_sprite_art_shape`
+  (a canary that every one of the 5 art sets is exactly 7 frames x 20 rows x
+  20 chars of valid painter roles, so a typo in the pixel grids can never
+  ship; it caught three 21/22-char rows during development); registry asserts
+  extended to all 7 names/parses/next-wrap; `test_cli` +4 face-arg parses.
+  `pio test -e native` -> **274/274 PASS (22 suites)**;
+  `tools\\test_native_san.ps1` -> **274/274 PASS**. `pio run` ->
+  **SUCCESS v1.19.0 build 52** (RAM ~56.5% [+0.7], Flash ~41.9% [+0.2 = the
+  sprite art constants]). **Not flashed** (one COM owner) — hardware-verify:
+  `face retro|anki|tamagotchi|bmo|aibo` + the four force-states + a real
+  reply's mouth + tier accent; the user keeps the winner.
+
+---
+
 ## 2026-12-06 - feat: Avatar GLOW replaced by RETRO - blocky sprite face + big cool-blue "EVE" eyes (v1.18.0)
 
 Source change -> version MINOR **1.17.0 -> 1.18.0** (user-visible redesign: the
