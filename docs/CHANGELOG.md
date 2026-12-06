@@ -8,7 +8,45 @@
 > this file is the one-line history. **Where we are now:** [`STATUS.md`](STATUS.md).
 
 ---
-## 2026-12-06 - feat: show the build version discreetly in the face's top-left corner (v1.23.0)
+## 2026-12-06 - feat: EYES face = two smooth single-colour round cyan discs - no pupils / no light edge; blocky sprite art removed (v1.24.0)
+
+Source change -> version MINOR **1.23.0 -> 1.24.0** (user-visible: the avatar's
+eyes changed look).
+
+Symptom / context: the user rejected the sprite EYES look — "the eye colours are
+bad, it looks boxy and I dont like the contrast between the white edge and inner
+blue ... [docs/face.png] is entirely one colour and roundy with no pupils". The
+v1.20.0 art painted each eye as a 7x10 rectangle of 8x8-px blocks (56x80 px):
+a near-white light-blue edge (185,232,255), a blue body (60,170,255) and a
+deeper-blue pupil (18,70,140) — exactly the boxy, high-contrast look they meant.
+
+Root cause: pixel-art sprites scaled x8 onto a 160x160 canvas are blocky by
+construction, and the 3-tone palette (highlight edge + body + pupil) created
+the unwanted white-edge/blue-inner contrast. `docs/face.png` — the look they
+want — is two SOLID, ROUND, single-colour eyes (cyan, ~RGB 40,232,250), no
+pupils, no edge.
+
+- **`src/main.cpp`** — EYES is now **two LVGL disc objects**: solid flat cyan
+  `lv_color_make(40, 232, 250)` (sampled from `docs/face.png`), round (radius =
+  half the smaller side), single colour, no pupils and no edge. Per-mood
+  behaviour preserved as smooth geometry in `faceEyesUpdate()`: CALM round +
+  idle gaze-wander, smooth blink squash via `eyeOpenPct`, LISTEN wide,
+  THINK squint + gaze up-right, TALK opens with the playback amplitude,
+  SAD droop + squash, plus the subtle breathing bob. Removed the whole sprite
+  pipeline: the `SpriteSkin` struct/painter, `eyesFrameFor`, the 160x160
+  PSRAM canvas (frees 51 KB; RAM 55.9% -> 55.7%) and the `face_eyes_art.h`
+  include.
+- Deleted `src/face_eyes_art.h` (10-frame pixel art) and
+  `tools/gen_face_eyes.py` (its generator) — no sprite art remains.
+- `test/test_face.cpp` — dropped the `kEyesFrames` art-shape canary (no
+  sprite-art data any more); registry tests unchanged.
+- **Verification:** `pio test -e native` -> **273/273 PASS**; sanitizer gate
+  `tools\\test_native_san.ps1` -> **273/273 PASS**; `pio run` ->
+  **SUCCESS v1.24.0 build 59** (RAM 55.7%, Flash 41.6%). **Not flashed** (one
+  COM owner) — flash + eyeball the round single-colour eyes under
+  `idle/listen/think/speak` + a real reply.
+
+---
 
 Source change -> version MINOR **1.22.0 -> 1.23.0** (user-visible: a small
 build-version tag now appears top-left on the face).

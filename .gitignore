@@ -32,3 +32,7 @@ tools/tts_blazor/publish/
 **/keys.json
 .env
 .env.*
+
+# User reference photo for the EYES look (proprietary) — kept out of git, see
+# memory-bank/progress.md "Known issues / notes".
+docs/face.png

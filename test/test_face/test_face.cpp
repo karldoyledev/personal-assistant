@@ -4,9 +4,8 @@
 #include <unity.h>
 #include <cstring>
 #include "../../src/face.cpp"
-// The sprite-art file is pure data — host-verify its grid shape too
-// (every folder row must be exactly 20 chars of valid painter roles).
-#include "../../src/face_eyes_art.h"
+// (v1.24.0) The EYES face is now two procedural LVGL discs — there is no
+// sprite-art file any more, so the old kEyesFrames art-shape canary is gone.
 
 void setUp(void) {}
 void tearDown(void) {}
@@ -172,29 +171,6 @@ void test_gaze_sad_droops(void) {
 
 // --- (v1.22.0) skin registry (eyes only) ---
 
-// The sprite skin must be >= 7 frames x 20 rows x exactly 20 chars of valid
-// painter roles (a short/long/bad row would paint wrong on the board, so the
-// host suite refuses to ship it). EYES has 10 (full-Anki).
-static void checkArtShape(const char* name, const char* const* const* frames, int n) {
-  TEST_ASSERT_TRUE_MESSAGE(n >= 7, name);
-  for (int f = 0; f < n; ++f)
-    for (int y = 0; y < 20; ++y) {
-      const char* row = frames[f][y];
-      TEST_ASSERT_NOT_NULL_MESSAGE(row, name);
-      TEST_ASSERT_EQUAL_INT_MESSAGE(20, (int)strlen(row), name);
-      for (int x = 0; x < 20; ++x) {
-        const char c = row[x];
-        TEST_ASSERT_TRUE_MESSAGE(
-            c == '.' || c == '#' || c == 'D' || c == 'B' || c == 'C' || c == 'm',
-            name);
-      }
-    }
-}
-
-void test_sprite_art_shape(void) {
-  checkArtShape("eyes", kEyesFrames, kEyesFrameCount);
-}
-
 void test_skin_count(void) {
   TEST_ASSERT_EQUAL(1, kFaceSkinCount);
 }
@@ -244,6 +220,5 @@ int main(int, char**) {
   RUN_TEST(test_skin_index_for_name);
   RUN_TEST(test_skin_next_wraps);
   RUN_TEST(test_skin_count);
-  RUN_TEST(test_sprite_art_shape);
   return UNITY_END();
 }

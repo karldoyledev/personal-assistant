@@ -35,7 +35,6 @@
 #include "multipart.h"         // S3: multipart/form-data upload body layout
 #include "state_machine.h"
 #include "face.h"               // Phase 2 Avatar: pure FaceParams -> LVGL widget
-#include "face_eyes_art.h"      // v1.20.0 EYES skin: full-Anki two-eye frames (own art)
 #include "transcript.h"
 #include "uri.h"               // S3: request-target splitter (TLS vs plain)
 #include "wav.h"
@@ -304,27 +303,31 @@ static lv_obj_t* chatLabel   = NULL;   // face mode: not created
 static lv_obj_t* netSubLabel = NULL;   // face mode: not created
 static lv_obj_t* warnLabel   = NULL;   // S6: AI-error warning banner (flashes, auto-hides)
 
-// Phase 2 Avatar (ROADMAP-face.md) — v1.22.0: ONE look over ONE pure
+// Phase 2 Avatar (ROADMAP-face.md) — v1.24.0: ONE look over ONE pure
 // FaceParams:
 //
-//   EYES  just two BIG glowing cool-blue eyes on black (Vector-style) with
-//         the complete ANKI behaviour (shape per mood, gaze, emotional
-//         blink, growing pupils, idle wander, talking eyes) via a custom
-//         frame picker
+//   EYES  two SMOOTH SOLID-CYAN ROUND eyes on black, single colour, no
+//         pupils and no light edge (the user's look — per docs/face.png and
+//         the v1.24.0 feedback that the old blocky sprite read as "boxy"
+//         with bad contrast between its near-white edge and inner blue).
 //
 // (v1.21.0 PRUNED retro/ring/anki/bmo/aibo; v1.22.0 removed the dot +
-// tamagotchi skins too — the user keeps only the default EYES.)
+// tamagotchi skins too — the user keeps only the default EYES. v1.24.0
+// replaced the 20x20 sprite canvas + 10-frame art with two LVGL discs.)
 //
-// EYES renders on ONE 160x160 PSRAM sprite canvas (a single 51 KB buffer),
-// repainted from its 20x20 frames only when the frame changes. Shared around
-// it: the mouth (arc + amplitude bar), LISTEN orbit dots and the THINK
-// sweeping ring. `face` / a BOOT tap shows the skin (persisted in NVS key
-// "fc"); faceCb (~40 ms) updates the face.
-static int g_faceSkin = FACE_SKIN_EYES;  // default: the full-Anki face (user's pick)
-// --- EYES sprite canvas (one 160x160 PSRAM buffer, repainted on frame change) ---
-static lv_obj_t*   spriteCanvas  = NULL;
-static lv_color_t* spriteBuf     = NULL;   // 160x160 RGB565 (session-owned)
-static int         spritePainted = -1;     // last (skin<<8|frame) painted
+// EYES = two LVGL disc objects (radius = half the smaller side) animated
+// each frame from FaceParams: round calm with idle gaze-wander and a smooth
+// blink squash, wide while LISTEN, squint + gaze up-right while THINK,
+// opening with the playback amplitude while SPEAK, droop + squash when SAD.
+// No sprite buffer any more (the old 160x160 canvas + face_eyes_art.h frames
+// were removed in v1.24.0). Shared around the eyes: the mouth (arc +
+// amplitude bar), LISTEN orbit dots and the THINK sweeping ring. `face` / a
+// BOOT tap shows the skin (persisted in NVS key "fc"); faceCb (~40 ms)
+// updates the face.
+static int g_faceSkin = FACE_SKIN_EYES;  // default: the face (user's pick)
+// --- EYES: the two smooth solid-cyan disc eyes (v1.24.0, no sprite canvas) ---
+static lv_obj_t* faceEyeL = NULL;        // left eye disc
+static lv_obj_t* faceEyeR = NULL;        // right eye disc
 // --- SHARED widgets (every skin) ---
 static lv_obj_t* faceMouthArc   = NULL;    // smile / frown arc
 static lv_obj_t* faceMouthBar   = NULL;    // flat / open mouth bar (TALK)
@@ -1744,104 +1747,44 @@ static lv_obj_t* dotCircle(lv_coord_t x, lv_coord_t y, lv_coord_t d, lv_color_t 
   return o;
 }
 
-// --- EYES sprite skin: generic 20x20 frame painter (v1.19.0, EYES added
-// v1.20.0). A skin = its frames + a role palette + an optional custom frame
-// picker. EYES has 10 frames (two-eye Anki behaviour) and supplies its OWN
-// picker (eyesFrameFor). Role chars: '.' transparent '#' light shell 'D'
-// dark plate/pupil 'B' cool-blue eye 'C' light-blue highlight 'm' mouth
-// (else -> eye blue).
-struct SpriteSkin {
-  const char* const* const* frames;   // [frame][row] 20x20 grid
-  int frameCount;
-  int (*frameFor)(const FaceParams&);  // NULL = use the standard mood mapping
-  lv_color_t head;    // '#'
-  lv_color_t dark;    // 'D'
-  lv_color_t eye;     // 'B'
-  lv_color_t hi;      // 'C'
-  lv_color_t mouth;   // 'm'
-};
-// All RETRO-family frames are 20x20, painted x8 onto the 160x160 canvas.
-static const int kSpriteGridW = 20, kSpriteGridH = 20;
+// --- EYES skin (v1.24.0): two smooth, single-colour, round LVGL discs — no
+// sprite art. The old blocky vector-style sprite (near-white edge + blue
+// inner + a deeper pupil) read as "boxy" with bad contrast; the user's
+// reference (docs/face.png) is a SOLID, ROUND eye in ONE colour with no
+// pupils. So EYES = two discs in flat cyan; the per-mood geometry mirrors
+// the old eyesFrameFor picker but as smooth shapes:
+//   CALM round + idle gaze-wander, blink = smooth squash via eyeOpenPct,
+//   LISTEN wide, THINK squint + gaze up-right, TALK opens with the playback
+//   amplitude, SAD droops down + squashed.
+enum { kEyeW = 84, kEyeH = 80 };        // open eye size (slight oval, reads round)
+static const lv_coord_t kEyeSep = 120;  // distance between the two eye centres
+static const lv_color_t kEyeColour = lv_color_make(40, 232, 250);  // solid cyan (docs/face.png)
 
-// EYES skin: "full Anki" behaviour — a distinct eye SHAPE per mood (mood),
-// looking at you by default, emotional blink (slow in calm, quick in alert),
-// pupils grow while listening (WIDE = big pupil), idle gaze-wander via gazeDx,
-// squint-up while thinking, droop when sad, and "talking eyes" that open with
-// the playback amplitude. Everything maps from FaceParams onto the 10 EYES
-// frames in src/face_eyes_art.h.
-static int eyesFrameFor(const FaceParams& p) {
-  switch (p.mood) {
-    case FACE_SAD:   return EYES_FRAME_SAD;
-    case FACE_ALERT: return (p.eyeOpenPct < 80) ? EYES_FRAME_BLINK_ALERT : EYES_FRAME_WIDE;
-    case FACE_THINK: return EYES_FRAME_THINK;
-    case FACE_TALK:  return (p.mouthOpenPct >= 30) ? EYES_FRAME_TALK_OPEN : EYES_FRAME_TALK_SOFT;
-    default:         // CALM (IDLE)
-      if (p.eyeOpenPct < 80) return EYES_FRAME_BLINK;   // calm slow blink
-      if (p.gazeDx <= -1)    return EYES_FRAME_LOOK_L;  // idle wander left
-      if (p.gazeDx >= 1)     return EYES_FRAME_LOOK_R;  // idle wander right
-      return EYES_FRAME_ROUND;                          // centred = looking at you
-  }
+// Create one solid round eye disc. Radius is kept = half the smaller side so
+// any blink / squint squash still has round ends.
+static lv_obj_t* faceEyeNew(lv_coord_t cx, lv_coord_t cy) {
+  lv_obj_t* o = lv_obj_create(scr);
+  lv_obj_set_size(o, kEyeW, kEyeH);
+  lv_obj_set_style_radius(o, (kEyeW < kEyeH ? kEyeW : kEyeH) / 2, 0);
+  lv_obj_set_style_bg_color(o, kEyeColour, 0);
+  lv_obj_set_style_border_width(o, 0, 0);
+  lv_obj_set_style_pad_all(o, 0, 0);
+  lv_obj_clear_flag(o, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_pos(o, cx - kEyeW / 2, cy - kEyeH / 2);
+  return o;
 }
 
-// EYES — the "full Anki" skin: just two big glowing blue eyes whose frame is
-// chosen by eyesFrameFor() (NOT the standard mood mapping — 10 frames).
-static const SpriteSkin kSpriteEyes = {
-  kEyesFrames, kEyesFrameCount, eyesFrameFor,
-  lv_color_make(214, 220, 230),  // '#' unused by EYES art
-  lv_color_make(18, 70, 140),    // 'D' deep-blue pupil
-  lv_color_make(60, 170, 255),   // 'B' cool blue eyes
-  lv_color_make(185, 232, 255),  // 'C' light-blue highlight
-  lv_color_make(120, 200, 255),  // 'm' unused by EYES art
-};
-
-// Active sprite skin for the given registry index (NULL = not a sprite skin).
-static const SpriteSkin* spriteSkinFor(int skin) {
-  switch (skin) {
-    case FACE_SKIN_EYES: return &kSpriteEyes;
-    default:             return NULL;
-  }
-}
-
-// Paint one 20x20 sprite frame x8 onto the shared 160x160 canvas (glue).
-static void spritePaintFrame(const SpriteSkin& s, int frame) {
-  if (!spriteCanvas || !spriteBuf || frame < 0 || frame >= s.frameCount) return;
-  const char* const* rows = s.frames[frame];
-
-  lv_draw_rect_dsc_t rect;
-  lv_draw_rect_dsc_init(&rect);
-  rect.bg_opa = LV_OPA_COVER;
-  rect.border_opa = LV_OPA_TRANSP;
-
-  rect.bg_color = lv_color_black();            // clears stale pixels
-  for (int py = 0; py < kSpriteGridH; py++)
-    for (int px = 0; px < kSpriteGridW; px++)
-      lv_canvas_draw_rect(spriteCanvas, px * 8, py * 8, 8, 8, &rect);
-
-  for (int py = 0; py < kSpriteGridH; py++) {
-    const char* row = rows[py];
-    for (int px = 0; px < kSpriteGridW; px++) {
-      switch (row[px]) {
-        case '.': continue;
-        case '#': rect.bg_color = s.head;  break;
-        case 'D': rect.bg_color = s.dark;  break;
-        case 'B': rect.bg_color = s.eye;   break;
-        case 'C': rect.bg_color = s.hi;    break;
-        case 'm': rect.bg_color = s.mouth; break;
-        default:  rect.bg_color = s.eye;   break;   // defensive
-      }
-      lv_canvas_draw_rect(spriteCanvas, px * 8, py * 8, 8, 8, &rect);
-    }
-  }
-}
+// The two discs are created in createFace() (under the EYES section) and
+// repositioned/re-sized every frame by faceEyesUpdate().
 
 // ===CHUNK2===
-// EYES is the single sprite skin (its own picker, eyesFrameFor); the
-// procedural DOT / TAMAGOTCHI skins were removed (v1.22.0).
+// EYES is the single face (its own animated eye discs); the sprite skins
+// (dot / tamagotchi / retro / ring / anki / bmo / aibo) were all removed.
 static void faceApplySkin(int skin) {
   if (skin < 0 || skin >= kFaceSkinCount) skin = FACE_SKIN_EYES;
   g_faceSkin = skin;
-  faceSetHidden(spriteCanvas, false);            // EYES is the only skin
-  // shared mood widgets are visible (the updater hides per mood)
+  // the two eye discs are always visible; only the shared mood widgets reset
+  // (the updater hides them per mood)
   faceSetHidden(faceMouthArc, false);
   faceSetHidden(faceMouthBar, false);
   for (int i = 0; i < 6; i++) faceSetHidden(faceEarDots[i], false);
@@ -1876,9 +1819,9 @@ static const lv_coord_t kDotOrbit[6][2] = {
 };
 
 void createFace(void) {
-  // Shared mood widgets around the EYES sprite canvas: the mouth (arc + bar),
-  // LISTEN orbit dots and the THINK sweeping ring (the EYES art itself
-  // carries the eye shapes per mood).
+  // Shared mood widgets around the two EYES discs: the mouth (arc + bar),
+  // LISTEN orbit dots and the THINK sweeping ring (the discs carry the eye
+  // shapes per mood).
   const lv_color_t accCol   = lv_color_make(90, 220, 120);
   // Mouth: one lv_arc (smile = bottom half, frown = top half) + a bar for the
   // flat / talking mouth; exactly one is visible per mood (faceMoodCommon).
@@ -1920,25 +1863,13 @@ void createFace(void) {
   lv_obj_set_style_arc_rounded(faceThink, true, 0);
   faceSetHidden(faceThink, true);
 
-  // ---- EYES sprite skin: ONE 160x160 PSRAM canvas, painted from the EYES
-  // 20x20 sprite frames (v1.20.0 art). Blocky pixel-art with big COOL-BLUE
-  // glowing eyes — NOT the LVGL-primitive GLOW, which was rejected.
-  const uint32_t canvasPx = 160u * 160u;
-  spriteBuf = (lv_color_t*)heap_caps_malloc(canvasPx * sizeof(lv_color_t), MALLOC_CAP_SPIRAM);
-  if (!spriteBuf) spriteBuf = (lv_color_t*)malloc(canvasPx * sizeof(lv_color_t));  // internal fallback
-  spriteCanvas = lv_canvas_create(scr);
-  lv_obj_set_pos(spriteCanvas, FACE_CX - 80, FACE_CY - 80);
-  lv_obj_set_size(spriteCanvas, 160, 160);
-  lv_obj_set_style_bg_opa(spriteCanvas, LV_OPA_TRANSP, 0);  // pixels ARE the pic
-  if (spriteBuf) {
-    lv_canvas_set_buffer(spriteCanvas, spriteBuf, 160, 160, LV_IMG_CF_TRUE_COLOR);
-    const bool inPsram = ((uintptr_t)spriteBuf >= 0x3C000000u &&
-                          (uintptr_t)spriteBuf < 0x3E000000u);
-    char m[64];
-    snprintf(m, sizeof(m), "eyes skin: 160x160 canvas %s (51 KB)",
-             inPsram ? "PSRAM" : "internal RAM");
-    logLine("FACE", m);
-  }
+  // ---- EYES skin (v1.24.0): two SMOOTH solid-cyan round disc eyes on
+  // black — single colour, no pupils / no light edge (the look from
+  // docs/face.png). Repositioned/re-sized every frame in faceEyesUpdate();
+  // no sprite buffer / canvas (the old 160x160 canvas was removed).
+  faceEyeL = faceEyeNew(FACE_CX - kEyeSep / 2, FACE_CY);
+  faceEyeR = faceEyeNew(FACE_CX + kEyeSep / 2, FACE_CY);
+  logLine("FACE", "eyes skin: two smooth solid-cyan disc eyes (no canvas)");
 
   // Discreet build-version tag, top-left corner (small + low-contrast grey so
   // it never distracts from the eyes). Uses fwVersionShort() -> "v1.x.y bN".
@@ -2018,7 +1949,7 @@ static void warnBlinkCb(lv_timer_t* t) {
 // ------------------------------------------------------------------
 
 // Shared mood widgets (mouth + LISTEN orbit dots + THINK ring) around the
-// EYES sprite canvas; spriteUpdate calls this after repainting the eyes.
+// two EYES discs; faceEyesUpdate calls this every frame.
 static void faceMoodCommon(const FaceParams& p) {
   const FaceColor& c = g_faceAccent;
   // Mouth by mood: smile arc / frown arc / flat bar / amplitude-driven bar.
@@ -2069,21 +2000,35 @@ static void faceMoodCommon(const FaceParams& p) {
   }
 }
 
-// EYES skin: repaint the sprite canvas ONLY when the frame key changes (blink
-// is the only per-~2.8 s redraw), then a subtle breathing bob keeps it alive;
-// the mouth / orbit / ring mood widgets are shared (faceMoodCommon). The
-// frame is chosen by the skin's own picker (eyesFrameFor = full-Anki behaviour).
-static void spriteUpdate(const FaceParams& p) {
-  const SpriteSkin* s = spriteSkinFor(g_faceSkin);
-  if (!s || !spriteCanvas) return;
-  const int frame = s->frameFor(p);      // EYES always supplies its own picker
-  const int key = (g_faceSkin << 8) | frame;
-  if (key != spritePainted) {
-    spritePaintFrame(*s, frame);
-    spritePainted = key;
+// EYES skin: move the two disc eyes every frame from FaceParams. Geometry
+// per mood (round / wide-listen / think-squint / talk / sad-droop), gaze
+// wander (no pupil — the whole eye drifts), smooth blink squash (eyeOpenPct),
+// a gentle breathing bob, then the shared mood widgets (faceMoodCommon).
+static void faceEyesUpdate(const FaceParams& p) {
+  if (!faceEyeL || !faceEyeR) return;
+
+  int w = kEyeW, h = kEyeH;
+  int dx = p.gazeDx * 5, dy = p.gazeDy * 4;   // gaze wander guide
+  switch (p.mood) {
+    case FACE_ALERT: w += 8; h += 8; break;                   // wide while listening
+    case FACE_THINK: h = kEyeH * 55 / 100; dx += 5; dy -= 5; break;  // squint, looks up-right
+    case FACE_TALK:  h = kEyeH * (72 + p.mouthOpenPct * 28 / 100) / 100; break;  // opens with the voice
+    case FACE_SAD:   h = kEyeH * 55 / 100; dy += 14; break;   // droop down + squash
+    default:         break;                                   // CALM: round disc
   }
-  // gentle breathing bob (peaks ~20..32 -> shift -2..+2 px)
-  lv_obj_set_pos(spriteCanvas, FACE_CX - 80, FACE_CY - 80 + (p.breathePct - 26) / 3);
+  h = (h * p.eyeOpenPct) / 100;               // smooth blink closure (any mood)
+  if (h < 5) h = 5;
+
+  const lv_coord_t cx = FACE_CX - kEyeSep / 2;
+  const lv_coord_t cy = FACE_CY + (p.breathePct - 26) / 3;   // gentle breathing bob
+  const lv_coord_t r  = (w < h ? w : h) / 2;                 // round ends on any squash
+  lv_obj_set_size(faceEyeL, w, h);
+  lv_obj_set_pos(faceEyeL, cx + dx - w / 2, cy + dy - h / 2);
+  lv_obj_set_style_radius(faceEyeL, r, 0);
+  lv_obj_set_size(faceEyeR, w, h);
+  lv_obj_set_pos(faceEyeR, cx + kEyeSep + dx - w / 2, cy + dy - h / 2);
+  lv_obj_set_style_radius(faceEyeR, r, 0);
+
   faceMoodCommon(p);
 }
 
@@ -2104,7 +2049,7 @@ void faceCb(lv_timer_t* t) {
   const bool sad = (g_warnUntil != 0);         // AI error banner -> sad face
   const FaceParams p = faceParamsFor(g_sm.state, now, sinceMs, amp, sad);
 
-  spriteUpdate(p);   // the single EYES skin
+  faceEyesUpdate(p);   // the single EYES skin (disc eyes)
 }
 
 // ------------------------------------------------------------------
