@@ -29,6 +29,12 @@
 
 ## Recent changes (one line per item; detail → CHANGELOG.md)
 - **Tooling (2026-12-06, no code):** Windows Defender exclusion added for the repo root (~kills the AV-stall theory; AV = Defender, not Bitdefender) + `core.untrackedCache=true`; no firmware change, no version bump.
+- **tools (2026-12-06):** NEW **Face Sprite Studio** — `tools/sprite_lab/`
+  (mirrors `tools/tts_blazor`): .NET 10 minimal-API + one static page; C# port
+  of `poseFor()`/`drawEye()` renders every mood + blink; 6 A/B presets
+  (v1.24/v1.25/v1.26…), toggles for flat vs gradient/pupil/glint/colours,
+  compare over `docs/face*.png`, **export C++ constants**; run
+  `tools/sprite_lab/run_sprite_lab.cmd` → http://localhost:5180.
 - **v1.26.0 (not flashed):** Avatar — **EYES back to the ROBOT-ASSISTANT
   look**: flat solid-cyan glow discs via `src/face_sprite.{h,cpp}` (radial
   gradient + pupil + glint REMOVED; eyelid + squash + breathing kept) + the

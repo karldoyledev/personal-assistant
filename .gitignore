@@ -16,7 +16,10 @@ src/version_build.h
 .vs/
 tools/tts_blazor/**/bin/
 tools/tts_blazor/**/obj/
+tools/sprite_lab/**/bin/
+tools/sprite_lab/**/obj/
 tools/tts_blazor/publish/
+tools/sprite_lab/publish/
 **/*.user
 
 # Python tooling caches
@@ -35,4 +38,5 @@ tools/tts_blazor/publish/
 
 # User reference photo for the EYES look (proprietary) — kept out of git, see
 # memory-bank/progress.md "Known issues / notes".
-docs/face*.png
+# reference photos of the face/eye look - proprietary, local only (served by tools/sprite_lab)
+docs/*.png

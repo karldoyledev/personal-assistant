@@ -53,6 +53,15 @@
 4. The AI-error banner (on a failed call) also turns the eyes sad (droop).
 5. Watch the smooth blink (~2.8 s cycle) and the per-mood shapes in IDLE.
 
+> **Design before flashing → Face Sprite Studio** (`tools/sprite_lab/`, see
+> `TtsPersonaLab`-style lab): run `tools/sprite_lab/run_sprite_lab.cmd` →
+> http://localhost:5180. It renders every mood + the blink with the **same math as
+> the firmware** (C# port of `poseFor()`/`drawEye()`), A/Bs v1.24 disc / v1.25
+> glossy / v1.26 flat as presets plus any toggle mix, blends your art over the
+> git-ignored `docs/face*.png` reference, and **exports the C++ constants** to
+> paste into `src/face_sprite.cpp` + `main.cpp` — so a look is decided (and
+> logged in the browser) before any firmware rebuild.
+
 ---
 
 ## Hardware context

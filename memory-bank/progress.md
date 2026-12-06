@@ -5,6 +5,14 @@
 > [`docs/CHANGELOG.md`](../docs/CHANGELOG.md) (full history). Keep this a **lean pointer**.
 
 ## Current snapshot (2026-12-06, NEW SESSION)
+- **Tools:** NEW **Face Sprite Studio** (`tools/sprite_lab/`) mirrors
+  `tools/tts_blazor` — .NET 10 minimal-API + one static `index.html`; C# port
+  of the firmware `poseFor()`/`drawEye()` (v1.25 glossy + v1.26 flat paths)
+  renders every mood + blink, 6 A/B presets, reference overlay over the
+  git-ignored `docs/face*.png`, **C++ constants export**; port 5180 via
+  `run_sprite_lab.cmd`. Verified live (health/presets/render/contact/blink/
+  export/reference all respond; flat eye px = 44,236,250; glossy = pupil at
+  centre).
 - **Tests:** `pio test -e native` → **281/281 PASS** (23 host suites); sanitizer gate `native_san` → **281/281 PASS** (clang ASan+UBSan). (`test_face_sprite` = the 8 v1.26.0 tests incl. the flat-disc `test_render_flat_discs_no_pupil`.)
 - **Build:** `pio run` → **SUCCESS v1.26.0** (RAM/Flash → `build_info/last_build.txt`), **NOT flashed** (one COM owner; flash is the user's call).
 - **Avatar (face) = EYES only (v1.26.0): "two FLAT solid-cyan GLOW DISCS".**

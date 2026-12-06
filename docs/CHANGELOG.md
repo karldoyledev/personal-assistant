@@ -8,7 +8,31 @@
 > this file is the one-line history. **Where we are now:** [`STATUS.md`](STATUS.md).
 
 ---
-## 2026-12-06 - feat(face): EYES back to the ROBOT-ASSISTANT look — flat solid-cyan glow discs (no pupil / gradient / glint), cyan mouth bar (v1.26.0)
+## 2026-12-06 - tools: NEW "Face Sprite Studio" web lab (tools/sprite_lab) — zero-firmware face-art iteration
+
+Source change -> **tools-only** (no firmware change, no version bump): a new
+local web studio mirroring `tools/tts_blazor` for iterating on the EYES face
+art before touching `src/face_sprite.cpp`.
+
+Why: the face art went v1.24 flat → v1.25 glossy → v1.26 flat through three
+firmware rebuilds to find a taste. The lab makes that loop zero-firmware:
+render every mood + a blink live with the EXACT firmware math (C# port of
+`FaceSprite::poseFor()` / `drawEye()`), A/B the past looks as presets or mix
+new ones with toggles (flat vs gradient, pupil, glint, colours, roundness,
+eye separation, v1.25 glossy → v1.26 flat), compare against the git-ignored
+`docs/face*.png` reference (served locally, blended overlay), and **export
+the paste-ready C++ constants** so the chosen direction ports 1:1.
+
+- `tools/sprite_lab/` — .NET 10 minimal-API server (`FaceSpriteLab`) + one
+  static `wwwroot/index.html` (Studio / Compare / Contact sheet / Export /
+  decision-log tabs), published to `publish/`, port **5180**.
+  Run: `tools/sprite_lab/run_sprite_lab.cmd` (publishes + serves; keep the
+  window open); stop: `stop_sprite_lab.cmd`.
+- Endpoints: `/api/presets` (6 A/B directions), `/api/render` (mood + openPct
+  or TALK amp), `/api/contact` (6-mood sheet), `/api/blink` (loop), `/api/export`
+  (C++ block + art JSON), `/api/reference` (docs/face*.png), `/api/health`.
+- The renderer is a faithful port (same pose table, eyelid, AA band) — the
+  flashed result matches the preview.
 
 Source change -> version MINOR **1.25.0 -> 1.26.0** (user-visible: the avatar's
 eyes + mouth changed look).

@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Face Sprite Studio</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<style>
+  :root { color-scheme: dark; --bg:#0f1220; --card:#1a1f33; --card2:#222843; --line:#2e3658; --txt:#e8eaf2; --dim:#9aa3c7; --acc:#5ee6a8; --red:#ff6b6b; --amber:#ffd166; --cyan:#2eeffa; }
+  * { box-sizing: border-box; }
+  html, body { background: var(--bg); color: var(--txt); margin: 0; }
+  body { font: 14px/1.5 system-ui, Segoe UI, Roboto, Arial, sans-serif; }
+  a { color: var(--acc); }
+  .lab { max-width: 1340px; margin: 0 auto; padding: 16px 20px; }
+  .lab header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+  .lab h1 { font-size: 19px; margin: 0; }
+  .lab .sub { color: var(--dim); font-size: 12px; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+  .tabs button { padding: 5px 14px; border-radius: 8px; font-size: 13px; background: var(--card2); color: var(--txt); border: 1px solid var(--line); cursor: pointer; font: inherit; }
+  .tabs button.active { border-color: var(--acc); color: var(--acc); background: rgba(94,230,168,.08); }
+  .tabpane { display: none; }
+  .tabpane.active { display: block; }
+  .lab .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .lab .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--dim); margin: 0 0 10px; }
+  .lab .grid { display: grid; grid-template-columns: 1.15fr .85fr; gap: 16px; }
+  @media (max-width: 1020px) { .lab .grid { grid-template-columns: 1fr; } }
+  .lab label { display: block; margin: 10px 0 4px; color: var(--dim); font-size: 12px; }
+  .lab select, .lab textarea { width: 100%; background: var(--card2); color: var(--txt); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit; }
+  .lab textarea { min-height: 120px; resize: vertical; font-family: Consolas, 'Cascadia Mono', monospace; font-size: 12px; }
+  .lab input[type=range] { width: 100%; accent-color: var(--acc); }
+  .lab input[type=color] { width: 100%; height: 34px; background: var(--card2); border: 1px solid var(--line); border-radius: 8px; padding: 2px; cursor: pointer; }
+  .lab .val { color: var(--cyan); font-size: 12px; }
+  .lab .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; }
+  .lab .row > div { flex: 1; min-width: 120px; }
+  .lab .row3 > div { flex: 1 1 30%; min-width: 132px; }
+  .lab .row-check { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+  .lab .row-check input { width: auto; }
+  .lab .row-check label { margin: 0; }
+  .lab button { background: var(--card2); color: var(--txt); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; cursor: pointer; font: inherit; }
+  .lab button:hover, .lab button.active { border-color: var(--acc); color: var(--acc); }
+  .lab button.primary { background: #2f6f4f; border-color: #3c9a6b; font-weight: 600; color: #fff; }
+  .lab button.warn { border-color: var(--amber); color: var(--amber); }
+  .lab .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .lab .chips button { padding: 4px 12px; font-size: 12px; border-radius: 99px; }
+  .lab .chips button.active { border-color: var(--acc); color: var(--acc); background: rgba(94,230,168,.08); }
+  .lab .note { font-size: 12px; color: var(--dim); background: var(--card2); border-left: 3px solid var(--acc); padding: 8px 12px; border-radius: 6px; margin-top: 12px; }
+  .lab .status { min-height: 20px; margin-top: 10px; font-size: 13px; color: var(--dim); white-space: pre-wrap; }
+  .lab .status.ok { color: var(--acc); }
+  .lab .status.err { color: var(--red); }
+  .lab .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .lab .muted { color: var(--dim); font-size: 12px; }
+  .px { image-rendering: pixelated; border: 1px solid var(--line); border-radius: 8px; background: #000; }
+  .pxwrap { text-align: center; }
+  #cPrev { width: 480px; height: 352px; max-width: 100%; }
+  .moods { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+  .moods .m { cursor: pointer; text-align: center; }
+  .moods .m canvas { width: 176px; height: 129px; border: 1px solid var(--line); border-radius: 8px; display: block; background: #000; }
+  .moods .m.active canvas { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); }
+  .moods .m span { font-size: 11px; color: var(--dim); }
+  .moods .m.active span { color: var(--acc); }
+  #cSheet { width: 100%; height: auto; }
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 860px) { .compare { grid-template-columns: 1fr; } }
+  .compare canvas, .compare img { width: 100%; border: 1px solid var(--line); border-radius: 8px; background: #000; }
+  .logline { border-bottom: 1px dashed var(--line); padding: 6px 0; font-size: 12px; }
+  .logline .t { color: var(--dim); }
+  #conn-banner { display: none; position: fixed; bottom: 0; left: 0; right: 0; z-index: 9999; background: #7a1f1f; color: #fff; text-align: center; padding: 6px 10px; font: 13px/1.4 system-ui; }
+</style>
+</head>
+<body>
+<div class="lab" id="app">
+  <header>
+    <h1>Face Sprite Studio</h1>
+    <span class="sub">Port of <code>src/face_sprite.cpp</code> — render every mood, A/B art directions, compare with <code>docs/face*.png</code>, export C++ constants.</span>
+    <span class="chips" style="margin:0 0 0 auto"><span class="chip" id="conn">connecting…</span></span>
+  </header>
+
+  <nav class="tabs">
+    <button id="tab-studio" class="active" onclick="setTab('studio')">Studio</button>
+    <button id="tab-compare" onclick="setTab('compare')">Compare with reference</button>
+    <button id="tab-sheet" onclick="setTab('sheet')">Contact sheet</button>
+    <button id="tab-export" onclick="setTab('export')">Export / decision</button>
+  </nav>
+
+  <!-- ============================ STUDIO ============================ -->
+  <section id="pane-studio" class="tabpane active">
+    <div class="chips" id="presetChips" style="margin-bottom:12px"></div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Live preview</h2>
+        <div class="pxwrap"><canvas id="cPrev" class="px" width="240" height="176"></canvas></div>
+        <div class="row" style="margin-top:12px">
+          <div style="flex:0 0 auto"><button id="btnPlay" class="primary" onclick="togglePlay()">▶ Play blink</button></div>
+          <div style="flex:0 0 auto"><button id="btnSnap" onclick="snapPreview()">📸 Snapshot → Compare</button></div>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <div>
+            <label>Eye openness (0..100) <span class="val" id="vOpen">100</span></label>
+            <input id="sOpen" type="range" min="0" max="100" value="100" oninput="onOpen(this.value)">
+          </div>
+          <div style="flex:0 0 auto; min-width:180px">
+            <label>Mood</label>
+            <select id="selMood" onchange="onMood(this.value)">
+              <option value="Calm">IDLE · calm round</option>
+              <option value="Alert">LISTEN · wide</option>
+              <option value="Think">THINK · half-lid squint</option>
+              <option value="TalkQuiet">SPEAK · quiet (amp 0)</option>
+              <option value="TalkOpen">SPEAK · open (amp 100)</option>
+              <option value="Sad">ERROR · sad droop</option>
+            </select>
+          </div>
+        </div>
+        <div class="status" id="stPreview">idle</div>
+
+        <h2 style="margin-top:16px">Mood strip (pose defaults — click to inspect)</h2>
+        <div class="moods" id="moods"></div>
+      </div>
+      <div class="card">
+        <h2>Art parameters <span class="muted" id="presetName">custom</span></h2>
+
+        <div class="row-check"><input id="chkFlat" type="checkbox" checked><label for="chkFlat">Flat fill (v1.26 solid disc) — <b>off</b> = radial gradient (v1.25)</label></div>
+        <div class="row-check"><input id="chkPupil" type="checkbox"><label for="chkPupil">Defined pupil</label></div>
+        <div class="row-check"><input id="chkGlint" type="checkbox"><label for="chkGlint">Specular glint</label></div>
+        <div class="row-check"><input id="chkLid" type="checkbox" checked><label for="chkLid">Eyelid (blink / squint / droop)</label></div>
+        <div class="row-check"><input id="chkMouth" type="checkbox" checked><label for="chkMouth">Mouth bar</label></div>
+
+        <div class="row3">
+          <div><label>Eye radius <span class="val" id="vIris">36</span> px</label><input id="sIris" type="range" min="24" max="56" value="36" oninput="onSlider('iris')"></div>
+          <div><label>Eye separation <span class="val" id="vSep">120</span> px</label><input id="sSep" type="range" min="80" max="160" step="2" value="120" oninput="onSlider('sep')"></div>
+          <div><label>Roundness <span class="val" id="vSquash">100</span> %</label><input id="sSquash" type="range" min="50" max="150" step="5" value="100" oninput="onSlider('squash')"></div>
+          <div><label>Pupil size <span class="val" id="vPupil">100</span> %</label><input id="sPupil" type="range" min="50" max="150" step="5" value="100" oninput="onSlider('pupil')"></div>
+          <div><label>Glint size <span class="val" id="vGlint">100</span> %</label><input id="sGlint" type="range" min="50" max="200" step="5" value="100" oninput="onSlider('glint')"></div>
+          <div style="flex:1 1 40%"><label>Mouth open <span class="val" id="vMouth">100</span> (TALK only)</label><input id="sMouth" type="range" min="0" max="100" value="100" oninput="onSlider('mouth')"></div>
+        </div>
+
+        <div class="row3" style="margin-top:6px">
+          <div><label>Flat fill / rim</label><input id="cRim" type="color" value="#2cecfa" oninput="onSlider('rim')"></div>
+          <div><label>Gradient centre</label><input id="cCentre" type="color" value="#84d6ff" oninput="onSlider('centre')"></div>
+          <div><label>Pupil</label><input id="cPupil" type="color" value="#08143e" oninput="onSlider('pupilCol')"></div>
+          <div><label>Glint</label><input id="cGlint" type="color" value="#ecfaff" oninput="onSlider('glintCol')"></div>
+          <div><label>Eyelid</label><input id="cLid" type="color" value="#000000" oninput="onSlider('lid')"></div>
+          <div><label>Background</label><input id="cBg" type="color" value="#000000" oninput="onSlider('bg')"></div>
+          <div><label>Mouth bar</label><input id="cMouth" type="color" value="#2cecfa" oninput="onSlider('mouthCol')"></div>
+        </div>
+
+        <div class="actions">
+          <button onclick="copyParamsJson()">Copy params JSON</button>
+          <button onclick="addToLog()">+ Add to decision log</button>
+          <button class="warn" onclick="resetArt()">↺ Reset v1.26 flat</button>
+        </div>
+        <div class="note">Same math as the firmware (<code>src/face_sprite.cpp</code> drawEye <b>+</b> poseFor). Like a look → <b>Export / decision</b> tab → paste the C++ constants into the firmware.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========================= COMPARE ========================= -->
+  <section id="pane-compare" class="tabpane">
+    <div class="card">
+      <h2>Compare with the reference photo</h2>
+      <div class="row">
+        <div>
+          <label>Git-ignored reference in <code>docs/</code></label>
+          <select id="selRef" onchange="loadRef()"></select>
+        </div>
+        <div style="flex:0 0 auto; min-width:240px">
+          <label>Overlay opacity (preview over reference) <span class="val" id="vOpa">50</span>%</label>
+          <input id="sOpa" type="range" min="0" max="100" value="50" oninput="onOpa(this.value)">
+        </div>
+        <div style="flex:0 0 auto"><button onclick="snapPreview()">📸 Re-snapshot current preview</button></div>
+      </div>
+      <div class="compare" style="margin-top:12px">
+        <div>
+          <div class="muted" style="margin-bottom:6px">Reference (docs/face*.png, auto-fit)</div>
+          <img id="refImg" alt="reference" style="display:none">
+          <div class="status" id="stRef"></div>
+        </div>
+        <div>
+          <div class="muted" style="margin-bottom:6px">Your art (snapshot of the live preview) blended over the reference</div>
+          <canvas id="cOver" width="240" height="176" class="px"></canvas>
+        </div>
+      </div>
+      <div class="note">The reference photo is scaled to the canvas height (176px) and kept at its own aspect; the preview canvas is stretched over it only as a rough positional guide (the real display is 240×176 with the eyes near the centre).</div>
+    </div>
+  </section>
+
+  <!-- ========================= CONTACT SHEET ========================= -->
+  <section id="pane-sheet" class="tabpane">
+    <div class="card">
+      <h2>Contact sheet — all six mood frames</h2>
+      <div class="actions">
+        <button class="primary" onclick="renderSheet()">Render contact sheet</button>
+        <button onclick="downloadSheetPng()">⬇ Download PNG</button>
+      </div>
+      <div class="pxwrap" style="margin-top:12px"><canvas id="cSheet" class="px" width="720" height="352"></canvas></div>
+      <div class="status" id="stSheet"></div>
+      <div class="note">Order: IDLE · LISTEN · THINK · SPEAK (amp 0) · SPEAK (amp 100) · ERROR. Same pose table as the firmware.</div>
+    </div>
+  </section>
+
+  <!-- ========================= EXPORT ========================= -->
+  <section id="pane-export" class="tabpane">
+    <div class="grid">
+      <div class="card">
+        <h2>C++ export — paste into the firmware</h2>
+        <div class="row">
+          <div><label>Art name</label><input id="artName" type="text" value="v1.26 flat (lab)"></div>
+          <div style="flex:0 0 auto"><button class="primary" onclick="genExport()">Generate</button></div>
+        </div>
+        <textarea id="taCpp" rows="16" readonly placeholder="…the C++ constants appear here after Generate"></textarea>
+        <div class="actions">
+          <button onclick="copyId('taCpp')">Copy C++</button>
+          <button onclick="downloadCpp()">⬇ Download .cpp.txt</button>
+        </div>
+        <div class="status" id="stExport"></div>
+        <div class="note">Targets: <code>src/face_sprite.cpp</code> drawEye constants, <code>src/main.cpp</code> kMouthCol / EYE_IRIS_R / eye centres. The lab and the firmware share the exact <code>poseFor</code> mega-table, so the look transfers 1:1.</div>
+      </div>
+
+      <div class="card">
+        <h2>Decision log</h2>
+        <div class="actions">
+          <button onclick="addToLog()">+ Save current art to log</button>
+          <button onclick="downloadLog()">⬇ Download decisions.json</button>
+          <button class="warn" onclick="clearLog()">Clear log</button>
+        </div>
+        <div id="logList" style="max-height:260px; overflow:auto; margin-top:8px"></div>
+        <textarea id="taJson" rows="6" readonly placeholder="…current art JSON appears here / after Generate"></textarea>
+        <div class="actions">
+          <button onclick="copyId('taJson')">Copy art JSON</button>
+        </div>
+        <div class="note">Stored in this browser (localStorage). Each entry = the exact art JSON of a direction you considered, so the flip-flop history is searchable and reversible.</div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div id="conn-banner">⏻ Server offline — re-run <code>tools/sprite_lab/run_sprite_lab.cmd</code> and refresh.</div>
+
+<script>
+'use strict';
+// ---------------- state ----------------
+const MOODS = ['Calm','Alert','Think','TalkQuiet','TalkOpen','Sad'];
+const M_LABEL = { Calm:'IDLE · calm round', Alert:'LISTEN · wide', Think:'THINK · half-lid squint', TalkQuiet:'SPEAK · quiet (amp 0)', TalkOpen:'SPEAK · open (amp 100)', Sad:'ERROR · sad droop' };
+function defaultArt(){ return { flatFill:true, pupil:false, glint:false, eyelid:true, mouthBar:true, irisR:36, eyeSep:120, squashFactor:100, pupilScale:100, glintScale:100, eyeCentre:{r:132,g:214,b:255}, eyeRim:{r:44,g:236,b:250}, pupilCol:{r:8,g:20,b:62}, glintCol:{r:236,g:250,b:255}, lid:{r:0,g:0,b:0}, background:{r:0,g:0,b:0}, mouthCol:{r:44,g:236,b:250} }; }
+const state = { art: defaultArt(), presetName:'v1.26 Flat (current)', mood:'Calm', open:100, amp:100, playing:false, blink:null, blinkIdx:0, last:0, raf:null, presetList:[], snap:null };
+const $ = id => document.getElementById(id);
+const hexOf = c => '#' + [c.r,c.g,c.b].map(v=>v.toString(16).padStart(2,'0')).join('');
+const rgbOf = h => ({ r:parseInt(h.slice(1,3),16), g:parseInt(h.slice(3,5),16), b:parseInt(h.slice(5,7),16) });
+async function postJson(url, body){ const r = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); if(!r.ok) throw new Error(url+' -> '+r.status); return r.json(); }
+function setStatus(id, txt, cls){ const el=$(id); el.textContent = txt; el.className = 'status' + (cls ? ' '+cls : ''); }
+function drawRgba(canvasId, b64, w, h){ const c=$(canvasId); const ctx=c.getContext('2d'); const bytes=Uint8Array.from(atob(b64), ch=>ch.charCodeAt(0)); const img=ctx.createImageData(w,h); img.data.set(bytes); ctx.putImageData(img,0,0); }
+
+// ---------------- form <-> art sync ----------------
+function intv(id){ return parseInt($(id).value,10); }
+function artFromUi(){
+  const a = state.art;
+  a.flatFill=$('chkFlat').checked; a.pupil=$('chkPupil').checked; a.glint=$('chkGlint').checked; a.eyelid=$('chkLid').checked; a.mouthBar=$('chkMouth').checked;
+  a.irisR=intv('sIris'); a.eyeSep=intv('sSep'); a.squashFactor=intv('sSquash'); a.pupilScale=intv('sPupil'); a.glintScale=intv('sGlint');
+  a.eyeRim=rgbOf($('cRim').value); a.eyeCentre=rgbOf($('cCentre').value); a.pupilCol=rgbOf($('cPupil').value); a.glintCol=rgbOf($('cGlint').value); a.lid=rgbOf($('cLid').value); a.background=rgbOf($('cBg').value); a.mouthCol=rgbOf($('cMouth').value);
+  return a;
+}
+function uiFromArt(a){
+  $('chkFlat').checked=a.flatFill; $('chkPupil').checked=a.pupil; $('chkGlint').checked=a.glint; $('chkLid').checked=a.eyelid; $('chkMouth').checked=a.mouthBar;
+  $('sIris').value=a.irisR; $('vIris').textContent=a.irisR;
+  $('sSep').value=a.eyeSep; $('vSep').textContent=a.eyeSep;
+  $('sSquash').value=a.squashFactor; $('vSquash').textContent=a.squashFactor;
+  $('sPupil').value=a.pupilScale; $('vPupil').textContent=a.pupilScale;
+  $('sGlint').value=a.glintScale; $('vGlint').textContent=a.glintScale;
+  $('cRim').value=hexOf(a.eyeRim); $('cCentre').value=hexOf(a.eyeCentre); $('cPupil').value=hexOf(a.pupilCol); $('cGlint').value=hexOf(a.glintCol); $('cLid').value=hexOf(a.lid); $('cBg').value=hexOf(a.background); $('cMouth').value=hexOf(a.mouthCol);
+  $('presetName').textContent = state.presetName;
+}
+// ---------------- presets ----------------
+async function loadPresets(){
+  state.presetList = await (await fetch('/api/presets')).json();
+  const chips = $('presetChips');
+  chips.innerHTML = state.presetList.map((p,i)=>`<button data-p="${i}">${p.name}</button>`).join('') + `<button data-p="-1">custom</button>`;
+  chips.querySelectorAll('button').forEach(b=>b.onclick=()=>pickPreset(parseInt(b.dataset.p,10)));
+  updatePresetActive();
+}
+function pickPreset(i){
+  stopPlay();
+  if(i>=0 && state.presetList[i]){ state.art = JSON.parse(JSON.stringify(state.presetList[i].art)); state.presetName = state.presetList[i].name; }
+  uiFromArt(state.art); updatePresetActive(); refresh();
+}
+function updatePresetActive(){
+  const cur = JSON.stringify(state.art);
+  const idx = state.presetList.findIndex(p => JSON.stringify(p.art)===cur);
+  document.querySelectorAll('#presetChips button').forEach(b=>b.classList.toggle('active', parseInt(b.dataset.p,10)===idx));
+}
+
+// ---------------- render ----------------
+let renderSeq = 0;
+async function renderCurrent(){
+  const seq = ++renderSeq;
+  const body = { art: state.art, mood: state.mood };
+  if(state.mood==='TalkQuiet' || state.mood==='TalkOpen') body.amp = state.amp;
+  else body.openPct = state.open;
+  try{
+    const d = await postJson('/api/render', body);
+    if(seq!==renderSeq) return;
+    drawRgba('cPrev', d.rgba, d.w, d.h);
+    setStatus('stPreview', `${state.presetName} · ${M_LABEL[state.mood]} · open ${d.openPct}%`, 'ok');
+  }catch(e){ if(seq===renderSeq) setStatus('stPreview','render failed: '+e.message,'err'); }
+}
+async function refreshMoods(){
+  for(const m of MOODS){
+    try{ const d = await postJson('/api/render',{art:state.art, mood:m}); drawRgba('thumb-'+m, d.rgba, d.w, d.h); }catch(e){}
+  }
+}
+function buildMoodStrip(){
+  const wrap = $('moods');
+  wrap.innerHTML = MOODS.map(m => `<div class="m${m===state.mood?' active':''}" data-m="${m}" onclick="onMood('${m}')"><canvas id="thumb-${m}" width="240" height="176" class="px"></canvas><span>${M_LABEL[m]}</span></div>`).join('');
+}
+function onMood(v){
+  stopPlay(); state.mood = v; $('selMood').value = v;
+  document.querySelectorAll('#moods .m').forEach(el=>el.classList.toggle('active', el.dataset.m===v));
+  renderCurrent();
+}
+function onOpen(v){
+  stopPlay(); state.open = +v; $('vOpen').textContent = v; renderCurrent();
+}
+function onSlider(kind){
+  artFromUi();
+  const pairs = { iris:['vIris','sIris'], sep:['vSep','sSep'], squash:['vSquash','sSquash'], pupil:['vPupil','sPupil'], glint:['vGlint','sGlint'], mouth:['vMouth','sMouth'] };
+  if(pairs[kind]) $(pairs[kind][0]).textContent = $(pairs[kind][1]).value;
+  if(kind==='mouth'){ state.amp = +$('sMouth').value; }
+  updatePresetActive(); renderCurrent();
+}
+function refresh(){ artFromUi(); renderCurrent(); }
+
+// ---------------- blink ----------------
+function stopPlay(){
+  if(state.playing){ state.playing=false; cancelAnimationFrame(state.raf); $('btnPlay').textContent='▶ Play blink'; }
+}
+function togglePlay(){
+  if(state.playing){ stopPlay(); return; }
+  state.playing = true; $('btnPlay').textContent = '⏸ Pause blink';
+  state.blink = null;
+  postJson('/api/blink', { art: state.art, mood: state.mood })
+    .then(d => { state.blink = d.frames; state.blinkIdx = 0; state.last = 0; state.raf = requestAnimationFrame(tick); })
+    .catch(e => { state.playing=false; $('btnPlay').textContent='▶ Play blink'; setStatus('stPreview','blink load failed: '+e.message,'err'); });
+}
+function tick(ts){
+  if(!state.playing || !state.blink){ state.raf=requestAnimationFrame(tick); return; }
+  const step = 1000/24;
+  if(ts - state.last >= step){
+    state.last = ts;
+    state.blinkIdx = (state.blinkIdx+1) % state.blink.length;
+    const f = state.blink[state.blinkIdx];
+    drawRgba('cPrev', f.rgba, 240, 176);
+    $('vOpen').textContent = f.openPct; $('sOpen').value = f.openPct;
+    setStatus('stPreview', `${state.presetName} · ${M_LABEL[state.mood]} · blink ${state.blinkIdx+1}/${state.blink.length} · open ${f.openPct}%`);
+  }
+  state.raf = requestAnimationFrame(tick);
+}
+// ---------------- compare with reference ----------------
+function snapPreview(){
+  const dst = $('cOver'), dctx = dst.getContext('2d');
+  dctx.drawImage($('cPrev'), 0, 0);
+  state.snap = true;
+  redrawOverlay();
+}
+async function loadRef(){
+  try{
+    const data = await (await fetch('/api/reference')).json();
+    const sel = $('selRef');
+    sel.innerHTML = '<option value="">— no reference —</option>' + data.files.map(f=>`<option value="${f}">${f}</option>`).join('');
+    if(data.files.length===0){ setStatus('stRef','no docs/face*.png found (git-ignored reference)','ok'); }
+    sel.onchange = () => { const f = sel.value; $('refImg').style.display = f? 'block':'none'; if(!f){ setStatus('stRef','no reference selected','ok'); redrawOverlay(); return; }
+      $('refImg').onload = () => { setStatus('stRef','reference loaded','ok'); redrawOverlay(); };
+      $('refImg').onerror = () => setStatus('stRef','failed to load '+f,'err');
+      $('refImg').src = '/api/reference?file=' + encodeURIComponent(f);
+    };
+    if(sel.options.length>1) sel.value = data.files[0], sel.dispatchEvent(new Event('change'));
+  }catch(e){ setStatus('stRef','reference fetch failed: '+e.message,'err'); }
+}
+function onOpa(v){ $('vOpa').textContent = v; redrawOverlay(); }
+function redrawOverlay(){
+  const dctx = $('cOver').getContext('2d');
+  dctx.fillStyle = '#000'; dctx.fillRect(0,0,240,176);
+  const img = $('refImg');
+  if(img.complete && img.naturalWidth>0){
+    const asp = img.naturalWidth / img.naturalHeight;
+    dctx.globalAlpha = 1;
+    let dw = 176 * asp; if(dw>240) dw = 240;
+    dctx.drawImage(img, (240-dw)/2, (176-176)/2, dw, 176);
+  }
+  dctx.globalAlpha = parseInt($('sOpa').value,10)/100;
+  dctx.drawImage($('cPrev'), 0, 0, 240, 176);
+  dctx.globalAlpha = 1;
+}
+
+// ---------------- contact sheet ----------------
+async function renderSheet(){
+  setStatus('stSheet','rendering…','');
+  try{
+    const d = await postJson('/api/contact', { art: state.art });
+    drawRgba('cSheet', d.rgba, d.w, d.h);
+    setStatus('stSheet','contact sheet rendered (720×352)','ok');
+  }catch(e){ setStatus('stSheet','contact failed: '+e.message,'err'); }
+}
+function downloadPng(canvasId, name){
+  const c = $(canvasId);
+  const a = document.createElement('a');
+  a.href = c.toDataURL('image/png'); a.download = name; a.click();
+}
+function downloadSheetPng(){ downloadPng('cSheet', 'face_sprite_sheet.png'); }
+
+// ---------------- export / decisions ----------------
+async function genExport(){
+  const name = $('artName').value || 'custom';
+  try{
+    const d = await postJson('/api/export', { art: state.art, name });
+    $('taCpp').value = d.cpp; $('taJson').value = d.json;
+    setStatus('stExport','export generated — paste the C++ block into the firmware','ok');
+  }catch(e){ setStatus('stExport','export failed: '+e.message,'err'); }
+}
+function copyId(id){ navigator.clipboard.writeText($(id).value); }
+function copyParamsJson(){ $('taJson').value = JSON.stringify(state.art); copyId('taJson'); }
+function downloadCpp(){ downloadText('face_sprite_art.cpp.txt', $('taCpp').value); }
+function downloadText(name, text){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], {type:'text/plain'}));
+  a.download = name; a.click();
+}
+
+const LOG_KEY = 'faceSpriteLabDecisions';
+function readLog(){ try{ return JSON.parse(localStorage.getItem(LOG_KEY)||'[]'); }catch(e){ return []; } }
+function writeLog(list){ localStorage.setItem(LOG_KEY, JSON.stringify(list)); renderLog(); }
+function renderLog(){
+  const list = readLog();
+  $('logList').innerHTML = list.length===0
+    ? '<div class="muted">No decisions saved yet — tune the art, then “+ Add to decision log”.</div>'
+    : list.slice().reverse().map((e,i)=>`<div class="logline"><span class="t">${e.ts}</span> <b>${e.name}</b><br><span class="muted">${JSON.stringify(e.art).slice(0,160)}…</span></div>`).join('');
+}
+function addToLog(){
+  const list = readLog();
+  list.push({ ts: new Date().toISOString(), name: state.presetName, art: JSON.parse(JSON.stringify(state.art)) });
+  writeLog(list);
+  setStatus('stExport', `saved “${state.presetName}” to the decision log (${list.length} entries)`,'ok');
+}
+function downloadLog(){ downloadText('face_sprite_decisions.json', JSON.stringify(readLog(), null, 2)); }
+function clearLog(){ if(confirm('Clear the saved decision log?')){ writeLog([]); } }
+
+function resetArt(){
+  stopPlay();
+  state.art = defaultArt(); state.presetName = 'v1.26 Flat (current)';
+  uiFromArt(state.art); refresh(); refreshMoods(); updatePresetActive();
+}
+
+// ---------------- tabs ----------------
+function setTab(name){
+  ['studio','compare','sheet','export'].forEach(t=>{
+    $('tab-'+t).classList.toggle('active', t===name);
+    $('pane-'+t).classList.toggle('active', t===name);
+  });
+}
+
+// ---------------- init / heartbeat ----------------
+async function hb(){
+  try{ const r = await fetch('/api/health'); if(!r.ok) throw 0;
+    $('conn').textContent = '● server online'; document.getElementById('conn-banner').style.display='none'; }
+  catch(e){ $('conn').textContent = '○ server offline'; document.getElementById('conn-banner').style.display='block'; }
+}
+function init(){
+  hb(); setInterval(hb, 5000);
+  loadPresets();
+  buildMoodStrip();
+  uiFromArt(state.art);
+  renderCurrent().then(loadRef);
+  refreshMoods();
+  renderLog();
+}
+init();
+</script>
+</body>
+</html>
+
+
+
+
+
+
