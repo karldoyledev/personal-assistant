@@ -9,6 +9,24 @@
 
 
 
+## 2026-12-06 - fix: THINK eyes tiny bottom sliver + idle mouth aligned with Think (v1.35.0)
+
+Source change -> version MINOR **1.34.0 -> 1.35.0** (user-visible behaviour change: THINK mood removes a much smaller bottom sliver; idle mouth aligned vertically with Think mouth).
+
+Symptom / context: user reports THINK mood "cuts way too much off the eyes" — wants only a small piece off the bottom, not a huge amount. Also the idle mouth looks odd and should sit at the same y as the Think mouth so they share start/endpoints.
+
+Root cause: THINK used openPct=90 (10% covered — too much) and idle mouth arc was at H/2+38 while Think bar was at H/2+40.
+
+Fix / change:
+- **`src/face_sprite.{h,cpp}`** — THINK now uses openPct=98 (2% covered), squash=98 (barely narrowed), lidDir=1 (bottom cover), gaze up-right.
+- **`tools/sprite_lab/FaceSpriteLab/Art/ArtPose.cs`** — same THINK values ported to studio.
+- **`tools/sprite_lab/FaceSpriteLab/Art/FaceRenderer.cs`** — Calm arc mouth y changed H/2+38 → H/2+40 (same as Think bar).
+- **`src/face_preset.cpp`** — kDefaultSettings calmY changed 36 → 40 to match thinkY.
+- **`src/version.h`**: 1.34.0 -> 1.35.0 (MINOR). docs/CHANGELOG.md + STATUS.md updated.
+
+Verification: `pio test -e native` face suites; `pio run` SUCCESS; `tools/test_native_san.ps1` (ASan+UBSan).
+
+---
 ## 2026-12-06 - fix: SAD/ANGRY frown mouth sits lower at same y as Calm smile (v1.34.0)
 
 Source change -> version MINOR **1.33.0 -> 1.34.0** (user-visible behaviour change: SAD and ANGRY frown mouths moved down to the same y-position as the Calm smile).

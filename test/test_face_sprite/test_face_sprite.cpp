@@ -47,8 +47,8 @@ void test_pose_alert_wide_big_pupil(void) {
 
 void test_pose_think_squints(void) {
   FaceSprite::Params g = FaceSprite::poseFor(mk(FACE_THINK, 100, 2, -2, 8), 10, 20, 50, 20, 16);
-  TEST_ASSERT_EQUAL_INT(95, g.squash);
-  TEST_ASSERT_EQUAL_INT(90, g.openPct);       // only a small sliver covered
+  TEST_ASSERT_EQUAL_INT(98, g.squash);
+  TEST_ASSERT_EQUAL_INT(98, g.openPct);       // tiny sliver covered (2%)
   TEST_ASSERT_EQUAL_INT(1, g.lidDir);         // cover from the BOTTOM (thinking)
   TEST_ASSERT(g.gazeX > 0 && g.gazeY < 0);    // looks up-right
 }

@@ -47,7 +47,7 @@ void test_defaults_kawaii(void) {
 
   TEST_ASSERT_EQUAL(38, FacePreset::kDefaultSettings.calmW);   // v1.30.0 smaller cuter semi-circle smile
   TEST_ASSERT_EQUAL(20, FacePreset::kDefaultSettings.calmH);
-  TEST_ASSERT_EQUAL(36, FacePreset::kDefaultSettings.calmY);
+  TEST_ASSERT_EQUAL(40, FacePreset::kDefaultSettings.calmY);   // same y as Think mouth
   TEST_ASSERT_EQUAL(54, FacePreset::kDefaultSettings.happyW);  // v1.30.0 smaller delighted semi-circle smile
   TEST_ASSERT_EQUAL(28, FacePreset::kDefaultSettings.happyH);
   TEST_ASSERT_EQUAL(20, FacePreset::kDefaultSettings.happyY);

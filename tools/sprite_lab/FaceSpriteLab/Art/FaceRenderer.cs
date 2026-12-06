@@ -232,7 +232,7 @@ public static class FaceRenderer
         switch (mood)
         {
             // canvas y = (FACE_CY + screenOffset) - 32 = H/2 + screenOffset  (H/2 == FACE_CY-32)
-            case Mood.Calm:      Arc(38, 20, H / 2 + 38, frown: false, thick: 3); break; // smaller, cuter semi-circle smile
+            case Mood.Calm:      Arc(38, 20, H / 2 + 40, frown: false, thick: 3); break; // smaller, cuter semi-circle smile (same y as Think)
             case Mood.Happy:     Arc(54, 28, H / 2 + 22, frown: false, thick: 5); break; // smaller delighted semi-circle smile
             case Mood.Alert:     Bar(44, 12, H / 2 + 36); break;
             case Mood.Surprised: Cir(22, H / 2 + 34); break;

@@ -69,9 +69,9 @@ Params poseFor(const FaceParams& p,
       g.squash = 125;  g.pupilPct = 50;  gx = 0;  gy = 0;
       g.browLift = 6;  g.browCurve = 18;  // attentive, slightly raised arches
       break;
-    case FACE_THINK:                     // thinking: look up, small bit of bottom removed
-      g.openPct = 90;                    // only a small sliver covered
-      g.squash = 95;                     // slightly narrowed
+    case FACE_THINK:                     // thinking: look up, tiny bottom sliver removed
+      g.openPct = 98;                    // tiny sliver covered (2%)
+      g.squash = 98;                     // barely narrowed
       g.pupilPct = 30;
       g.lidDir = 1;                      // cover from the BOTTOM, not the top
       g.browLift = 10; g.browCurve = 6;  // lowered, concentrating
