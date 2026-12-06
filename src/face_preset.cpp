@@ -102,7 +102,7 @@ const Settings kDefaultSettings = {
   38, 6, 40, 4,        // think  (bar w,h,y,r)
   48, 6, 40, 4, 30,    // talk   (bar w,hBase,y,r,hAmp)
   30, 4, 42, 2,        // sleepy (bar w,h,y,r)
-  64, 64, 12,          // sad    (arc w,h,y)
+  64, 64, 36,          // sad    (arc w,h,y) — same y as Calm smile so the frown sits lower
   18,                  // breathSmileScale
   30,                  // talkAmpScale
 };

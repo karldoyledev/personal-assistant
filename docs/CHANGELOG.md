@@ -9,6 +9,22 @@
 
 
 
+## 2026-12-06 - fix: SAD/ANGRY frown mouth sits lower at same y as Calm smile (v1.34.0)
+
+Source change -> version MINOR **1.33.0 -> 1.34.0** (user-visible behaviour change: SAD and ANGRY frown mouths moved down to the same y-position as the Calm smile).
+
+Symptom / context: in the Face Sprite Studio, the SAD (droop) and ANGRY frown mouths were rendered at y = H/2 + 12 ("in the middle of the eyes") while the Calm smile is at y = H/2 + 38 — so the frowns sat too high and looked disconnected from the face.
+
+Root cause: the studio's `DrawMouth` used `H/2 + 12` for the default frown case (shared by Sad/Angry), and firmware `kDefaultSettings` shipped `sadY=12` vs `calmY=36`.
+
+Fix / change:
+- **`tools/sprite_lab/FaceSpriteLab/Art/FaceRenderer.cs`** — separated Sad and Angry from the default frown case; all three now use `y = H/2 + 38` (same as Calm smile).
+- **`src/face_preset.cpp`** — `kDefaultSettings` `sadY` changed `12 -> 36` to match `calmY`, so Sad and Angry (which shares `sadY`) sit lower at the same area as the Calm smile.
+- **`src/version.h`**: 1.33.0 -> 1.34.0 (MINOR). docs/CHANGELOG.md + STATUS.md updated.
+
+Verification: `pio test -e native` face suites; `pio run` SUCCESS; `tools/test_native_san.ps1` (ASan+UBSan).
+
+---
 ## 2026-12-06 - feat: thinking face looks up, bottom sliver removed instead of top (v1.33.0)
 
 Source change -> version MINOR **1.32.0 -> 1.33.0** (user-visible behaviour change: the THINK mood now looks up and removes a small sliver from the bottom of each eye instead of covering the top, so it no longer reads as sleepy).

@@ -240,7 +240,9 @@ public static class FaceRenderer
             case Mood.TalkQuiet:
             case Mood.TalkOpen:  Bar(48, Math.Max(6, 6 + mouthOpen * 30 / 100), H / 2 + 40); break;
             case Mood.Sleepy:    Bar(30, 4, H / 2 + 42); break;
-            default:             Arc(64, 64, H / 2 + 12, frown: true, thick: 7); break;  // SAD frown
+            case Mood.Sad:       Arc(64, 64, H / 2 + 38, frown: true, thick: 7); break;  // SAD frown — same y as Calm smile
+            case Mood.Angry:     Arc(64, 64, H / 2 + 38, frown: true, thick: 7); break;  // Angry frown — same y as Calm smile
+            default:             Arc(64, 64, H / 2 + 38, frown: true, thick: 7); break;  // fallback frown — same y as Calm smile
         }
     }
 
