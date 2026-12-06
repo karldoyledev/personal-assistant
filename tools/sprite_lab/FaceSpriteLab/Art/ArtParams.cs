@@ -54,6 +54,9 @@ public struct Pose
     public int BrowCurve;  // -100..100, + = arch up at the middle
     public int BrowThick;  // px line thickness
     public bool BrowEnable;// false = no eyebrows
+    // (v1.33.0) eyelid direction — 0 = cover from the top (default, sleepy),
+    // 1 = cover from the bottom (thinking / looking up).
+    public int LidDir;
 }
 
 /// <summary>

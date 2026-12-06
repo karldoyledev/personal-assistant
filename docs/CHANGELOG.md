@@ -9,6 +9,22 @@
 
 
 
+## 2026-12-06 - feat: thinking face looks up, bottom sliver removed instead of top (v1.33.0)
+
+Source change -> version MINOR **1.32.0 -> 1.33.0** (user-visible behaviour change: the THINK mood now looks up and removes a small sliver from the bottom of each eye instead of covering the top, so it no longer reads as sleepy).
+
+Symptom / context: the THINK mood used `openPct <= 62` with top-lid coverage, which made the eyes look heavy-lidded/sleepy rather than thinking.
+
+Root cause: the eyelid always covered from the top of the eye, and THINK squinted heavily (openPct 62, squash 70).
+
+Fix / change:
+- **`src/face_sprite.{h,cpp}`** — new `Params.lidDir` (0 = cover from top default, 1 = cover from bottom). THINK now uses `lidDir = 1`, `openPct = 90`, `squash = 95`, and looks up-right (`gaze = (2, -3)`), so only a small bottom sliver is removed and the eyes look up.
+- **`tools/sprite_lab/`** — studio `PoseFor`/`DrawEye` ported identically (Pose.LidDir, DrawEye lidFromBottom).
+- **`src/version.h`**: 1.32.0 -> 1.33.0 (MINOR). docs/CHANGELOG.md + STATUS.md updated.
+
+Verification: `pio test -e native` face suites 48/48; `pio run` SUCCESS v1.33.0; `tools/test_native_san.ps1` (ASan+UBSan) 299/299.
+
+---
 ## 2026-12-06 - fix: eyebrows off by default + thinner mouth stroke to match studio (v1.32.0)
 
 Source change -> version MINOR **1.31.0 -> 1.32.0** (fix behaviour mismatch between the studio default and the flashed firmware).

@@ -60,6 +60,7 @@ public static class FaceRenderer
         float coveredFrom = (100 - pose.OpenPct) / 100f;
         float lidY = cy - ky + 2f * ky * coveredFrom;
         bool happyArch = pose.EyeStyle == 1;      // v1.27.0 HAPPY "^^"
+        bool lidFromBottom = pose.LidDir == 1;    // v1.33.0: cover from bottom (thinking)
 
         for (int py = y0; py <= y1; py++)
         {
@@ -89,7 +90,7 @@ public static class FaceRenderer
                     continue;
                 }
 
-                if (py < lidY) continue;                // covered by the eyelid
+                if (lidFromBottom ? py > lidY : py < lidY) continue;  // covered by the eyelid
 
                 float r, g2, b;
                 if (a.FlatFill)

@@ -45,6 +45,9 @@ struct Params {
   int   browCurve;     // -100..100  + = arch up at the middle (cheerful), - = frown curve
   int   browThick;     // brow line thickness in px
   bool  browEnable;    // false = no eyebrows at all
+  // (v1.33.0) eyelid direction — 0 = cover from the top (default, sleepy),
+  // 1 = cover from the bottom (thinking / looking up).
+  int   lidDir = 0;
 };
 
 // The frame picker: turn the pure face state into a concrete pose. Pure +

@@ -26,9 +26,9 @@ public static class ArtPose
             case Mood.Alert:                    // wide + big pupil + centred (listening)
                 p.Squash = 125; p.PupilPct = 50; gx = 0; gy = 0;
                 p.BrowLift = 6; p.BrowCurve = 18; break;  // attentive raised arches
-            case Mood.Think:                    // half-lid squint, small pupil, up-right
-                p.OpenPct = 62; p.Squash = 70; p.PupilPct = 30; gx = 2; gy = -2;
-                p.BrowLift = 10; p.BrowCurve = 6; break;  // lowered, concentrating
+            case Mood.Think:                    // thinking: look up, small bit of bottom removed
+                p.OpenPct = 90; p.Squash = 95; p.PupilPct = 30; gx = 2; gy = -3;
+                p.BrowLift = 10; p.BrowCurve = 6; p.LidDir = 1; break;  // lowered, concentrating; cover from bottom
             case Mood.TalkQuiet:                // opens with the voice (0 amplitude)
                 p.OpenPct = 72; p.Squash = 104; p.PupilPct = 40; gx = 0; gy = 1;
                 p.BrowLift = 8; p.BrowCurve = 10; break;

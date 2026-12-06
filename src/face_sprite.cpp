@@ -57,6 +57,7 @@ Params poseFor(const FaceParams& p,
   // (v1.29.0) eyebrows — base from the runtime design, then per-mood override.
   g.browEnable = design().browEnable;
   g.browLift   = design().browLift;
+  g.lidDir     = 0;   // default: cover from the top
   g.browSlant  = 0;   // + = inner brow lower (angry), - = inner brow up (sad)
   g.browCurve  = 12;  // + = arch up at the middle (cheerful)
   g.browThick  = 6;
@@ -68,10 +69,13 @@ Params poseFor(const FaceParams& p,
       g.squash = 125;  g.pupilPct = 50;  gx = 0;  gy = 0;
       g.browLift = 6;  g.browCurve = 18;  // attentive, slightly raised arches
       break;
-    case FACE_THINK:                     // thinking: half-lid squint, small pupil, up-right
-      if (g.openPct > 62) g.openPct = 62;
-      g.squash = 70;   g.pupilPct = 30;
-      g.browLift = 10; g.browCurve = 6;   // lowered, concentrating
+    case FACE_THINK:                     // thinking: look up, small bit of bottom removed
+      g.openPct = 90;                    // only a small sliver covered
+      g.squash = 95;                     // slightly narrowed
+      g.pupilPct = 30;
+      g.lidDir = 1;                      // cover from the BOTTOM, not the top
+      g.browLift = 10; g.browCurve = 6;  // lowered, concentrating
+      gx = 2;  gy = -3;                  // look up-right (thinking)
       break;
     case FACE_TALK: {                    // talking: eyes open wider with the voice
       const int mo = clamp(p.mouthOpenPct, 0, 100);
@@ -154,11 +158,14 @@ static void drawEye(uint16_t* buf, int W, int H, int cx, int cy, int eyeIndex,
   // stay in the pose API for the frame picker but are not drawn.
   const int er = design().eyeR, eg = design().eyeG, eb = design().eyeB;
 
-  // Eyelid: the top `coveredFrom`-fraction of the eye is painted black.
+  // Eyelid: the `coveredFrom`-fraction of the eye is painted black.
+  // lidDir == 0 (default): cover from the TOP  (sleepy / blink).
+  // lidDir == 1:         cover from the BOTTOM (thinking / looking up).
   // Skipped for the HAPPY arch (it is a *closed* eye expression).
   const float coveredFrom = (100 - g.openPct) / 100.0f;
   const float lidY = cy - ky + 2.0f * (float)ky * coveredFrom;
   const bool happyArch = (g.eyeStyle == 1);
+  const bool lidFromBottom = (g.lidDir == 1);
 
   for (int py = y0; py <= y1; ++py) {
     const float ny = (py - cy) * invY;
@@ -185,7 +192,7 @@ static void drawEye(uint16_t* buf, int W, int H, int cx, int cy, int eyeIndex,
         continue;
       }
 
-      if ((float)py < lidY) continue;                // covered by the eyelid
+      if (lidFromBottom ? ((float)py > lidY) : ((float)py < lidY)) continue;  // covered by the eyelid
 
       // Flat fill; only the soft rim fades toward the black screen.
       float r = er * covIris, g2 = eg * covIris, b = eb * covIris;
