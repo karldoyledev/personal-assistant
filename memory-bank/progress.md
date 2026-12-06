@@ -6,7 +6,7 @@
 
 ## Current snapshot (2026-12-06, END OF SESSION)
 - **Tests:** `pio test -e native` → **274/274 PASS** (22 host suites; art-shape canary now checks the one remaining sprite set: eyes 10); sanitizer gate `native_san` → **274/274** (clang ASan+UBSan).
-- **Build:** `pio run` → **SUCCESS v1.22.0 build 57** (RAM ~55.9% [-0.2 from the prune], Flash ~41.7%), **NOT flashed** (one COM owner; flash is the user's call).
+- **Build:** `pio run` → **SUCCESS v1.23.0 build 58** (RAM ~55.9%, Flash ~41.7%), **NOT flashed** (one COM owner; flash is the user's call).
 - **Avatar (face) = EYES only (v1.22.0, PRUNED from 3):** the user said "just
   concentrate on getting the default ...eyes (just blue eyes right and remove
   everything else)" → removed `dot` + `tamagotchi` (+ their art). The single
@@ -21,7 +21,7 @@
 ## What works (verified on hardware)
 - **Phase 1 (archived):** S1–S6 hw-verified (S7 unbuilt) · L1–L9 labs done → `docs/archive/`.
 - **Phase 2 — Models (routing):** ✅ DONE + HW-VERIFIED (v1.10.4 build 37; `model`/`ask`, tier switching, C1 STT failover chain).
-- **Phase 2 — Avatar (face):** ✅ BUILT v8 (v1.22.0: ONE skin = **eyes**, host-verified; dot/tamagotchi/retro/ring/anki/bmo/aibo all PRUNED) — **hw-verify the EYES skin pending** → `docs/ROADMAP-face.md`.
+- **Phase 2 — Avatar (face):** ✅ BUILT v9 (v1.23.0: ONE skin = **eyes** + a discreet top-left build-version tag, host-verified; dot/tamagotchi/retro/ring/anki/bmo/aibo all PRUNED) — **hw-verify the EYES skin pending** → `docs/ROADMAP-face.md`.
 - **Hardening — Track C COMPLETE:** A1–A3 + B1/B2 (v1.5.3/v1.5.4) · C1 (v1.9.0) · C2 (v1.10.0) · C3 (v1.11.0). Details → STATUS.md hardening table.
 
 ## What's left

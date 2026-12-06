@@ -8,6 +8,24 @@
 > this file is the one-line history. **Where we are now:** [`STATUS.md`](STATUS.md).
 
 ---
+## 2026-12-06 - feat: show the build version discreetly in the face's top-left corner (v1.23.0)
+
+Source change -> version MINOR **1.22.0 -> 1.23.0** (user-visible: a small
+build-version tag now appears top-left on the face).
+
+Symptom / context: after the avatar became a single EYES skin the user asked
+to "put the version of the build in discretel font at the top left".
+
+- **`src/main.cpp` `createFace()`** — added a small LVGL label in the top-left
+  corner showing `fwVersionShort()` (e.g. `v1.23.0 b58`), using the smallest
+  built-in font (`LV_FONT_DEFAULT`, montserrat 14) in a low-contrast grey so
+  it reads but never distracts from the eyes. No new fonts or RAM bloat.
+- **Verification:** `pio test -e native` -> **274/274 PASS**; sanitizer gate
+  `tools\\test_native_san.ps1` -> **274/274 PASS**; `pio run` ->
+  **SUCCESS v1.23.0 build 58** (RAM 55.9% / Flash 41.7%, unchanged from
+  v1.22.0). **Not flashed** (one COM owner) — confirm the tag on the board.
+
+---
 ## 2026-12-06 - feat: Avatar pruned to ONE face - EYES (blue) only; dot + tamagotchi removed (v1.22.0)
 
 Source change -> version MINOR **1.21.0 -> 1.22.0** (user-visible: only the

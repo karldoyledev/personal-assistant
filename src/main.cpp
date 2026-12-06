@@ -1940,6 +1940,15 @@ void createFace(void) {
     logLine("FACE", m);
   }
 
+  // Discreet build-version tag, top-left corner (small + low-contrast grey so
+  // it never distracts from the eyes). Uses fwVersionShort() -> "v1.x.y bN".
+  lv_obj_t* faceVer = lv_label_create(scr);
+  lv_label_set_text(faceVer, fwVersionShort());
+  lv_obj_set_style_text_font(faceVer, LV_FONT_DEFAULT, 0);          // montserrat 14 (smallest built-in)
+  lv_obj_set_style_text_color(faceVer, lv_color_make(62, 64, 74), 0);  // subtle grey on black
+  lv_obj_align(faceVer, LV_ALIGN_TOP_LEFT, 8, 6);
+  lv_obj_clear_flag(faceVer, LV_OBJ_FLAG_CLICKABLE);
+
   faceApplySkin(g_faceSkin);
 }
 
