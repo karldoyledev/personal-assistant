@@ -1,6 +1,6 @@
-// Host unit tests for src/face_sprite.{h,cpp} (the v1.25.0 pure EYES sprite
-// art + renderer, ROADMAP-face.md). Dev rule 1.6: Arduino-free so it runs
-// under `pio test -e native` and the `native_san` sanitizer gate.
+// Host unit tests for src/face_sprite.{h,cpp} (the v1.26.0 pure EYES flat
+// glow-disc art + renderer, ROADMAP-face.md). Dev rule 1.6: Arduino-free so
+// it runs under `pio test -e native` and the `native_san` sanitizer gate.
 #include <unity.h>
 #include <cstring>
 #include "face.h"
@@ -108,7 +108,7 @@ static void px565(uint16_t v, int& r, int& g, int& b) {
   b = v & 0x1F;           b <<= 3;
 }
 
-void test_render_has_pupil_and_iris(void) {
+void test_render_flat_discs_no_pupil(void) {
   const int W = 80, H = 70;
   uint16_t* buf = new uint16_t[W * H];
 
@@ -117,26 +117,37 @@ void test_render_has_pupil_and_iris(void) {
   pose.cxR = 60;  pose.cyR = 35;
   pose.irisR   = 16;
   pose.openPct = 100;
-  pose.pupilPct = 40;      // pupil radius = 6.4 px
+  pose.pupilPct = 40;      // pose field kept for the API; renderer ignores it
   pose.squash  = 100;
   pose.gazeX = 0; pose.gazeY = 0;
 
   FaceSprite::render(buf, W, H, pose);
 
-  int r, g, b;
-  // Eye centre → dark pupil (not black, but strongly dark blue).
+  int r, g, b, b2;
+  // Eye centre -> flat saturated cyan (NOT a dark pupil).
   px565(buf[35 * W + 20], r, g, b);
-  TEST_ASSERT(r < 40);                    // dark
-  TEST_ASSERT(b >= 3);                    // but not pure black (has blue)
+  TEST_ASSERT(b > 200 && g > 180);      // saturated cyan
+  TEST_ASSERT(r > 25 && r < 60);        // bright, but not white (no glint)
 
-  // Above the pupil, inside the iris → bright cyan-ish gradient.
-  px565(buf[(35 - 12) * W + 20], r, g, b);
-  TEST_ASSERT(b > 30);                    // clearly blue
-  TEST_ASSERT(g > 20);
+  // Top of the same eye, well inside the disc -> the SAME flat value
+  // (no radial gradient, no pupil, no specular glint).
+  px565(buf[(35 - 10) * W + 20], r, g, b2);
+  TEST_ASSERT(abs(b - b2) <= 8);        // flat fill, not a gradient
 
-  // Specular glint region → near-white.
-  px565(buf[(35 - 6) * W + (20 - 5)], r, g, b);
-  TEST_ASSERT(r > 60 && g > 60 && b > 60);
+  // A pupil-sized spot just below the centre is NOT darker: no pupil.
+  px565(buf[37 * W + 20], r, g, b);
+  TEST_ASSERT(b > 200);
+
+  // Outside the eye -> still the black screen.
+  TEST_ASSERT_EQUAL_UINT16(0, buf[35 * W + 2]);
+  TEST_ASSERT_EQUAL_UINT16(0, buf[62 * W + 20]);
+
+  // Eyelid: with the lid down (openPct=20), the covered top is black while
+  // the sliver below lidY still glows.
+  pose.openPct = 20;
+  FaceSprite::render(buf, W, H, pose);
+  TEST_ASSERT_EQUAL_UINT16(0, buf[(35 - 12) * W + 20]);   // under the lid
+  TEST_ASSERT_EQUAL_UINT16(0, buf[(35 - 10) * W + 20]);   // more lid
 
   delete[] buf;
 }
@@ -150,6 +161,6 @@ int main(int, char**) {
   RUN_TEST(test_pose_sad_droops);
   RUN_TEST(test_pose_gaze_clamped_inside_iris);
   RUN_TEST(test_render_does_not_overflow);
-  RUN_TEST(test_render_has_pupil_and_iris);
+  RUN_TEST(test_render_flat_discs_no_pupil);
   return UNITY_END();
 }

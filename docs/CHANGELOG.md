@@ -8,7 +8,43 @@
 > this file is the one-line history. **Where we are now:** [`STATUS.md`](STATUS.md).
 
 ---
-## 2026-12-06 - feat: EYES face rebuilt as glossy sprite art (defined pupils, shading, glint, eyelid); animated neutral mouth; blue mouth-dot removed (v1.25.0)
+## 2026-12-06 - feat(face): EYES back to the ROBOT-ASSISTANT look — flat solid-cyan glow discs (no pupil / gradient / glint), cyan mouth bar (v1.26.0)
+
+Source change -> version MINOR **1.25.0 -> 1.26.0** (user-visible: the avatar's
+eyes + mouth changed look).
+
+Symptom / context: the user's verdict on v1.25.0's glossy Anki/Vector eyes:
+"the eyes look too polished now with pupils and dont look robotics like most
+robot personal assistants or like docs/face.png". They want the reference
+photo look — two FLAT round glowing lights (no internal detail) with the same
+sprite animation kept.
+
+Root cause: v1.25.0 painted each eye with a radial-gradient iris, a defined
+dark pupil, and a white specular glint (`src/face_sprite.cpp` drawEye) —
+"polished"/cute, not robotic; the mouth was a soft white bar. (v1.24.0's flat
+discs were the right colour/detail but the wrong execution: no animation at
+all.)
+
+Fix / change:
+
+- **`src/face_sprite.{h,cpp}`** — `drawEye()` now paints a **flat solid cyan
+  disc** (44,236,250 — matching the reference photo's measured ~46,241,250):
+  no radial gradient, no pupil, no glint. Kept: the **eyelid** (blink / THINK
+  squint / SAD droop), the per-mood **vertical squash**, and the soft AA rim.
+  `poseFor()` still emits `pupilPct`/gaze for API stability + the repaint key,
+  but the painter ignores them.
+- **`src/main.cpp`** — the mouth bar (`kMouthCol`) recoloured from soft-white
+  to the **same flat cyan** as the eyes (reference face.png shows a little
+  cyan bar under the eyes); all glossy references in comments/log updated.
+- **`tools/gen_face_eyes.py`** — preview mirrors the flat disc (dropped the
+  `#` pupil / `o` glint chars).
+- **Tests** — `test_render_flat_discs_no_pupil` replaces the old pupil/iris
+  test: flat fill (no gradient), no dark pupil, no white glint, eyelid cover.
+  Pose tests unchanged. **Full host matrix + sanitizer re-run.**
+
+Still animated: smooth lid blink (~2.8 s), per-mood shapes (round / wide /
+squint / droop), breathing bob, and the cyan mouth bar that breathes in IDLE,
+parts on LISTEN, presses on THINK and opens with the voice on SPEAK.
 
 Source change -> version MINOR **1.24.0 -> 1.25.0** (user-visible: the avatar's
 eyes + mouth changed look).

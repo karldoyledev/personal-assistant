@@ -325,16 +325,17 @@ static lv_obj_t* warnLabel   = NULL;   // S6: AI-error warning banner (flashes, 
 // (both keep the tier accent). `face` / a BOOT tap shows the skin
 // (persisted in NVS key "fc"); faceCb (~40 ms) updates the face.
 static int g_faceSkin = FACE_SKIN_EYES;  // default: the face (user's pick)
-// --- EYES: the smooth glossy sprite canvas (v1.25.0) ---
+// --- EYES: the flat glow-disc sprite canvas (v1.26.0) ---
 #define FACE_CANVAS_W 240
 #define FACE_CANVAS_H 176
 #define FACE_CANVAS_X 40
 #define FACE_CANVAS_Y 32
 #define EYE_IRIS_R    36
-// Mouth / shared-widget colour (v1.25.0): a soft warm white so the mouth is
-// neutral and clearly visible, NOT the green tier accent (user: "green
-// mouth"). The tier accent still tints the LISTEN orbit dots + THINK ring.
-static const lv_color_t kMouthCol = lv_color_make(235, 238, 245);
+// Mouth / shared-widget colour (v1.26.0): the SAME flat cyan as the eye
+// discs — the reference look of docs/face.png (a little cyan bar under the
+// eyes). NOT the tier accent (v1.24's complaint). The tier accent still
+// tints the LISTEN orbit dots + THINK ring.
+static const lv_color_t kMouthCol = lv_color_make(44, 236, 250);
 static lv_obj_t*  faceSprite     = NULL;        // the LVGL canvas showing the eyes
 static uint16_t*  faceSpriteBuf  = NULL;        // its pixel buffer (PSRAM)
 static uint32_t   faceSpriteKey  = 0xFFFFFFFFu; // last-painted pose key (forces first paint)
@@ -1799,9 +1800,9 @@ static const lv_coord_t kDotOrbit[6][2] = {
 };
 
 void createFace(void) {
-  // Shared mood widgets around the glossy EYES canvas: the mouth (a small
+  // Shared mood widgets around the flat-glow EYES canvas: the mouth (a small
   // rounded breathing bar + a frown arc for SAD), LISTEN orbit dots and the
-  // THINK sweeping ring (the canvas carries the glossy eyes per pose).
+  // THINK sweeping ring (the canvas carries the flat glow eyes per pose).
   const lv_color_t accCol   = lv_color_make(90, 220, 120);
   // SAD mouth: a frown arc (top half). The LVGL arc knob — a little circle
   // LVGL draws at the arc's value end in its default (blue) theme colour —
@@ -1852,9 +1853,9 @@ void createFace(void) {
   lv_obj_set_style_arc_rounded(faceThink, true, 0);
   faceSetHidden(faceThink, true);
 
-  // ---- EYES skin (v1.25.0): the glossy sprite canvas. A PSRAM buffer is
-  // filled by FaceSprite::render() (see faceEyesUpdate) and shown 1:1 here.
-  // The canvas is black + borderless so only the painted eyes show.
+  // ---- EYES skin (v1.26.0): the flat glow-disc sprite canvas. A PSRAM
+  // buffer is filled by FaceSprite::render() (see faceEyesUpdate) and shown
+  // 1:1 here. The canvas is black + borderless so only the painted eyes show.
   faceSprite = lv_canvas_create(scr);
   lv_obj_set_pos(faceSprite, FACE_CANVAS_X, FACE_CANVAS_Y);
   lv_obj_set_style_bg_color(faceSprite, lv_color_black(), 0);
@@ -1872,7 +1873,7 @@ void createFace(void) {
                         (uintptr_t)faceSpriteBuf >= 0x3C000000u &&
                         (uintptr_t)faceSpriteBuf < 0x3E000000u);
   char m[72];
-  snprintf(m, sizeof(m), "eyes skin: glossy sprite canvas %dx%d, %s",
+  snprintf(m, sizeof(m), "eyes skin: flat glow-disc canvas %dx%d, %s",
            FACE_CANVAS_W, FACE_CANVAS_H,
            faceSpriteBuf ? (inPsram ? "PSRAM" : "internal RAM") : "NO BUFFER");
   logLine("FACE", m);
@@ -1958,9 +1959,9 @@ static void warnBlinkCb(lv_timer_t* t) {
 // glossy EYES canvas; faceEyesUpdate calls this every frame.
 static void faceMoodCommon(const FaceParams& p) {
   const FaceColor& c = g_faceAccent;
-  // Mouth by mood — v1.25.0: the everyday mouth is a small rounded bar in a
-  // soft white that ANIMATES (breathing in idle, wide when listening,
-  // pressing while thinking, opening with the voice). No green, no arc knob.
+  // Mouth by mood — v1.26.0: the everyday mouth is a small rounded bar in
+  // the same flat cyan as the eye discs that ANIMATES (breathing in idle,
+  // wide when listening, pressing while thinking, opening with the voice).
   switch (p.mood) {
     case FACE_CALM:                       // gentle breathing smile
       faceSetHidden(faceMouthArc, true);
@@ -2008,13 +2009,13 @@ static void faceMoodCommon(const FaceParams& p) {
   }
 }
 
-// EYES skin (v1.25.0): paint the two glossy sprite eyes into the canvas when
+// EYES skin (v1.26.0): paint the two flat glow discs into the canvas when
 // the pose key changes, and gently bob the canvas every frame. The pose is
 // chosen by the pure FaceSprite::poseFor() frame picker (mood width / think
-// squint / talk-open / sad droop, idle gaze-wander, smooth lid blink), then
+// squint / talk-open / sad droop, smooth lid blink), then
 // FaceSprite::render() fills the PSRAM buffer. The canvas is repainted only
-// on a pose change (blink ~2.8 s, gaze ~800 ms, talking amplitude), never on
-// the ~40 ms timer itself.
+// on a pose change (blink ~2.8 s, talk amplitude), never on the ~40 ms
+// timer itself.
 static void faceEyesUpdate(const FaceParams& p) {
   if (!faceSprite || !faceSpriteBuf) return;
 
@@ -2064,7 +2065,7 @@ void faceCb(lv_timer_t* t) {
   const bool sad = (g_warnUntil != 0);         // AI error banner -> sad face
   const FaceParams p = faceParamsFor(g_sm.state, now, sinceMs, amp, sad);
 
-  faceEyesUpdate(p);   // the single EYES skin (disc eyes)
+  faceEyesUpdate(p);   // the single EYES skin (flat glow discs)
 }
 
 // ------------------------------------------------------------------

@@ -2,10 +2,18 @@
 #include <cmath>
 
 // =====================================================================
-//  face_sprite.cpp — the EYES sprite art + painter (v1.25.0).
+//  face_sprite.cpp — the EYES sprite art + painter (v1.26.0).
 //  Integer/clamped where the shape math allows; float only inside the
-//  per-pixel shading (ESP32-S3 has an FPU; this is deterministic on a PC
-//  too, so the host canary/pose tests pass exact outputs).
+//  per-pixel edge anti-aliasing (ESP32-S3 has an FPU; this is
+//  deterministic on a PC too, so the host canary/pose tests pass exact
+//  outputs).
+//
+//  The v1.26.0 eye look is the "robot personal assistant" face shown in
+//  docs/face.png: two FLAT, solid glowing discs (one saturated cyan, no
+//  radial gradient, no pupil, no specular glint) on a black screen. All
+//  the sprite *animation* survives — the eyelid for blink / THINK squint
+//  / SAD droop, the per-mood vertical squash, and the mood widths — only
+//  the glossy shading was stripped.
 // =====================================================================
 
 namespace FaceSprite {
@@ -85,19 +93,14 @@ static void drawEye(uint16_t* buf, int W, int H, int cx, int cy, const Params& g
 
   const float invX = 1.0f / (float)irisR;
   const float invY = 1.0f / (float)ky;
-  const float soft = 0.10f;              // iris-edge AA width (normalised)
+  const float soft = 0.16f;              // flat-edge AA width (normalised)
 
-  const float pupilR  = irisR * (g.pupilPct) / 100.0f;
-  const float glintR  = irisR * 0.11f;
-  const int   glx = cx - (int)(irisR * 0.34f);
-  const int   gly = cy - (int)(ky     * 0.40f);
-
-  // Gradient stops: deep navy at the rim → bright cyan centre.
-  const int dr = 26,  dg = 72,  db = 158;
-  const int br = 132, bgr = 214, bb = 255;
-  // Pupil (near-black blue), glint (near-white).
-  const int prr = 8, prg = 20, prb = 62;
-  const int grr = 236, grg = 250, grb = 255;
+  // The eye is a FLAT glowing disc: one solid colour, no radial gradient,
+  // no pupil, no glint — the plain "robot assistant" look of docs/face.png
+  // (two round lights on a dark screen). Colour tuned to the reference
+  // photo's eye (~46,241,250, measured). `pupilPct` / `gazeX` / `gazeY`
+  // stay in the pose API for the frame picker but are not drawn.
+  const int er = 44, eg = 236, eb = 250;
 
   // Eyelid: the top `coveredFrom`-fraction of the eye is painted black.
   const float coveredFrom = (100 - g.openPct) / 100.0f;
@@ -110,39 +113,14 @@ static void drawEye(uint16_t* buf, int W, int H, int cx, int cy, const Params& g
       const float nx = (px - cx) * invX;
       const float e  = nx * nx + ny * ny;
 
-      float covIris = 1.0f - (e - 1.0f) / soft;      // AA at the iris edge
+      float covIris = 1.0f - (e - 1.0f) / soft;      // AA at the disc edge
       if (covIris <= 0.001f) continue;
       if (covIris > 1.0f) covIris = 1.0f;
 
       if ((float)py < lidY) continue;                // covered by the eyelid
 
-      float t = e < 1.0f ? e : 1.0f;                 // 0 centre → 1 rim
-      float f = 1.0f - t;  if (f < 0) f = 0;  if (f > 1) f = 1;
-      float r = dr + (br  - dr)  * f;
-      float g2 = dg + (bgr - dg) * f;
-      float b = db + (bb  - db)  * f;
-
-      const float pdx = px - (cx + g.gazeX);
-      const float pdy = py - (cy + g.gazeY);
-      float puCov = (pupilR - std::sqrt(pdx * pdx + pdy * pdy)) / 1.5f;
-      if (puCov > 0) {
-        if (puCov > 1) puCov = 1;
-        r = r * (1 - puCov) + prr * puCov;
-        g2 = g2 * (1 - puCov) + prg * puCov;
-        b = b * (1 - puCov) + prb * puCov;
-      }
-
-      const float gdx = px - glx, gdy = py - gly;
-      float glCov = (glintR - std::sqrt(gdx * gdx + gdy * gdy)) / 1.2f;
-      if (glCov > 0) {
-        if (glCov > 1) glCov = 1;
-        r = r * (1 - glCov) + grr * glCov;
-        g2 = g2 * (1 - glCov) + grg * glCov;
-        b = b * (1 - glCov) + grb * glCov;
-      }
-
-      // Composite the opaque-ish shape over the black background.
-      r *= covIris;  g2 *= covIris;  b *= covIris;
+      // Flat fill; only the soft rim fades toward the black screen.
+      float r = er * covIris, g2 = eg * covIris, b = eb * covIris;
       buf[row + (uint32_t)px] = rgb565((int)r, (int)g2, (int)b);
     }
   }
@@ -150,7 +128,7 @@ static void drawEye(uint16_t* buf, int W, int H, int cx, int cy, const Params& g
 
 void render(uint16_t* buf, int bufW, int bufH, const Params& pose) {
   if (!buf || bufW <= 0 || bufH <= 0) return;
-  // Clear the whole buffer black (opaque iris on a black canvas).
+  // Clear the whole buffer black (flat glow discs on a black canvas).
   for (int i = 0; i < bufW * bufH; ++i) buf[i] = 0;
   drawEye(buf, bufW, bufH, pose.cxL, pose.cyL, pose);
   drawEye(buf, bufW, bufH, pose.cxR, pose.cyR, pose);

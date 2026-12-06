@@ -13,44 +13,45 @@
 ---
 
 ## ✅ Status
-- **BUILT v9 — ONE face: `eyes` (v1.25.0 build 61, 2026-12-06).**
+- **BUILT v10 — ONE face: `eyes` (v1.26.0, 2026-12-06).**
   v1.22.0 removed `dot` + `tamagotchi` (v1.21.0 had already pruned retro /
   ring / anki / bmo / aibo); the user keeps only the default EYES face.
-  **v1.24.0 flattened EYES to two single-colour discs** (per an earlier
-  "round, no pupils, one colour" request) — the user then rejected that look
-  ("just circles with a flouresant blue colour", a frozen green mouth, a
-  "blue dot at the mouth" — the LVGL arc knob — and "far away from ... sprite
-  level animation") and **chose the Anki/Vector style: proper sprite frames
-  with defined pupils, shading and per-mood animation**.
-  - **EYES** (`face eyes`, the only skin) — now **glossy sprite-level eyes**
+  **v1.26.0 reverted the *shading* of v1.25.0** (the glossy radial-gradient
+  iris + pupil + glint read as "too polished"): the eyes are now **two FLAT
+  solid-cyan glow discs** — the "robot personal assistant" look the user asked
+  for, matching their reference photo `docs/face.png` (measured eye colour
+  ≈ 46,241,250; flat fill, no pupil / gradient / glint) — while KEEPING the
+  sprite *animation*: the **eyelid** for the smooth blink / THINK squint /
+  SAD droop, per-mood **squash/width**, and the breathing bob.
+  (History: v1.24.0 was also flat discs but with NO animation — "frozen".)
+  - **EYES** (`face eyes`, the only skin) — two **flat glowing discs**
     rendered by the pure `src/face_sprite.{h,cpp}` module onto a PSRAM
-    `lv_canvas`: a **radial-gradient iris** (deep navy rim → bright cyan
-    centre), a **defined dark pupil** that tracks the gaze, a **white
-    specular glint**, and an **eyelid** that closes for the smooth blink /
-    THINK squint / SAD droop. Per-mood poses from the `FaceSprite::poseFor()`
-    frame picker (CALM round + idle gaze-wander, LISTEN wide big-pupil,
-    THINK half-lid squint up-right, TALK opens with the amplitude, SAD
-    droop + frown); repainted only when the pose key changes.
-  - **MOUTH** — fixed: recoloured from the green tier accent to a soft
-    white; now a **small rounded bar that animates in every mood** (breathing
-    in idle, parted on LISTEN, pressed on THINK, opens wide with the voice on
-    SPEAK); the SAD frown arc keeps the LVGL **arc knob hidden** so the blue
-    "mouth dot" is gone.
+    `lv_canvas`: one saturated cyan, soft AA rim, and an **eyelid** that
+    closes for the smooth blink / THINK squint / SAD droop. Per-mood poses
+    from the `FaceSprite::poseFor()` frame picker (CALM round, LISTEN wide,
+    THINK half-lid squint, TALK opens with the amplitude, SAD droop);
+    repainted only when the pose key changes.
+  - **MOUTH** — recoloured v1.26.0 to the **same flat cyan** as the eyes
+    (reference face.png has a little cyan bar below the eyes); still a small
+    rounded bar that animates in every mood (breathing in idle, parted on
+    LISTEN, pressed on THINK, opens wide with the voice on SPEAK); the SAD
+    frown arc keeps the LVGL **arc knob hidden** so the blue "mouth dot" is
+    gone.
   - Art preview tool: `tools/gen_face_eyes.py` (dependency-free ASCII render
     of every pose).
   **default face = `eyes`**. Skin registry `FACE_SKIN_EYES` (count 1);
   `face eyes` / BOOT tap / NVS `fc`.
-  Host-verified (**281/281** native + sanitizer) + `pio run` SUCCESS v1.25.0
-  build 61 (RAM 55.7%, Flash 41.7%). **Hardware-verify pending.**
+  Host-verified (full native + sanitizer) + `pio run` SUCCESS v1.26.0.
+  **Hardware-verify pending.**
 
-## How to A/B on the board (after flashing b61)
+## How to A/B on the board (after flashing b63)
 1. `face` — shows the current skin (`eyes`; the only one).
 2. BOOT **tap** while IDLE re-applies the face (wraps on itself); BOOT hold = talk.
 3. `idle` / `listen` / `think` / `speak` force-states show each mood's eyes:
-   round+gaze-wander / wide / squint up-right / open-with-the-voice; a real
-   reply drives the mouth; `model echo|atlas|oracle` changes the tier accent.
+   round / wide / squint / open-with-the-voice; a real reply drives the mouth;
+   `model echo|atlas|oracle` changes the tier accent.
 4. The AI-error banner (on a failed call) also turns the eyes sad (droop).
-5. Watch the smooth blink (~2.8 s cycle) and the gaze wander in IDLE.
+5. Watch the smooth blink (~2.8 s cycle) and the per-mood shapes in IDLE.
 
 ---
 

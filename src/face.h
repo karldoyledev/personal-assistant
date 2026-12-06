@@ -57,12 +57,14 @@ struct FaceParams {
 };
 
 // --- face skins (v1.22.0) ---
-// ONE look over the pure FaceParams: EYES — just two big glowing cool-blue
-// eyes with the complete Anki behaviour (shape per mood, gaze, emotional
-// blink, pupil-size, idle wander, talking eyes) chosen by a custom frame
-// picker. (v1.21.0 PRUNED retro/ring/anki/bmo/aibo; v1.22.0 removed the
-// dot + tamagotchi skins — the user kept only the default EYES.) Pure so
-// the registry + name mapping stay host-testable.
+// ONE look over the pure FaceParams: EYES — the "robot personal assistant"
+// face of docs/face.png: two FLAT solid-cyan glow discs (v1.26.0; no pupil,
+// no gradient, no glint) with the full animation kept — shape per mood
+// (vertical squash / width), emotional blink via the eyelid, idle breathing
+// bob, talking eyes — chosen by a custom frame picker. (v1.21.0 PRUNED
+// retro/ring/anki/bmo/aibo; v1.22.0 removed the dot + tamagotchi skins —
+// the user kept only the default EYES.) Pure so the registry + name mapping
+// stay host-testable.
 enum FaceSkin {
   FACE_SKIN_EYES = 0,
 };

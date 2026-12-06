@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""gen_face_eyes.py — preview the EYES sprite-face "art" (v1.25.0).
+"""gen_face_eyes.py — preview the EYES sprite-face "art" (v1.26.0).
 
 The EYES face is drawn by the pure `src/face_sprite.cpp` renderer: two
-glossy Anki/Vector-style eyes (radial-gradient iris, a defined pupil that
-tracks gaze, a white glint, and an eyelid for blink / squint / droop). The
-*art* is defined by `FaceSprite::poseFor()` — the mood/blink/gaze/amplitude
+FLAT solid-cyan glow discs — the "robot personal assistant" look of
+docs/face.png (no radial-gradient iris, no pupil, no glint) — with an
+eyelid for blink / squint / droop and a per-mood squash. The *art* is
+defined by `FaceSprite::poseFor()` — the mood/blink/gaze/amplitude
 -> geometry table. This tool mirrors that exact geometry and renders an
 ASCII preview of each pose's sprite frames so the art can be eyeballed
 without flashing the board.
@@ -40,13 +41,10 @@ def pose_for(mood, open_pct, gaze_dx, gaze_dy, mouth_pct):
                 pupil_pct=pupil_pct, gaze_x=gx, gaze_y=gy)
 
 
-# One eye, ASCII-rendered. '.' bg  '#' pupil  'o' glint  '*' iris.
+# One eye, ASCII-rendered. '.' bg  'o' flat glow disc  '~' eyelid.
 def render_eye(pose, cx, cy):
     iris_r = int(pose["iris_r"])
     ky = max(3, int(iris_r * pose["squash"] / 100))
-    pupil_r = int(iris_r * pose["pupil_pct"] / 100) or 1
-    glint_x, glint_y = cx - int(iris_r * 0.34), cy - int(ky * 0.40)
-    pdx, pdy = pose["gaze_x"], pose["gaze_y"]
     covered = (100 - pose["open_pct"]) / 100.0
     lid_y = cy - ky + 2 * ky * covered
     rows = []
@@ -61,13 +59,8 @@ def render_eye(pose, cx, cy):
                 continue
             if py < lid_y:
                 line.append("~")          # eyelid over the top
-                continue
-            if (px - (cx + pdx)) ** 2 + (py - (cy + pdy)) ** 2 <= pupil_r ** 2:
-                line.append("#")          # pupil
-            elif (px - glint_x) ** 2 + (py - glint_y) ** 2 <= 2:
-                line.append("o")          # glint
             else:
-                line.append("*")          # iris gradient
+                line.append("o")          # flat glow disc (no pupil/glint)
         rows.append("".join(line))
     return rows
 
@@ -86,7 +79,7 @@ FRAMES = [
 
 if __name__ == "__main__":
     print("EYES sprite-face preview (mirrors src/face_sprite.cpp poseFor):")
-    print('  "#"=pupil  "o"=glint  "*"=iris  "~"=eyelid  "."=bg\n')
+    print('  "o"=flat glow disc  "~"=eyelid  "."=bg\n')
     for name, mood, op, gx, gy, mp in FRAMES:
         pose = pose_for(mood, op, gx, gy, mp)
         eye = render_eye(pose, 30, 24)

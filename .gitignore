@@ -35,4 +35,4 @@ tools/tts_blazor/publish/
 
 # User reference photo for the EYES look (proprietary) — kept out of git, see
 # memory-bank/progress.md "Known issues / notes".
-docs/face.png
+docs/face*.png
