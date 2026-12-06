@@ -45,11 +45,11 @@ void test_defaults_kawaii(void) {
   TEST_ASSERT_EQUAL(2800u, FacePreset::kDefaultSettings.blinkPeriodMs);
   TEST_ASSERT_EQUAL(180u,  FacePreset::kDefaultSettings.blinkClosedMs);
 
-  TEST_ASSERT_EQUAL(46, FacePreset::kDefaultSettings.calmW);   // v1.29.0 semi-circle smile
-  TEST_ASSERT_EQUAL(24, FacePreset::kDefaultSettings.calmH);
+  TEST_ASSERT_EQUAL(38, FacePreset::kDefaultSettings.calmW);   // v1.30.0 smaller cuter semi-circle smile
+  TEST_ASSERT_EQUAL(20, FacePreset::kDefaultSettings.calmH);
   TEST_ASSERT_EQUAL(36, FacePreset::kDefaultSettings.calmY);
-  TEST_ASSERT_EQUAL(70, FacePreset::kDefaultSettings.happyW);  // v1.29.0 bigger semi-circle smile
-  TEST_ASSERT_EQUAL(35, FacePreset::kDefaultSettings.happyH);
+  TEST_ASSERT_EQUAL(54, FacePreset::kDefaultSettings.happyW);  // v1.30.0 smaller delighted semi-circle smile
+  TEST_ASSERT_EQUAL(28, FacePreset::kDefaultSettings.happyH);
   TEST_ASSERT_EQUAL(20, FacePreset::kDefaultSettings.happyY);
   TEST_ASSERT_EQUAL(22, FacePreset::kDefaultSettings.surpW);
   TEST_ASSERT_EQUAL(11, FacePreset::kDefaultSettings.surpR);
@@ -194,7 +194,7 @@ void test_fromJson_missingFieldsUseDefaults(void) {
   TEST_ASSERT_EQUAL(44, g.eyeR);
   TEST_ASSERT_EQUAL(0.24f, g.softRim);
   TEST_ASSERT_EQUAL(3500u, g.happyHoldMs);
-  TEST_ASSERT_EQUAL(46, g.calmW);   // v1.29.0: semi-circle smile (46x24)
+  TEST_ASSERT_EQUAL(38, g.calmW);   // v1.30.0: smaller cuter semi-circle smile (38x20)
   TEST_ASSERT_EQUAL(18, g.breathSmileScale);
 }
 

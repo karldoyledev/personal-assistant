@@ -8,6 +8,23 @@
 > this file is the one-line history. **Where we are now:** [`STATUS.md`](STATUS.md).
 
 
+
+## 2026-12-06 - feat: smaller cuter mouth (v1.31.0)
+
+Source change -> version MINOR **1.30.0 -> 1.31.0** (user-visible behaviour change: the default smile is smaller and cuter).
+
+Symptom / context: user wants the mouth smaller and cuter.
+
+Root cause: the v1.30.0 semi-circle smile (calm 38×20, happy 54×28) was still a bit large for a sweet kawaii look.
+
+Fix / change:
+- **`tools/sprite_lab/FaceSpriteLab/Art/FaceRenderer.cs`** — Calm `Arc(38,20,H/2+38,thick:3)`, Happy `Arc(54,28,H/2+22,thick:5)` — smaller semi-circle smile with a thinner, cuter stroke.
+- **`src/face_preset.cpp`** — `kDefaultSettings` calm mouth `38×20`, happy mouth `54×28` to match the studio default.
+- **`src/version.h`**: 1.30.0 -> 1.31.0 (MINOR). docs/CHANGELOG.md + STATUS.md updated.
+
+Verification: `dotnet build` (studio) 0 errors; `pio test -e native` face suites + `pio run` + sanitizer gate to be re-run before flashing.
+
+---
 ## 2026-12-06 - feat: default kawaii without eyebrows, uniform semi-circle smile (v1.30.0)
 
 Source change -> version MINOR **1.29.0 -> 1.30.0** (user-visible behaviour change: eyebrows are off by default in the flashed kawaii look, and the smile is a cleaner uniform-thickness semi-circle).

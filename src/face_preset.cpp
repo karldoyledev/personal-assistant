@@ -95,8 +95,8 @@ const Settings kDefaultSettings = {
   60000u,         // sleepyIdleMs
   2800u,          // blinkPeriodMs
   180u,           // blinkClosedMs
-  46, 24, 36,          // calm   (arc w,h,y) — w/2 = h -> true semi-circle smile
-  70, 35, 20,          // happy  (arc w,h,y) — bigger delighted semi-circle smile
+  38, 20, 36,          // calm   (arc w,h,y) — smaller cuter semi-circle smile
+  54, 28, 20,          // happy  (arc w,h,y) — smaller delighted semi-circle smile
   22, 22, 34, 11,      // surprised (bar w,h,y,r)
   44, 12, 36, 4,       // alert  (bar w,h,y,r)
   38, 6, 40, 4,        // think  (bar w,h,y,r)
