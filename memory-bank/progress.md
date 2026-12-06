@@ -41,6 +41,12 @@
 - **Local AI tier:** NOT STARTED (needs Raspberry Pi).
 
 ## Known issues / notes
+- **Tooling / git hygiene (2026-12-06):** machine's active AV is **Windows Defender**
+  (not Bitdefender) → **Defender exclusion added** for the repo root
+  (`Add-MpPreference -ExclusionPath 'C:\Users\karle\Documents\PlatformIO\Projects\ESP32-Display'`)
+  to kill the AV-stall-on-git-pipes theory; `core.untrackedCache=true` set. Keep git
+  output out of PowerShell pipes (`| Out-String` / `| Select-Object`) when unneeded;
+  use `git --no-pager`. No repo code changed by this.
 - Azure/GCP native STT are **not** OpenAI-compatible → need adapters (deferred to Voice element).
 - USB-powered board: TLS spikes can cause brownout → `WiFi.setSleep(false)`, RTC crash sentinel, reset-reason banner.
 - COM port drifts (COM4↔COM5) and only one owner at a time.

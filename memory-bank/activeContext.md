@@ -28,6 +28,7 @@
   (:8001 proxy). **User wants NO more TTS changes for now** — native-Azure default (ask #3) paused.
 
 ## Recent changes (one line per item; detail → CHANGELOG.md)
+- **Tooling (2026-12-06, no code):** Windows Defender exclusion added for the repo root (~kills the AV-stall theory; AV = Defender, not Bitdefender) + `core.untrackedCache=true`; no firmware change, no version bump.
 - **v1.26.0 (not flashed):** Avatar — **EYES back to the ROBOT-ASSISTANT
   look**: flat solid-cyan glow discs via `src/face_sprite.{h,cpp}` (radial
   gradient + pupil + glint REMOVED; eyelid + squash + breathing kept) + the
