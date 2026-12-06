@@ -8,26 +8,40 @@
 > "Recent changes", leave "Immediate next steps" as the payload for the next task.
 
 ## Current focus (2026-12-06, NEW SESSION)
-- **Avatar = ONE skin: EYES as two FLAT solid-cyan GLOW DISCS (v1.26.0, not
-  flashed).** The user reversed the v1.25.0 glossy look — "the eyes look too
-  polished now with pupils and dont look robotics like most robot personal
-  assistants or like docs/face.png". → the pure `src/face_sprite.{h,cpp}`
-  renderer paint() now fills each eye with ONE flat colour (44,236,250, tuned
-  to the reference photo's measured ~46,241,250): no radial gradient, no
-  pupil, no glint. KEPT the sprite animation: **eyelid** for blink/THINK-
-  squint/SAD-droop, per-mood vertical squash/width, breathing bob. The **mouth
-  bar is also flat cyan now** (kMouthCol) — matches face.png's little cyan bar.
-  `tools/gen_face_eyes.py` preview updated. Pose API (`pupilPct`/gaze) kept for
-  stability + repaint key but the painter ignores it.
-  History: v1.24 flat discs (no animation) rejected → v1.25 glossy (too
-  polished) rejected → v1.26 FLAT + fully animated (the ask). Lesson: user
-  wants the flat/robotic LOOK *and* sprite ANIMATION, together.
+- **Avatar = ONE skin: EYES, now KAWAII + 8 EXPRESSIVE MOODS (v1.27.0,
+  not flashed).** User ask was "Better_cuter_view_with_expressions"; they
+  picked **"Make it cuter with kawaii touches and add the other moods to
+  it too."** The flat glow-disc robot look they chose (v1.26.0, no
+  pupil/gradient/glint) is KEPT, and layered on top:
+  - **3 NEW moods** (pure `face.{h,cpp}`): **HAPPY** ("^^" closed-arch eyes
+    drawn by the pure `FaceSprite` painter via new `Params.eyeStyle=1` +
+    a big smile + blush, held `kHappyHoldMs`=3.5 s after a reply — glue
+    sets `g_faceHappyUntil` at both EF_PLAYBACK_DONE spots), **SURPRISED**
+    (first `kSurpriseMs`=600 ms of LISTEN: extra-wide discs squash 128 +
+    round "o" mouth), **SLEEPY** (IDLE after `kSleepyIdleMs`=60 s: heavy
+    lids, openPct<=32). `sad` still wins over all.
+  - **KAWAII touches** (main.cpp glue): soft pink **blush cheeks**
+    (`kBlushCol` 255,138,160 @ opa110) on CALM/HAPPY/SURPRISED/ALERT,
+    pulsing with breath; the mouth morphs per mood — idle small **smile
+    arc**, delighted big smile, "o", thin line (SLEEPY), bar (ALERT/THINK/
+    TALK), and the SAD mouth is now a **true frown** `bg_angles(180,360)`
+    (LVGL sweeps clockwise, 0°=3 o'clock/90°=bottom; the old "frown"
+    (25,155) was actually a belly arc; smile = (0,180)).
+  - Discs got a softer AA rim (`soft` 0.24) = gentle glow edge.
+  History: v1.24 flat (frozen) → v1.25 glossy (too polished) → v1.26 flat +
+  animated (keep) → v1.27.0 kawaii + expressive.
 - **Voice A/B = CONCLUSION (prior):** Azure `emma` + GCP `Neural2-F` sound **natural**; every
   Groq Orpheus variant is robotic/slow. Root cause = source voice render, NOT the chain →
   `docs/ROADMAP-voice.md` §3.3. **Groq PARKED; priority Azure → GCP → Groq.** Board on Azure `emma`
   (:8001 proxy). **User wants NO more TTS changes for now** — native-Azure default (ask #3) paused.
 
 ## Recent changes (one line per item; detail → CHANGELOG.md)
+- **v1.27.0 (b64, not flashed):** Avatar — **kawaii + 8 expressive moods**:
+  HAPPY "^^" arch eyes + smile + blush ~3.5 s after a reply, SURPRISED
+  extra-wide + round "o" at LISTEN start, SLEEPY heavy lids after 60 s idle,
+  blush cheeks, per-mood mouth (idle smile arc / "o" / true frown on SAD),
+  softer AA glow rim; `face_sprite` `eyeStyle`, `face` constants, tests
+  **288/288 native + san**, `gen_face_eyes.py` preview updated.
 - **Tooling (2026-12-06, no code):** Windows Defender exclusion added for the repo root (~kills the AV-stall theory; AV = Defender, not Bitdefender) + `core.untrackedCache=true`; no firmware change, no version bump.
 - **tools (2026-12-06):** NEW **Face Sprite Studio** — `tools/sprite_lab/`
   (mirrors `tools/tts_blazor`): .NET 10 minimal-API + one static page; C# port
@@ -60,18 +74,23 @@
 - **Earlier:** v1.18 (`retro`) · v1.17 (DOT family) · v1.16 (full-screen face) · v1.15 (procedural avatar).
 
 ## Immediate next steps (handoff payload)
-0. **HANDOFF — flash + hardware-verify the single EYES skin (v1.26.0).** Watch
-   on the board: idle (two FLAT cyan glow discs with a smooth lid blink),
-   `listen` (wide discs + LISTEN orbit halo), `think` (half-lid squint + THINK
-   ring), `speak` (discs + the flat-cyan mouth bar opening with the playback
-   amplitude / a real reply), the sad droop + frown on an AI error, and the
-   discreet build-version tag top-left. Confirm the "glossy/pupil/glint" is
-   really gone and the eyes read as robotic flat lights.
+0. **HANDOFF — flash + hardware-verify the single EYES skin (v1.27.0 b64).**
+   Watch on the board: idle (two FLAT cyan glow discs, soft rim, small
+   breathing *smile* + gentle pink *blush* + smooth lid blink), `listen`
+   (SURPRISED: extra-wide discs + round "o" for ~0.6 s, then ALERT wide +
+   LISTEN orbit halo), `think` (half-lid squint + THINK ring), `speak`
+   (discs + voice-width mouth bar), a REAL reply ending in ~3.5 s of
+   "^^" arch eyes + big smile + blush, ~60 s of quiet IDLE = SLEEPY heavy
+   dozing lids, and on an AI error the sad droop + a TRUE frown + red
+   banner. Confirm blush is soft (not neon) and the version tag top-left.
 1. **User taste note:** the reference `docs/face.png` = flat glowing circles
-   + a small cyan bar mouth, NO pupils/glint — and the animation (blink/squint/
-   droop/voice-mouth) MUST stay. If the colour/look needs tuning, tweak
-   `er/eg/eb` in `src/face_sprite.cpp` drawEye + `kMouthCol` in main.cpp;
-   `tools/gen_face_eyes.py` previews poses without flashing.
+   + a small cyan bar mouth, NO pupils/glint — and the animation + the new
+   expressions MUST stay. Tune knobs: `er/eg/eb` + `soft` in
+   `src/face_sprite.cpp` drawEye, `kMouthCol`/`kBlushCol` in main.cpp, and
+   the kawaii timings `Face::kHappyHoldMs/kSurpriseMs/kSleepyIdleMs` in
+   `src/face.h`; `tools/gen_face_eyes.py` previews poses without flashing.
+   If a mood mouth shape looks off on the panel, the smile/frown arc halves
+   are `bg_angles(0,180)` / `(180,360)` in main.cpp `faceMoodCommon`.
 2. **A5/B5 (hardening):** leak tripwire + live regression gate together (then **B3** canary audit; A6/A7/A8 as effort allows).
 3. **Voice:** per-tier TTS voices; expose mic amplitude for the face (playback amplitude already exposed).
 4. **Local AI tier** (once a Raspberry Pi is available).

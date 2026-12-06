@@ -32,6 +32,7 @@ void test_pose_calm_round(void) {
   TEST_ASSERT_EQUAL_INT(100, g.openPct);
   TEST_ASSERT_EQUAL_INT(102, g.squash);
   TEST_ASSERT_EQUAL_INT(38,  g.pupilPct);
+  TEST_ASSERT_EQUAL_INT(0,   g.eyeStyle);   // (v1.27.0) flat discs by default
   TEST_ASSERT_EQUAL_INT(10,  g.cxL);
   TEST_ASSERT_EQUAL_INT(16,  g.irisR);
 }
@@ -73,6 +74,32 @@ void test_pose_gaze_clamped_inside_iris(void) {
   TEST_ASSERT(g.gazeY >= -maxOff && g.gazeY <= maxOff);
 }
 
+// --- (v1.27.0) kawaii-expression pose mappings -----------------------------
+
+void test_pose_happy_uses_arch(void) {
+  FaceSprite::Params g = FaceSprite::poseFor(mk(FACE_HAPPY, 100, 2, -2, 20), 10, 20, 50, 20, 16);
+  TEST_ASSERT_EQUAL_INT(1,   g.eyeStyle);     // closed "^^" arch
+  TEST_ASSERT_EQUAL_INT(45,  g.squash);       // short, cute
+  TEST_ASSERT_EQUAL_INT(0,   g.gazeX);        // centred
+  TEST_ASSERT_EQUAL_INT(0,   g.gazeY);
+}
+
+void test_pose_surprised_wide_and_centred(void) {
+  FaceSprite::Params g = FaceSprite::poseFor(mk(FACE_SURPRISED, 100, 3, 3, 45), 10, 20, 50, 20, 16);
+  TEST_ASSERT_EQUAL_INT(128, g.squash);       // extra wide / tall
+  TEST_ASSERT_EQUAL_INT(100, g.openPct);      // fully open
+  TEST_ASSERT_EQUAL_INT(0,   g.gazeX);        // a big stare, centred
+  TEST_ASSERT_EQUAL_INT(0,   g.gazeY);
+  TEST_ASSERT_EQUAL_INT(0,   g.eyeStyle);     // still a flat disc (just bigger)
+}
+
+void test_pose_sleepy_heavy_lids(void) {
+  FaceSprite::Params g = FaceSprite::poseFor(mk(FACE_SLEEPY, 100, 0, 1, 6), 10, 20, 50, 20, 16);
+  TEST_ASSERT(g.openPct <= 32);               // heavy drooping lids
+  TEST_ASSERT_EQUAL_INT(96, g.squash);
+  TEST_ASSERT(g.gazeY >= 0);                  // lids droop down
+}
+
 // --- render() painter + buffer-boundary canary ---------------------------
 
 void test_render_does_not_overflow(void) {
@@ -91,10 +118,17 @@ void test_render_does_not_overflow(void) {
   pose.pupilPct = 40;
   pose.squash  = 100;
   pose.gazeX = 0; pose.gazeY = 0;
+  pose.eyeStyle = 0;
 
   FaceSprite::render(mem, W, H, pose);
 
   // Pad after the logical buffer must be untouched by the renderer.
+  for (int i = W * H; i < W * H + PAD; ++i)
+    TEST_ASSERT_EQUAL_UINT16(0xCAFE, mem[i]);
+
+  // (v1.27.0) the happy "^^" arch painter must also respect the boundary.
+  pose.eyeStyle = 1;
+  FaceSprite::render(mem, W, H, pose);
   for (int i = W * H; i < W * H + PAD; ++i)
     TEST_ASSERT_EQUAL_UINT16(0xCAFE, mem[i]);
 
@@ -120,6 +154,7 @@ void test_render_flat_discs_no_pupil(void) {
   pose.pupilPct = 40;      // pose field kept for the API; renderer ignores it
   pose.squash  = 100;
   pose.gazeX = 0; pose.gazeY = 0;
+  pose.eyeStyle = 0;
 
   FaceSprite::render(buf, W, H, pose);
 
@@ -152,6 +187,39 @@ void test_render_flat_discs_no_pupil(void) {
   delete[] buf;
 }
 
+// (v1.27.0) the HAPPY "^^" arch: a thick upward-curving slit at the top of
+// the socket — lit cyan on the arch, black below it (a *closed* eye cheer).
+void test_render_happy_arch(void) {
+  const int W = 80, H = 70;
+  uint16_t* buf = new uint16_t[W * H];
+
+  FaceSprite::Params pose;
+  pose.cxL = 20;  pose.cyL = 35;
+  pose.cxR = 60;  pose.cyR = 35;
+  pose.irisR   = 16;
+  pose.openPct = 100;
+  pose.pupilPct = 0;
+  pose.squash  = 45;                 // ky = 16*45/100 = 7
+  pose.gazeX = 0; pose.gazeY = 0;
+  pose.eyeStyle = 1;
+
+  FaceSprite::render(buf, W, H, pose);
+
+  int r, g, b;
+  // On the arch at the eye centre: top = cy - 0.80*ky = 29.4, bottom = 33.25,
+  // so row 31 is inside the arch and must be flat cyan.
+  px565(buf[31 * W + 20], r, g, b);
+  TEST_ASSERT(b > 200 && g > 180);              // saturated cyan arch
+  // Above the arch -> black (no eyelid sliver for the closed happy eye).
+  TEST_ASSERT_EQUAL_UINT16(0, buf[24 * W + 20]);
+  // The socket centre (row 35) is BELOW the arch -> black (a "^^", not a disc).
+  TEST_ASSERT_EQUAL_UINT16(0, buf[35 * W + 20]);
+  // Far outside the eye -> black.
+  TEST_ASSERT_EQUAL_UINT16(0, buf[35 * W + 2]);
+
+  delete[] buf;
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_pose_calm_round);
@@ -160,7 +228,11 @@ int main(int, char**) {
   RUN_TEST(test_pose_talk_opens_with_amp);
   RUN_TEST(test_pose_sad_droops);
   RUN_TEST(test_pose_gaze_clamped_inside_iris);
+  RUN_TEST(test_pose_happy_uses_arch);
+  RUN_TEST(test_pose_surprised_wide_and_centred);
+  RUN_TEST(test_pose_sleepy_heavy_lids);
   RUN_TEST(test_render_does_not_overflow);
   RUN_TEST(test_render_flat_discs_no_pupil);
+  RUN_TEST(test_render_happy_arch);
   return UNITY_END();
 }

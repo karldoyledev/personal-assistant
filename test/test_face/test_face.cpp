@@ -122,14 +122,51 @@ void test_params_default_accent_low(void) {
 // --- (v1.16.0) mood per state ---
 void test_mood_maps_state(void) {
   TEST_ASSERT_EQUAL(FACE_CALM,  faceParamsFor(ST_IDLE,  0, 0, 0).mood);
-  TEST_ASSERT_EQUAL(FACE_ALERT, faceParamsFor(ST_LISTEN, 0, 0, 0).mood);
+  // (v1.27.0) LISTEN at t=0 is SURPRISED ("oh!"), settling to ALERT after the
+  // surprise window; THINK/SPEAK map as before.
+  TEST_ASSERT_EQUAL(FACE_SURPRISED, faceParamsFor(ST_LISTEN, 0, 0, 0).mood);
+  TEST_ASSERT_EQUAL(FACE_ALERT, faceParamsFor(ST_LISTEN, 0, Face::kSurpriseMs + 10, 0).mood);
   TEST_ASSERT_EQUAL(FACE_THINK, faceParamsFor(ST_THINK, 0, 0, 0).mood);
   TEST_ASSERT_EQUAL(FACE_TALK,  faceParamsFor(ST_SPEAK, 0, 0, 0).mood);
+}
+
+// --- (v1.27.0) kawaii-expression moods ---
+void test_mood_happy_after_reply(void) {
+  // HAPPY only applies while IDLE (the reply just finished).
+  TEST_ASSERT_EQUAL(FACE_HAPPY, faceParamsFor(ST_IDLE, 0, 0, 0, false, true).mood);
+  // Other states ignore the happy flag (their own mood wins).
+  TEST_ASSERT_EQUAL(FACE_TALK,  faceParamsFor(ST_SPEAK, 0, 0, 0, false, true).mood);
+  // Sad always beats happy.
+  TEST_ASSERT_EQUAL(FACE_SAD,   faceParamsFor(ST_IDLE, 0, 0, 0, true, true).mood);
+}
+
+void test_mood_surprise_window(void) {
+  TEST_ASSERT_EQUAL(FACE_SURPRISED,
+                    faceParamsFor(ST_LISTEN, 0, Face::kSurpriseMs - 1, 0).mood);
+  TEST_ASSERT_EQUAL(FACE_ALERT,
+                    faceParamsFor(ST_LISTEN, 0, Face::kSurpriseMs, 0).mood);
+  // Surprised mouth is a round "o" (45); settled listening is parted (16).
+  TEST_ASSERT_EQUAL(45, faceParamsFor(ST_LISTEN, 0, 0, 0).mouthOpenPct);
+  TEST_ASSERT_EQUAL(16, faceParamsFor(ST_LISTEN, 0, Face::kSurpriseMs, 0).mouthOpenPct);
+}
+
+void test_mood_sleepy_after_long_idle(void) {
+  TEST_ASSERT_EQUAL(FACE_CALM,
+                    faceParamsFor(ST_IDLE, 0, Face::kSleepyIdleMs - 1, 0).mood);
+  TEST_ASSERT_EQUAL(FACE_SLEEPY,
+                    faceParamsFor(ST_IDLE, 0, Face::kSleepyIdleMs, 0).mood);
+  // Napping lids droop down; a HAPPY flag beats sleepy while it lasts.
+  FaceParams sz = faceParamsFor(ST_IDLE, 0, Face::kSleepyIdleMs * 2, 0);
+  TEST_ASSERT_EQUAL(FACE_SLEEPY, sz.mood);
+  TEST_ASSERT_EQUAL(1, sz.gazeDy);
 }
 
 void test_mood_sad_override(void) {
   FaceParams p = faceParamsFor(ST_THINK, 0, 0, 0, true);   // sad wins over any state
   TEST_ASSERT_EQUAL(FACE_SAD, p.mood);
+  // ... including over the new moods.
+  TEST_ASSERT_EQUAL(FACE_SAD, faceParamsFor(ST_IDLE, 0, 0, 0, true, true).mood);
+  TEST_ASSERT_EQUAL(FACE_SAD, faceParamsFor(ST_IDLE, 0, Face::kSleepyIdleMs, 0, true).mood);
   TEST_ASSERT_EQUAL(FACE_CALM, faceParamsFor(ST_IDLE, 0, 0, 0, false).mood);
 }
 
@@ -212,6 +249,9 @@ int main(int, char**) {
   RUN_TEST(test_think_mouth_closed_and_sweep);
   RUN_TEST(test_params_default_accent_low);
   RUN_TEST(test_mood_maps_state);
+  RUN_TEST(test_mood_happy_after_reply);
+  RUN_TEST(test_mood_surprise_window);
+  RUN_TEST(test_mood_sleepy_after_long_idle);
   RUN_TEST(test_mood_sad_override);
   RUN_TEST(test_gaze_by_state);
   RUN_TEST(test_gaze_idle_drifts_deterministically);

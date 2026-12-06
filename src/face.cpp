@@ -70,7 +70,7 @@ int faceSkinNextIndex(int skin) {
   return (skin + 1) % kFaceSkinCount;
 }
 
-FaceParams faceParamsFor(AssistantState s, uint32_t nowMs, uint32_t sinceMs, int ampPct, bool sad) {
+FaceParams faceParamsFor(AssistantState s, uint32_t nowMs, uint32_t sinceMs, int ampPct, bool sad, bool happy) {
   FaceParams p;
   p.accent      = faceAccentForTier(0);        // default LOW; glue overrides
   p.eyeOpenPct  = blinkEye(nowMs);
@@ -100,8 +100,22 @@ FaceParams faceParamsFor(AssistantState s, uint32_t nowMs, uint32_t sinceMs, int
       p.gazeDy = (int)((nowMs / 2400u) % 3u) - 1;
       break;
   }
+
+  // (v1.27.0) kawaii-expression moods — derived from timing, not just state.
+  if (s == ST_LISTEN && sinceMs < Face::kSurpriseMs) {
+    p.mood = FACE_SURPRISED;                     // "oh! someone's talking to me"
+    p.gazeDx = 0; p.gazeDy = 0;                  // big wide stare, centred
+  }
+  if (s == ST_IDLE) {
+    if (happy)       p.mood = FACE_HAPPY;        // reply just finished: "^^"
+    else if (sinceMs >= Face::kSleepyIdleMs) {
+      p.mood = FACE_SLEEPY;                      // dozing off after a quiet minute
+      p.gazeDx = 0; p.gazeDy = 1;                // lids droop down
+    }
+  }
+
   if (sad) {
-    p.mood = FACE_SAD;
+    p.mood = FACE_SAD;                           // an AI error beats everything
     p.gazeDx = 0;
     p.gazeDy = 2;                                // eyes droop down
   }
@@ -112,7 +126,8 @@ FaceParams faceParamsFor(AssistantState s, uint32_t nowMs, uint32_t sinceMs, int
       p.mouthOpenPct = 8 + (92 * pc(ampPct)) / 100;   // 8 (silence) .. 100 (loud)
       break;
     case ST_LISTEN:
-      p.mouthOpenPct = 16;                            // slightly parted, ready
+      // SURPRISED opens as a round "o"; settled listening is slightly parted.
+      p.mouthOpenPct = (p.mood == FACE_SURPRISED) ? 45 : 16;
       break;
     case ST_THINK:
       // A 0..100 sweep (repeat every ~2.5 s) driving the spinner/dots.
@@ -120,8 +135,11 @@ FaceParams faceParamsFor(AssistantState s, uint32_t nowMs, uint32_t sinceMs, int
       p.mouthOpenPct = 8;                             // lips pressed while thinking
       break;
     default:                                          // ST_IDLE
-      // Idle lips pulse subtly with the breathing swell (feels alive).
-      p.mouthOpenPct = 8 + (p.breathePct / 8);
+      // Idle lips pulse subtly with the breathing swell (feels alive); HAPPY
+      // opens a contented little smile, SLEEPY relaxes to a thin line.
+      if (p.mood == FACE_HAPPY)      p.mouthOpenPct = 20;
+      else if (p.mood == FACE_SLEEPY) p.mouthOpenPct = 6;
+      else                           p.mouthOpenPct = 8 + (p.breathePct / 8);
       break;
   }
   return p;

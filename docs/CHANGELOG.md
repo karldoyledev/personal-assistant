@@ -8,6 +8,77 @@
 > this file is the one-line history. **Where we are now:** [`STATUS.md`](STATUS.md).
 
 ---
+## 2026-12-06 - feat: Avatar EYES gets kawaii touches + THREE new expression moods - HAPPY (^^), SURPRISED, SLEEPY (v1.27.0)
+
+Source change -> version MINOR **1.26.0 -> 1.27.0** (user-visible: the face now
+expresses delight, surprise and sleepiness, and has blush cheeks + a smile).
+
+Symptom / context: the user's terse ask was "Better_cuter_view_with_expressions";
+asked to pick a direction, they answered **"Make it cuter with kawaii touches and
+add the other moods to it too."** This is the fourth avatar iteration in the
+taste loop (v1.24 flat discs -> v1.25 glossy -> v1.26 flat + animated ->
+v1.27.0 kawaii + expressive): the flat glowing robot-eye look they chose is KEPT,
+and cuteness/expression is layered on top.
+
+Root cause: at v1.26 the face only spoke the five base moods (CALM / ALERT /
+THINK / TALK / SAD) with a flat mouth bar — nothing "cute" (no cheeks, no smile)
+and nothing reactive beyond the state machine (no delight after a reply, no
+surprise on listen, no dozing while idle).
+
+Fix / change:
+
+- **`src/face.h` / `src/face.cpp`** — `FaceMood` grows three moods:
+  **`FACE_HAPPY`** (IDLE for `Face::kHappyHoldMs` (3.5 s) after a spoken reply
+  finishes — the glue sets `g_faceHappyUntil`, `faceParamsFor(..., happy)` picks it),
+  **`FACE_SURPRISED`** (first `Face::kSurpriseMs` (600 ms) of LISTEN — "oh!"), and
+  **`FACE_SLEEPY`** (IDLE after `Face::kSleepyIdleMs` (60 s) of quiet — napping).
+  `sad` still beats everything; HAPPY only applies while IDLE. New pure constants
+  `kHappyHoldMs` / `kSurpriseMs` / `kSleepyIdleMs` in `namespace Face`.
+- **`src/face_sprite.{h,cpp}`** — `Params` gains `eyeStyle`:
+  - `0` = flat glow disc (unchanged), `1` = the **HAPPY "^^" arch**: a thick
+    upward-curving slit at the top of each socket (parabola
+    `top = cy - 0.80*ky*(1-fx^2)`, thickness `0.55*ky`) — closed smiling eyes,
+    flat cyan, no eyelid.
+  - SURPRISED pose = extra-wide/tall disc (squash 128, fully open, centred);
+    SLEEPY pose = heavy lids (openPct clamped to 32, squash 96, gaze down).
+  - The disc rim AA softened (`soft` 0.16 -> 0.24) — a gentle "glow" edge (the
+    kawaii softness; still flat inside, still no pupil/glint/gradient).
+- **`src/main.cpp`**:
+  - **Blush cheeks** (`kBlushCol` warm pink 255,138,160, bg_opa 110): two soft
+    discs tucked below-outer of each eye; shown on CALM/HAPPY/SURPRISED/ALERT and
+    gently pulsing with the breathing swell; hidden otherwise.
+  - **Mouths per mood** (reusing the existing LVGL arc + bar): CALM = a small
+    breathing **smile arc** (the "always-present smile"), HAPPY = a bigger delightful
+    smile, SURPRISED = a round **"o"** (bar with radius = half), SLEEPY = a thin
+    relaxed line; ALERT/THINK/TALK keep the flat bar; SAD now draws a **true frown**
+    arc (top half = `bg_angles(180,360)`) — LVGL arcs sweep clockwise from 0° (3
+    o'clock, 90° = bottom), so the old `(25,155)` "frown" was actually a belly-down
+    arc; both halves are now geometrically correct (smile = `(0,180)`).
+  - `machineStep` sets `g_faceHappyUntil = now + kHappyHoldMs` at both
+    EF_PLAYBACK_DONE points (deadline-tick and audio-pump finish); `faceCb`
+    passes `happy` into `faceParamsFor`; the sprite repaint key now includes
+    `eyeStyle` so a disc->arch switch repaints.
+- **`tools/gen_face_eyes.py`** — preview mirrors the new moods + renders the
+  "^^" arch as `^`; frames list gains HAPPY / SURPRISED / SLEEPY.
+- **Tests** — `test_face` +4 (`test_mood_happy_after_reply`, `test_mood_surprise_window`,
+  `test_mood_sleepy_after_long_idle`, `test_mood_maps_state` updated for the
+  LISTEN-at-t0 = SURPRISED mapping); `test_face_sprite` +4 (happy-arch pose +
+  surprised/sleepy poses + `test_render_happy_arch` pixel test; the boundary
+  canary now also runs the arch painter). All hand-built poses set `eyeStyle`
+  explicitly.
+
+Verification: `pio test -e native` -> **288/288 PASS** (281 prior + 7 new);
+sanitizer gate `tools\test_native_san.ps1` -> **288/288 PASS** (clang
+ASan+UBSan, fatal on first violation); `pio run` -> **SUCCESS v1.27.0 build 64**
+(RAM 55.7%, Flash 41.7%; +~2 KB flash for the arch painter + blush, no RAM delta
+since the blush are two tiny LVGL objects). **Not flashed** (one COM owner; flash
+is the user's call). Hardware-verify: idle smile + gentle blush, `listen` = a
+surprised "o" + wide eyes for ~0.6 s then settled ALERT, `think` squint, `speak`
+voice mouth, a REAL reply ending in ~3.5 s of "^^" + big smile + blush, ~60 s of
+quiet IDLE = dozing heavy-lidded face, AI error = droop + true frown, and the
+soft glow rim on the flat discs.
+
+---
 ## 2026-12-06 - tools: NEW "Face Sprite Studio" web lab (tools/sprite_lab) — zero-firmware face-art iteration
 
 Source change -> **tools-only** (no firmware change, no version bump): a new

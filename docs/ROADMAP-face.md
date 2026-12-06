@@ -5,7 +5,7 @@
 > while speaking. This is a **display / UI** feature — it is **not AI** (the AI pipeline lives in
 > [`ROADMAP-voice.md`](ROADMAP-voice.md) and merely *drives* this face via state + audio amplitude).
 >
-> **Status:** **BUILT v9 (v1.25.0, 2026-12-06)** — see the ✅ Status block below. It is the **Avatar (face)** element of **Phase 2** ([`ROADMAP-phase2.md`](ROADMAP-phase2.md)) and is driven by the voice pipeline (state + amplitude).
+> **Status:** **BUILT v11 (v1.27.0, 2026-12-06)** — see the ✅ Status block below. It is the **Avatar (face)** element of **Phase 2** ([`ROADMAP-phase2.md`](ROADMAP-phase2.md)) and is driven by the voice pipeline (state + amplitude).
 > **Current state:** [`STATUS.md`](STATUS.md) · **History:** [`CHANGELOG.md`](CHANGELOG.md) ·
 > **Builds on:** the Phase-1 UI/state work — [`archive/ROADMAP-MVP.md`](archive/ROADMAP-MVP.md) (S4 UI shell + S5 state machine) ·
 > **Hardware/LVGL rules:** [`FOUNDATION.md`](FOUNDATION.md).
@@ -13,45 +13,56 @@
 ---
 
 ## ✅ Status
-- **BUILT v10 — ONE face: `eyes` (v1.26.0, 2026-12-06).**
+- **BUILT v11 — ONE face: `eyes` (v1.27.0, 2026-12-06).**
   v1.22.0 removed `dot` + `tamagotchi` (v1.21.0 had already pruned retro /
   ring / anki / bmo / aibo); the user keeps only the default EYES face.
   **v1.26.0 reverted the *shading* of v1.25.0** (the glossy radial-gradient
-  iris + pupil + glint read as "too polished"): the eyes are now **two FLAT
-  solid-cyan glow discs** — the "robot personal assistant" look the user asked
-  for, matching their reference photo `docs/face.png` (measured eye colour
-  ≈ 46,241,250; flat fill, no pupil / gradient / glint) — while KEEPING the
-  sprite *animation*: the **eyelid** for the smooth blink / THINK squint /
-  SAD droop, per-mood **squash/width**, and the breathing bob.
-  (History: v1.24.0 was also flat discs but with NO animation — "frozen".)
+  iris + pupil + glint read as "too polished"): the eyes are two **FLAT
+  solid-cyan glow discs** — the "robot personal assistant" look of
+  `docs/face.png` (measured eye colour ≈ 46,241,250; flat fill, no pupil /
+  gradient / glint) — with the sprite *animation* kept (eyelid for blink /
+  THINK squint / SAD droop, per-mood squash/width, breathing bob).
+  **v1.27.0 = the kawaii expressive pass** the user asked for
+  ("make it cuter with kawaii touches and add the other moods"): the flat
+  disc look is KEPT and layered with three NEW moods + cuteness.
   - **EYES** (`face eyes`, the only skin) — two **flat glowing discs**
     rendered by the pure `src/face_sprite.{h,cpp}` module onto a PSRAM
-    `lv_canvas`: one saturated cyan, soft AA rim, and an **eyelid** that
-    closes for the smooth blink / THINK squint / SAD droop. Per-mood poses
-    from the `FaceSprite::poseFor()` frame picker (CALM round, LISTEN wide,
-    THINK half-lid squint, TALK opens with the amplitude, SAD droop);
-    repainted only when the pose key changes.
-  - **MOUTH** — recoloured v1.26.0 to the **same flat cyan** as the eyes
-    (reference face.png has a little cyan bar below the eyes); still a small
-    rounded bar that animates in every mood (breathing in idle, parted on
-    LISTEN, pressed on THINK, opens wide with the voice on SPEAK); the SAD
-    frown arc keeps the LVGL **arc knob hidden** so the blue "mouth dot" is
-    gone.
+    `lv_canvas`: one saturated cyan, a **softer AA glow rim** (v1.27.0),
+    and an **eyelid** for the smooth blink / THINK squint / SAD droop.
+    Per-mood poses from the `FaceSprite::poseFor()` frame picker (CALM
+    round, LISTEN wide, THINK half-lid squint, TALK opens with the
+    amplitude, SAD droop); repainted only when the pose key changes.
+    **v1.27.0 new moods:** **HAPPY** = closed **"^^" arch eyes** (`eyeStyle
+    1`: a thick upward-curving slit — like ⌒⌒) for ~3.5 s after a spoken
+    reply; **SURPRISED** = extra-wide/tall disc (squash 128, fully open);
+    **SLEEPY** = heavy drooping lids (openPct capped at 32) after ~60 s of
+    quiet IDLE.
+  - **KAWAII touches (v1.27.0):** two soft pink **blush cheeks**
+    (`kBlushCol` 255,138,160 @ opa 110) tucked below-outer of the eyes,
+    shown on CALM/HAPPY/SURPRISED/ALERT and pulsing with the breathing
+    swell; the **mouth morphs per mood** — a small breathing **smile arc**
+    in idle (the "always-present smile"), a bigger smile on HAPPY, a round
+    **"o"** on SURPRISED, a thin line on SLEEPY, the voice-width bar on
+    TALK, parted on LISTEN, pressed on THINK, and a **true frown** (top
+    half) on SAD (LVGL arcs sweep clockwise from 0° = 3 o'clock, 90° =
+    bottom, so smile = `bg_angles(0,180)`, frown = `(180,360)`).
   - Art preview tool: `tools/gen_face_eyes.py` (dependency-free ASCII render
-    of every pose).
+    of every pose incl. the "^^" arch).
   **default face = `eyes`**. Skin registry `FACE_SKIN_EYES` (count 1);
   `face eyes` / BOOT tap / NVS `fc`.
-  Host-verified (full native + sanitizer) + `pio run` SUCCESS v1.26.0.
+  Host-verified (full native + sanitizer) + `pio run` SUCCESS v1.27.0.
   **Hardware-verify pending.**
 
-## How to A/B on the board (after flashing b63)
+## How to A/B on the board (after flashing b64)
 1. `face` — shows the current skin (`eyes`; the only one).
 2. BOOT **tap** while IDLE re-applies the face (wraps on itself); BOOT hold = talk.
 3. `idle` / `listen` / `think` / `speak` force-states show each mood's eyes:
-   round / wide / squint / open-with-the-voice; a real reply drives the mouth;
-   `model echo|atlas|oracle` changes the tier accent.
-4. The AI-error banner (on a failed call) also turns the eyes sad (droop).
-5. Watch the smooth blink (~2.8 s cycle) and the per-mood shapes in IDLE.
+   round+smile / surprised-"o"-then-wide / squint / open-with-the-voice; a
+   REAL reply ends in ~3.5 s of "^^" + big smile + blush; ~60 s of quiet
+   IDLE = sleeping face; `model echo|atlas|oracle` changes the tier accent.
+4. The AI-error banner (on a failed call) also turns the eyes sad (droop) +
+   a real frown.
+5. Watch the smooth blink (~2.8 s cycle), the per-mood shapes and the blush.
 
 > **Design before flashing → Face Sprite Studio** (`tools/sprite_lab/`, see
 > `TtsPersonaLab`-style lab): run `tools/sprite_lab/run_sprite_lab.cmd` →

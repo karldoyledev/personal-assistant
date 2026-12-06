@@ -336,6 +336,9 @@ static int g_faceSkin = FACE_SKIN_EYES;  // default: the face (user's pick)
 // eyes). NOT the tier accent (v1.24's complaint). The tier accent still
 // tints the LISTEN orbit dots + THINK ring.
 static const lv_color_t kMouthCol = lv_color_make(44, 236, 250);
+// (v1.27.0) kawaii blush: a soft warm pink cheek glow, shown in the
+// contented moods (CALM / HAPPY / SURPRISED / ALERT).
+static const lv_color_t kBlushCol = lv_color_make(255, 138, 160);
 static lv_obj_t*  faceSprite     = NULL;        // the LVGL canvas showing the eyes
 static uint16_t*  faceSpriteBuf  = NULL;        // its pixel buffer (PSRAM)
 static uint32_t   faceSpriteKey  = 0xFFFFFFFFu; // last-painted pose key (forces first paint)
@@ -344,9 +347,11 @@ static lv_obj_t* faceMouthArc   = NULL;    // smile / frown arc
 static lv_obj_t* faceMouthBar   = NULL;    // flat / open mouth bar (TALK)
 static lv_obj_t* faceEarDots[6] = { NULL };// LISTEN orbit dots
 static lv_obj_t* faceThink      = NULL;    // THINK: sweeping ring (lv_arc spinner)
+static lv_obj_t* faceBlush[2]   = { NULL, NULL };  // (v1.27.0) kawaii cheek blush
 static FaceColor g_faceAccent  = { 90, 220, 120 };  // last-applied accent (for blending)
 static uint32_t  g_faceStateAt = 0;    // millis() when the current state began (sinceMs)
 static AssistantState g_facePrev = ST_IDLE;
+static uint32_t  g_faceHappyUntil = 0; // (v1.27.0) millis() the face stays HAPPY (^^) until
 
 static uint32_t  uptimeSec   = 0;
 static uint32_t  g_warnUntil = 0;      // S6: millis() until the warning banner hides
@@ -1625,6 +1630,8 @@ void machineStep() {
     logLine("AUDIO", "playback done");
     appendTranscript("playback done");
     applyState("playback done");
+    // (v1.27.0) a spoken reply completed -> the face reacts delighted "^^".
+    g_faceHappyUntil = now + Face::kHappyHoldMs;
   } else if (eff == EF_START_LISTEN) {
     if (!g_audioOk) {                       // can't record -> recover to IDLE
       appendTranscript("audio unavailable");
@@ -1644,6 +1651,8 @@ void machineStep() {
         logLine("AUDIO", "playback done");
         appendTranscript("playback done");
         applyState("playback done");
+        // (v1.27.0) a spoken reply completed -> delighted "^^" face.
+        g_faceHappyUntil = now + Face::kHappyHoldMs;
       }
     }
   }
@@ -1830,6 +1839,17 @@ void createFace(void) {
   lv_obj_set_style_bg_color(faceMouthBar, kMouthCol, 0);
   lv_obj_set_style_border_width(faceMouthBar, 0, 0);
   lv_obj_set_style_pad_all(faceMouthBar, 0, 0);
+  // (v1.27.0) kawaii blush cheeks: two soft pink discs tucked below-outer of
+  // each eye (they peek out like warm anime cheeks). Hidden per mood in
+  // faceMoodCommon; a gentle breathing pulse is applied there.
+  for (int i = 0; i < 2; i++) {
+    const lv_coord_t bx = FACE_CX + ((i == 0) ? -82 : 82) - 10;
+    faceBlush[i] = dotCircle(bx, FACE_CY + 42, 20, kBlushCol);
+    if (faceBlush[i]) {
+      lv_obj_set_style_bg_opa(faceBlush[i], 110, 0);      // soft, not neon
+      faceSetHidden(faceBlush[i], true);
+    }
+  }
   faceSetHidden(faceMouthArc, true);
   faceSetHidden(faceMouthBar, false);
 
@@ -1959,38 +1979,76 @@ static void warnBlinkCb(lv_timer_t* t) {
 // glossy EYES canvas; faceEyesUpdate calls this every frame.
 static void faceMoodCommon(const FaceParams& p) {
   const FaceColor& c = g_faceAccent;
-  // Mouth by mood — v1.26.0: the everyday mouth is a small rounded bar in
-  // the same flat cyan as the eye discs that ANIMATES (breathing in idle,
-  // wide when listening, pressing while thinking, opening with the voice).
+  // (v1.27.0) The mouth is now a small set of expressive shapes:
+  //   CALM        small breathing SMILE arc (the "always-present smile")
+  //   HAPPY       a bigger delighted SMILE
+  //   SURPRISED   a round "o"
+  //   ALERT/THINK/TALK  the flat rounded BAR (parted / pressed / voice-width)
+  //   SLEEPY      a thin relaxed line
+  //   SAD         a real FROWN arc (top half; the blue knob stays hidden)
+  // LVGL arcs sweep their bg angles clockwise from 0° (3 o'clock, 90° =
+  // bottom), so a bottom arc / smile = (0,180) and a top arc / frown =
+  // (180,360).
+  auto smileArc = [](lv_coord_t w, lv_coord_t h, lv_coord_t y) {
+    faceSetHidden(faceMouthArc, false);
+    faceSetHidden(faceMouthBar, true);
+    lv_arc_set_bg_angles(faceMouthArc, 0, 180);   // smile = bottom half
+    lv_arc_set_value(faceMouthArc, 100);
+    lv_obj_set_size(faceMouthArc, w, h);
+    lv_obj_set_pos(faceMouthArc, FACE_CX - w / 2, y);
+  };
+  auto mouthBar = [](lv_coord_t w, lv_coord_t h, lv_coord_t y, int radius) {
+    faceSetHidden(faceMouthArc, true);
+    faceSetHidden(faceMouthBar, false);
+    lv_obj_set_size(faceMouthBar, w, h);
+    lv_obj_set_pos(faceMouthBar, FACE_CX - w / 2, y);
+    lv_obj_set_style_radius(faceMouthBar, radius, 0);
+  };
+
   switch (p.mood) {
     case FACE_CALM:                       // gentle breathing smile
-      faceSetHidden(faceMouthArc, true);
-      faceSetHidden(faceMouthBar, false);
-      lv_obj_set_size(faceMouthBar, 40, 6 + (p.breathePct * 6) / 100);  // 6..9
-      lv_obj_set_pos(faceMouthBar, FACE_CX - 20, FACE_CY + 40);
+      smileArc(38 + (p.breathePct * 18) / 100, 26, FACE_CY + 36);
+      break;
+    case FACE_HAPPY:                      // delighted "^^" + a warm smile
+      smileArc(58 + (p.breathePct * 18) / 100, 40, FACE_CY + 20);
+      break;
+    case FACE_SURPRISED:                  // a round "o" of surprise
+      mouthBar(22, 22, FACE_CY + 34, 11);
       break;
     case FACE_ALERT:                      // slightly parted, ready to reply
-      faceSetHidden(faceMouthArc, true);
-      faceSetHidden(faceMouthBar, false);
-      lv_obj_set_size(faceMouthBar, 44, 12);
-      lv_obj_set_pos(faceMouthBar, FACE_CX - 22, FACE_CY + 36);
+      mouthBar(44, 12, FACE_CY + 36, 4);
       break;
     case FACE_THINK:                      // lips pressed while thinking
-      faceSetHidden(faceMouthArc, true);
-      faceSetHidden(faceMouthBar, false);
-      lv_obj_set_size(faceMouthBar, 38, 6);
-      lv_obj_set_pos(faceMouthBar, FACE_CX - 19, FACE_CY + 40);
+      mouthBar(38, 6, FACE_CY + 40, 4);
       break;
     case FACE_TALK:                       // opens wide with the playback amplitude
-      faceSetHidden(faceMouthArc, true);
-      faceSetHidden(faceMouthBar, false);
-      lv_obj_set_size(faceMouthBar, 48, 6 + (p.mouthOpenPct * 30) / 100);  // 6..36
-      lv_obj_set_pos(faceMouthBar, FACE_CX - 24, FACE_CY + 40);
+      mouthBar(48, 6 + (p.mouthOpenPct * 30) / 100, FACE_CY + 40, 4);  // 6..36
       break;
-    default:                              // FACE_SAD: a frown arc
+    case FACE_SLEEPY:                     // dozing: a thin relaxed line
+      mouthBar(30, 4, FACE_CY + 42, 2);
+      break;
+    default:                              // FACE_SAD: a true frown arc
       faceSetHidden(faceMouthArc, false);
       faceSetHidden(faceMouthBar, true);
+      lv_arc_set_bg_angles(faceMouthArc, 180, 360);  // frown = top half
+      lv_arc_set_value(faceMouthArc, 100);
+      lv_obj_set_size(faceMouthArc, 64, 64);
+      lv_obj_set_pos(faceMouthArc, FACE_CX - 32, FACE_CY + 12);
       break;
+  }
+
+  // (v1.27.0) kawaii blush cheeks: soft pink, shown on the contented moods,
+  // gently pulsing with the breathing swell.
+  const bool blush = (p.mood == FACE_CALM || p.mood == FACE_HAPPY ||
+                      p.mood == FACE_SURPRISED || p.mood == FACE_ALERT);
+  for (int i = 0; i < 2; i++) {
+    if (!faceBlush[i]) continue;
+    faceSetHidden(faceBlush[i], !blush);
+    if (blush) {
+      const lv_coord_t d = 18 + (p.breathePct * 8) / 100;   // ~20..21 subtle pulse
+      lv_obj_set_size(faceBlush[i], d, d);
+      lv_obj_set_style_radius(faceBlush[i], d / 2, 0);
+    }
   }
 
   // LISTEN: orbit dots appear (accent). THINK: the sweeping ring.
@@ -2035,7 +2093,8 @@ static void faceEyesUpdate(const FaceParams& p) {
                      | (bucket(pose.squash, 8)    << 6)
                      | (bucket(pose.pupilPct, 6)  << 12)
                      | (bucket(pose.gazeX, 3)     << 18)
-                     | (bucket(pose.gazeY, 3)     << 24);
+                     | (bucket(pose.gazeY, 3)     << 24)
+                     | ((uint32_t)pose.eyeStyle   << 27);   // (v1.27.0) disc vs ^^
   if (key != faceSpriteKey) {
     FaceSprite::render(faceSpriteBuf, FACE_CANVAS_W, FACE_CANVAS_H, pose);
     faceSpriteKey = key;
@@ -2063,7 +2122,9 @@ void faceCb(lv_timer_t* t) {
 
   const int amp = (g_sm.state == ST_SPEAK) ? audioPlayAmpPct() : 0;
   const bool sad = (g_warnUntil != 0);         // AI error banner -> sad face
-  const FaceParams p = faceParamsFor(g_sm.state, now, sinceMs, amp, sad);
+  // (v1.27.0) delighted "^^" for ~3.5 s after a spoken reply finishes.
+  const bool happy = (now < g_faceHappyUntil);
+  const FaceParams p = faceParamsFor(g_sm.state, now, sinceMs, amp, sad, happy);
 
   faceEyesUpdate(p);   // the single EYES skin (flat glow discs)
 }

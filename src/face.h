@@ -27,20 +27,28 @@
 namespace Face {
   const uint32_t kBlinkPeriodMs = 2800u;   // ms between blinks
   const uint32_t kBlinkClosedMs = 180u;    // ms each blink takes (close+open)
+  // (v1.27.0) kawaii-expression timing windows:
+  const uint32_t kHappyHoldMs   = 3500u;   // ms the face stays HAPPY (^^) after a reply finishes
+  const uint32_t kSurpriseMs    = 600u;    // ms of SURPRISED (wide eyes + "o") as LISTEN begins
+  const uint32_t kSleepyIdleMs  = 60000u;  // ms of quiet IDLE before the face dozes off (SLEEPY)
 }
 
 struct FaceColor {
   uint8_t r, g, b;
 };
 
-// (v1.16.0) The assistant state machine maps onto five moods every skin
+// (v1.16.0) The assistant state machine maps onto these moods every skin
 // renders (a skin may shade them differently, but the concept is shared):
 enum FaceMood {
   FACE_CALM,    // IDLE        - relaxed, present, breathing
   FACE_ALERT,   // LISTEN      - ears open, listening for speech
   FACE_THINK,   // THINK       - concentrating (spinner / dots)
   FACE_TALK,    // SPEAK       - mouth follows playback amplitude
-  FACE_SAD      // AI error    - droop + dim (glue sets it while a warning shows)
+  FACE_SAD,     // AI error    - droop + dim (glue sets it while a warning shows)
+  // (v1.27.0) kawaii-expression moods:
+  FACE_HAPPY,      // a reply just finished - closed "^^" eyes + a smile + blush
+  FACE_SURPRISED,  // LISTEN begins - very wide eyes + a round "o" mouth
+  FACE_SLEEPY      // IDLE too long - heavy drooping lids, napping
 };
 
 struct FaceParams {
@@ -92,4 +100,6 @@ FaceColor faceAccentBlend(FaceColor a, FaceColor b, uint8_t blend);
 //   sinceMs — ms since the current assistant state began
 //   ampPct  — 0..100 playback amplitude while speaking, else ~0
 //   sad     — (v1.16.0) AI error active; overrides the mood to FACE_SAD
-FaceParams faceParamsFor(AssistantState s, uint32_t nowMs, uint32_t sinceMs, int ampPct, bool sad = false);
+//   happy   — (v1.27.0) a reply just finished (IDLE only); overrides to
+//             FACE_HAPPY (^^ + smile) while true
+FaceParams faceParamsFor(AssistantState s, uint32_t nowMs, uint32_t sinceMs, int ampPct, bool sad = false, bool happy = false);

@@ -17,7 +17,8 @@
 //    - poseFor() = the frame "picker": FaceParams + eye geometry -> the
 //      concrete pose that mood/blink/gaze/amplitude should render. The
 //      pupil/gaze fields are still produced for API stability and the
-//      repaint key, but the v1.26.0 painter draws a plain disc.
+//      repaint key, but the v1.26.0 painter draws a plain disc. v1.27.0
+//      adds `eyeStyle = 1` for the HAPPY "^^" arch (closed happy eyes).
 //    - render()  = the painter: fills buf with the two eyes for a pose.
 //
 //  Buffer contract (dev rule 1.6, buffer-boundary gate): render() writes
@@ -36,6 +37,7 @@ struct Params {
   int   pupilPct;      // pupil radius as % of irisR
   int   squash;        // vertical iris squash %  (100 = round, 70 squint, 125 wide)
   int   gazeX, gazeY;  // pupil centre offset (px), clamped inside the iris
+  int   eyeStyle;      // (v1.27.0) 0 = flat glow disc  ·  1 = happy "^^" arch
 };
 
 // The frame picker: turn the pure face state into a concrete pose. Pure +
