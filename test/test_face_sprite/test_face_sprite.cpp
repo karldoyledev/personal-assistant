@@ -30,7 +30,7 @@ void tearDown(void) {}
 void test_pose_calm_round(void) {
   FaceSprite::Params g = FaceSprite::poseFor(mk(FACE_CALM, 100, 0, 0, 8), 10, 20, 50, 20, 16);
   TEST_ASSERT_EQUAL_INT(100, g.openPct);
-  TEST_ASSERT_EQUAL_INT(102, g.squash);
+  TEST_ASSERT_EQUAL_INT(120, g.squash);   // (v1.29.0) elongated oval like docs/face.png
   TEST_ASSERT_EQUAL_INT(38,  g.pupilPct);
   TEST_ASSERT_EQUAL_INT(0,   g.eyeStyle);   // (v1.27.0) flat discs by default
   TEST_ASSERT_EQUAL_INT(10,  g.cxL);
@@ -84,6 +84,14 @@ void test_pose_happy_uses_arch(void) {
   TEST_ASSERT_EQUAL_INT(0,   g.gazeY);
 }
 
+void test_pose_angry_brows(void) {
+  FaceSprite::Params g = FaceSprite::poseFor(mk(FACE_ANGRY, 100, 0, 0, 8), 10, 20, 50, 20, 16);
+  TEST_ASSERT_EQUAL_INT(100, g.openPct);
+  TEST_ASSERT(g.browSlant > 0);       // inner brows slant down -> angry
+  TEST_ASSERT_EQUAL_INT(8, g.browThick);  // thicker, more intense brows
+  TEST_ASSERT_TRUE(g.browEnable);
+}
+
 void test_pose_surprised_wide_and_centred(void) {
   FaceSprite::Params g = FaceSprite::poseFor(mk(FACE_SURPRISED, 100, 3, 3, 45), 10, 20, 50, 20, 16);
   TEST_ASSERT_EQUAL_INT(128, g.squash);       // extra wide / tall
@@ -119,6 +127,8 @@ void test_render_does_not_overflow(void) {
   pose.squash  = 100;
   pose.gazeX = 0; pose.gazeY = 0;
   pose.eyeStyle = 0;
+  pose.browLift = 8;  pose.browSlant = 0;  pose.browCurve = 12;
+  pose.browThick = 6; pose.browEnable = true;
 
   FaceSprite::render(mem, W, H, pose);
 
@@ -155,6 +165,8 @@ void test_render_flat_discs_no_pupil(void) {
   pose.squash  = 100;
   pose.gazeX = 0; pose.gazeY = 0;
   pose.eyeStyle = 0;
+  pose.browLift = 8;  pose.browSlant = 0;  pose.browCurve = 12;
+  pose.browThick = 6; pose.browEnable = true;
 
   FaceSprite::render(buf, W, H, pose);
 
@@ -202,6 +214,8 @@ void test_render_happy_arch(void) {
   pose.squash  = 45;                 // ky = 16*45/100 = 7
   pose.gazeX = 0; pose.gazeY = 0;
   pose.eyeStyle = 1;
+  pose.browLift = 8;  pose.browSlant = 0;  pose.browCurve = 12;
+  pose.browThick = 6; pose.browEnable = true;
 
   FaceSprite::render(buf, W, H, pose);
 
@@ -229,6 +243,7 @@ int main(int, char**) {
   RUN_TEST(test_pose_sad_droops);
   RUN_TEST(test_pose_gaze_clamped_inside_iris);
   RUN_TEST(test_pose_happy_uses_arch);
+  RUN_TEST(test_pose_angry_brows);
   RUN_TEST(test_pose_surprised_wide_and_centred);
   RUN_TEST(test_pose_sleepy_heavy_lids);
   RUN_TEST(test_render_does_not_overflow);

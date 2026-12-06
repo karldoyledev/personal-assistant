@@ -33,8 +33,9 @@ public struct ArtColor
 /// <summary>
 ///  The moods the EYES face can be in — mirrors <c>FaceMood</c> in src/face.h,
 ///  with TALK split into quiet (0 amplitude) / open (100 amplitude).
+///  (v1.27.0 added HAPPY / SURPRISED / SLEEPY.)
 /// </summary>
-public enum Mood { Calm, Alert, Think, TalkQuiet, TalkOpen, Sad }
+public enum Mood { Calm, Alert, Think, TalkQuiet, TalkOpen, Sad, Happy, Surprised, Sleepy, Angry }
 
 /// <summary>
 ///  A single rendered pose — the geometry mirror of FaceSprite::poseFor()
@@ -43,9 +44,16 @@ public enum Mood { Calm, Alert, Think, TalkQuiet, TalkOpen, Sad }
 public struct Pose
 {
     public int OpenPct;   // eyelid openness 0..100 (100 = wide)
-    public int Squash;    // vertical squash % (100 round, 70 squint, 125 wide)
+    public int Squash;    // vertical squash % (100 round, 70 squint, 128 wide)
     public int PupilPct;  // pupil radius as % of irisR (pose-level)
     public int GazeX, GazeY; // pupil centre offset (px), clamped inside the disc
+    public int EyeStyle;  // (v1.27.0) 0 = flat glow disc · 1 = HAPPY "^^" arch
+    // (v1.29.0) eyebrows — mirrors FaceSprite::Params brow fields.
+    public int BrowLift;   // px the brow sits above the eye top
+    public int BrowSlant;  // -100..100, + = inner brow lower (angry)
+    public int BrowCurve;  // -100..100, + = arch up at the middle
+    public int BrowThick;  // px line thickness
+    public bool BrowEnable;// false = no eyebrows
 }
 
 /// <summary>
@@ -77,6 +85,35 @@ public class ArtParams
     public ArtColor LidCol     { get; set; } = new(0, 0, 0);   // eyelid over the top
     public ArtColor Background { get; set; } = new(0, 0, 0);   // screen
     public ArtColor MouthCol   { get; set; } = new(44, 236, 250); // src/main.cpp kMouthCol
+    public ArtColor BlushCol   { get; set; } = new(255, 138, 160); // src/main.cpp kBlushCol (v1.27.0)
+
+    // --- texture/expression knobs (v1.27.0) ---
+    /// <summary>Flat-edge AA width (normalised) — the \"glow\" of the disc rim (src/face_sprite.cpp `soft`).</summary>
+    public double Soft      { get; set; } = 0.24;
+    /// <summary>Kawaii blush cheeks on/off (v1.27.0). v1.29.0: off by default.</summary>
+    public bool   Blush     { get; set; } = false;
+    /// <summary>Blush fill opacity 0..255 (src/main.cpp lv_obj_set_style_bg_opa).</summary>
+    public int    BlushOpa  { get; set; } = 0;
+    /// <summary>Blush disc diameter in px (src/main.cpp dotCircle d).</summary>
+    public int    BlushSize { get; set; } = 20;
+    /// <summary>Happy \"^^\" arch peak height, % of ky (src/face_sprite.cpp 0.80).</summary>
+    public int    ArchPeak  { get; set; } = 80;
+    /// <summary>Happy \"^^\" arch thickness, % of ky (src/face_sprite.cpp 0.55).</summary>
+    public int    ArchThick { get; set; } = 55;
+    /// <summary>Smile/lips size multiplier, % (scales the CALM/HAPPY smile, SURPRISED \"o\", SLEEPY line, SAD frown).</summary>
+    public int    SmileScale { get; set; } = 100;
+
+    // (v1.29.0) eyebrows — mirrors FaceSprite::Params brow fields + Design.
+    /// <summary>px the brow sits above the eye top.</summary>
+    public int    BrowLift   { get; set; } = 8;
+    /// <summary>-100..100, + = inner brow lower (angry), - = inner brow up (sad).</summary>
+    public int    BrowSlant  { get; set; } = 0;
+    /// <summary>-100..100, + = arch up at the middle (cheerful), - = frown curve.</summary>
+    public int    BrowCurve  { get; set; } = 12;
+    /// <summary>brow line thickness px.</summary>
+    public int    BrowThick  { get; set; } = 6;
+    /// <summary>false = no eyebrows at all.</summary>
+    public bool   BrowEnable { get; set; } = true;
 
     /// <summary>Deep clone for preset switching / decision-log snapshots.</summary>
     public ArtParams Clone() => (ArtParams)MemberwiseClone();

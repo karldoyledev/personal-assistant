@@ -8,6 +8,108 @@
 > this file is the one-line history. **Where we are now:** [`STATUS.md`](STATUS.md).
 
 ---
+## 2026-12-06 - feat: expressive eyebrows, elongated eyes + semi-circle smile, no blush by default (v1.29.0)
+
+Source change -> version MINOR **1.28.0 -> 1.29.0** (new feature + user-visible behaviour change: the face now has manipulatable eyebrows for angry/sad/surprised expressions, default eyes are more elongated like `docs/face.png`, the smile is a fuller semi-circle, and blush is off by default).
+
+Symptom / context: user wants to (a) manipulate an eyebrow so the eyes can look angry, (b) remove blush from kawaii, (c) default eyes more elongated like `docs/face.png`, (d) a fuller semi-circle smile, and (e) understand how to save a look / influence what gets flashed. The v1.27 \"^^\" happy-arch peak knob works in code but only affects the HAPPY mood; the new eyebrow slant knob is the clearer expression control.
+
+Root cause: expression was limited to the eyelid/mouth; there were no eyebrow primitives, the default calm eye squash (102) made round discs rather than the elongated ovals in the reference photo, the calm/happy mouth arcs were taller than a true semi-circle, and blush was on by default.
+
+Fix / change:
+- **`src/face_sprite.{h,cpp}`** — new `FACE_ANGRY` mood + per-mood eyebrow configs in `poseFor()`; `drawEye()` now paints an eyebrow above each eye driven by `browLift`/`browSlant`/`browCurve`/`browThick`/`browEnable` (inner brows slant down for angry, up for sad, arched for happy/surprised). `FaceSprite::Design` + `Settings` gained the brow fields (preset-storable). Calm squash `102->120` (elongated oval).
+- **`src/face.h`** — added `FACE_ANGRY` to `FaceMood`.
+- **`src/face_preset.{h,cpp}`** — `Settings` gained brow fields + JSON (de)serialization + round-trip checks; `kDefaultSettings` now ships `blushOpa=0` (no blush), calm mouth `46x24` and happy mouth `70x35` (true semi-circles).
+- **`src/main.cpp`** — `applyPresetSettings()` applies the brow design; `faceMoodCommon()` renders `FACE_ANGRY` as a frown arc (no blush).
+- **`tools/sprite_lab/`** — Studio gained Brow height/slant/thickness/curve/enable knobs + an Angry mood, default preset is blush-off, and the Export tab now emits a paste-ready `FacePreset::kDefaultSettings` patch so the baked-in flashed default can be set from the studio.
+- **Saving / flashing (user ask #6):** two paths — (i) Studio → **Export** tab → copy the C++ / `kDefaultSettings` patch into `src/face_sprite.cpp`/`src/main.cpp`/`src/face_preset.cpp` → bump version → `pio run` → flash (changes the baked-in default); (ii) on the board, `facepreset save <name>` / `facepreset current <name>` / `facepreset apply <name>` store and switch looks in NVS without rebuilding (the runtime look, not the baked-in default). The flashed default = `kDefaultSettings` + `FaceSprite::Design` defaults + `kMouthCol`/geometry.
+
+Verification: `pio test -e native` face suites pass (test_face_sprite 13/13, test_face 25/25, test_face_preset 10/10). Firmware `pio run` + sanitizer gate to be re-run before flashing.
+
+---
+## 2026-12-06 - feat: savable/loadable face + mood design presets (JSON) — multiple loadable types, switchable at runtime (v1.28.0)
+
+Source change -> version MINOR **1.27.1 -> 1.28.0** (user-visible: the face + mood design can now be saved to / loaded from JSON, with multiple named presets and live switching).
+
+Symptom / context: the user asked to \"save the settings of each Mood and design into a savable and loadable json\" so they can \"have multiple Loaded types and change if needed.\" Previously every face/mood/design value was hardcoded (eye colour, soft rim, arch peak/thick, blush col/opa/size, mouth colour, per-mood mouth geometry, mood timings) — retuning required a firmware rebuild + flash.
+
+Root cause: no persistence layer existed for the avatar's expressive settings; the Sprite Studio (`tools/sprite_lab/`) could export C++ constants but there was no way to store several looks on the board and switch between them.
+
+Fix / change:
+- **New pure module `src/face_preset.{h,cpp}`** — `FacePreset::Settings` struct (all tunable design + mood fields, 1:1 with the Sprite Studio knobs), a minimal hand-rolled JSON writer/reader (no ArduinoJson dependency), built-in defaults (shipped v1.27.1 kawaii look), and round-trip validation. Host-testable under `pio test -e native`.
+- **`src/face.h` / `src/face.cpp`** — mood timings (`kHappyHoldMs`, `kSurpriseMs`, `kSleepyIdleMs`, `kBlinkPeriodMs`, `kBlinkClosedMs`) are now runtime-overridable (`extern` + definitions) instead of `const` compile-time constants.
+- **`src/face_sprite.{h,cpp}`** — eye colour, soft rim, arch peak/thick are now runtime-configurable via `FaceSprite::Design` + `setDesign()`/`design()`; `drawEye()` reads from the live design instead of hardcoded literals.
+- **`src/main.cpp`** — runtime `g_faceSettings` + `g_facePresetName` replace the `static const` colour constants; `createFace()` / `faceMoodCommon()` / `faceEyesUpdate()` read from `g_faceSettings`; new `applyPresetSettings()` re-applies a preset to sprite design, mood timings, and LVGL widget styles without rebuilding. NVS namespace \"face\" stores each preset as a JSON string (key = preset name, key \"cur\" = current, key \"names\" = saved list). New serial command **`facepreset <list|load|save|current|delete|apply> [name]`** (via `face <subcommand>`) plus `facepreset` added to `help`. The current preset is loaded at boot before `createFace()`.
+
+Verification: `pio test -e native` + `tools\\test_native_san.ps1` (ASan+UBSan) — full host suite passes. `pio run` -> SUCCESS v1.28.0. Not flashed.
+
+---
+
+## 2026-12-06 - fix: EYES avatar layering - the opaque eyes canvas was covering the mouth/blush/orbit widgets (v1.27.1)
+
+Source change -> version PATCH **1.27.0 -> 1.27.1** (behaviour correction, found
+pre-flash while wiring the studio to the v1.27 face).
+
+Root cause: in `createFace()` the PSRAM eyes `lv_canvas` (opaque TRUE_COLOR,
+240x176 covering x40..280,y32..208 of the 320x240 screen) was created AFTER the
+mouth arc / mouth bar / blush / LISTEN orbit dots / THINK ring. An LVGL child
+created later draws on top of earlier siblings, so on the first flash of the
+canvas-based eyes (v1.25+ — which were never flashed) the mouth, the blush and
+the orbit dots would all have been hidden behind the black canvas.
+
+Fix / change: create the face canvas FIRST in `createFace()` (the black base
+layer), then the shared mood widgets on top (their positions sit within the
+canvas area, so the canvas fills the black behind them). The SAD frown arc also
+gets its true top-half angles `bg_angles(180,360)` set at creation time
+(previously 25,155) to match `faceMoodCommon`.
+
+Verification: `pio run` -> **SUCCESS v1.27.1 build 65** (RAM 55.7%, Flash
+41.7%). Pure modules untouched -> `pio test -e native` **288/288 PASS** and
+`tools\test_native_san.ps1` **288/288 PASS** still green. **Not flashed.**
+This is exactly the class of layering mismatch the new studio workflow is meant
+to catch before flashing.
+
+---
+## 2026-12-06 - tools: Face Sprite Studio upgraded to the v1.27 KAWAII face - 9 moods, blush, ^^ arch, per-mood mouths, expression knobs + example presets
+
+Source change -> **tools-only** (no firmware change, no version bump): the
+zero-firmware validation loop the user asked for ("stop the flash-and-loop,
+come up with examples, validate in the studio before it goes to the firmware").
+
+Why: the studio previously mirrored the pre-v1.27 math (6 moods, no blush, no
+happy "^^" arch, bar-only mouths, `soft` 0.16) — so it could not show anything
+we shipped in v1.27.0, and A/B'ing expressions had to happen on-flash.
+
+- `tools/sprite_lab/FaceSpriteLab/Art/*`:
+  - `Mood` + `Pose` gain HAPPY / SURPRISED / SLEEPY and `Pose.EyeStyle`;
+    `ArtPose.PoseFor()` mirrors v1.27 (Happy squash 45 arch, Surprised squash
+    128, Sleepy open<=32, Think<=62, Sad<=55). Contact sheet = **9 moods**
+    (720x528).
+  - `FaceRenderer`: `soft` from art (was hard 0.16), the HAPPY "^^" arch
+    branch (peak/thickness knobs), **blush cheeks** (colour/opa/size, drawn
+    CALM-HAPPY-SURPRISED-ALERT at the firmware positions), and the **per-mood
+    mouths** (idle smile arc, big smile, round "o", thin line, bars, true
+    frown) positioned exactly like `faceMoodCommon` (canvas = screen - 40,32).
+  - New `ArtParams` expression knobs: `soft`, `blush`/`blushCol`/`blushOpa`/
+    `blushSize`, `archPeak`/`archThick`, `smileScale` — the C++ export emits
+    matching constants for `face_sprite.cpp` + `main.cpp` so a chosen look
+    ports 1:1.
+  - Presets: `v1.27 Kawaii (current)` (the shipped look) + 3 example
+    expression starts — `Kawaii soft glow`, `Kawaii cheeky blush`,
+    `Robot minimal (no blush)` — plus the superseded/rejected history.
+- `wwwroot/index.html`: 9-mood strip + dropdown, "Expression knobs (v1.27)"
+  panel, blush checkbox, contact sheet to 720x528, reset -> v1.27 kawaii.
+
+Verification: `dotnet build` clean (0 warnings); ran the lab on :5190 and
+checked the JSON APIs — 10 presets, all 9 moods render with the right geometry
+(Sleepy open 32 / Sad 55), **pixel checks pass**: HAPPY arch pixel exactly
+(44,236,250) with the socket black, CALM blush exactly (110,59,69) = opa-110
+pink blend, CALM smile & SAD frown cyan; contact 720x528; export carries
+`soft`/`kBlushCol`/`archPeak`/`archThick`/`smileScale`. Run:
+`tools/sprite_lab/run_sprite_lab.cmd` -> http://localhost:5180.
+
+---
+
 ## 2026-12-06 - feat: Avatar EYES gets kawaii touches + THREE new expression moods - HAPPY (^^), SURPRISED, SLEEPY (v1.27.0)
 
 Source change -> version MINOR **1.26.0 -> 1.27.0** (user-visible: the face now

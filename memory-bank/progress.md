@@ -4,28 +4,26 @@
 > **Canonical sources (do NOT duplicate):** [`docs/STATUS.md`](../docs/STATUS.md) (current snapshot) ·
 > [`docs/CHANGELOG.md`](../docs/CHANGELOG.md) (full history). Keep this a **lean pointer**.
 
-## Current snapshot (2026-12-06, NEW SESSION)
-- **Tools:** NEW **Face Sprite Studio** (`tools/sprite_lab/`) mirrors
-  `tools/tts_blazor` — .NET 10 minimal-API + one static `index.html`; C# port
-  of the firmware `poseFor()`/`drawEye()` (v1.25 glossy + v1.26 flat paths)
-  renders every mood + blink, 6 A/B presets, reference overlay over the
-  git-ignored `docs/face*.png`, **C++ constants export**; port 5180 via
-  `run_sprite_lab.cmd`. Verified live (health/presets/render/contact/blink/
-  export/reference all respond; flat eye px = 44,236,250; glossy = pupil at
-  centre). *(The v1.27.0 smile/blush/arch are LVGL glue + the sprite arch —
-  the studio still previews the eye poses.)*
-- **Tests:** `pio test -e native` → **288/288 PASS** (23 host suites); sanitizer gate `native_san` → **288/288 PASS** (clang ASan+UBSan). (`test_face_sprite` = the 12 v1.27.0 tests incl. the happy-arch pixel test; `test_face` = 25 incl. the 4 new mood tests.)
-- **Build:** `pio run` → **SUCCESS v1.27.0** (RAM 55.7%, Flash 41.7% → `build_info/last_build.txt`), **NOT flashed** (one COM owner; flash is the user's call).
-- **Avatar (face) = EYES only (v1.27.0): "kawaii + 8 expressive moods".**
-  The flat glow-disc robot look (v1.26.0: two FLAT solid-cyan discs
-  44,236,250, tuned to the reference photo's ~46,241,250 — no gradient/
-  pupil/glint) is KEPT and layered with **3 new moods** — **HAPPY** (closed
-  "^^" arch eyes + smile + blush for `kHappyHoldMs`=3.5 s after a reply),
-  **SURPRISED** (first 600 ms of LISTEN: extra-wide discs + round "o"),
-  **SLEEPY** (60 s quiet IDLE: heavy drooping lids) — plus **kawaii blush
-  cheeks** and a per-mood mouth (idle smile arc, delighted smile, "o", thin
-  line, bar, true frown on SAD `(180,360)`), and a softer AA glow rim.
-  `tools/gen_face_eyes.py` preview updated. **Hardware-verify pending.**
+## Current snapshot (2026-12-06, v1.29.0)
+- **PROCESS: Face Sprite Studio is now the DECISION SCREEN (no more flash-
+  and-loop).** The studio renders the EYES face with **manipulatable
+  eyebrows** (new ANGRY mood: inner brows slant down + thick), per-mood brow
+  height/slant/curve/thickness/enable, and new knobs: Brow height, Brow slant
+  (angry), Brow thickness, Brow curve, Eyebrows on/off. **Blush is OFF by
+  default** (v1.27 Kawaii preset blush-off; `kDefaultSettings.blushOpa=0`,
+  mechanism kept re-enableable via preset). Export tab now emits a
+  paste-ready `FacePreset::kDefaultSettings` patch so the baked-in flashed
+  default can be set from the studio.
+- **Tests:** `pio test -e native` → **299/299 PASS** (23 host suites); sanitizer gate `native_san` → **299/299 PASS** (clang ASan+UBSan). (`test_face_sprite` = 13 incl. the new angry-brows pose test; `test_face` = 25; `test_face_preset` = 10 incl. the new brow round-trip fields.)
+- **Build:** `pio run` → **SUCCESS v1.29.0 build 72** (RAM 55.8%, Flash 42.2% → `build_info/last_build.txt`), **NOT flashed** (one COM owner; flash is the user's call).
+- **Avatar (face) = EYES only (v1.29.0): "kawaii + expressive brows".**
+  The flat glow-disc robot look (44,236,250, like `docs/face.png`, no
+  gradient/pupil/glint) is KEPT, default eyes more **elongated** (calm squash
+  102→120), fuller **semi-circle smile** (calm 46×24, happy 70×35), **blush
+  off by default**, plus **manipulatable eyebrows** — calm neutral arch, sad
+  inner-brow-up, happy/surprised arched, sleepy heavy/flat, and a new
+  **ANGRY** mood (inner brows slant down + thick brows + frown mouth). Host-
+  + sanitizer-verified. **Hardware-verify pending.**
   (v1.25.0 = glossy pupils/glint, superseded · v1.24.0 = flat discs w/o
   animation, superseded · v1.26.0 = flat + animated, superseded by the
   expressive pass.)

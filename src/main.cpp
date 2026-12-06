@@ -36,6 +36,7 @@
 #include "state_machine.h"
 #include "face.h"               // Phase 2 Avatar: pure FaceParams -> LVGL widget
 #include "face_sprite.h"        // v1.25.0: pure EYES sprite art + renderer (glossy eyes)
+#include "face_preset.h"        // v1.28.0: savable/loadable face + mood design presets (JSON)
 #include "transcript.h"
 #include "uri.h"               // S3: request-target splitter (TLS vs plain)
 #include "wav.h"
@@ -254,6 +255,10 @@ void faceCycleSkin();
 void createFace(void);
 void faceCb(lv_timer_t* t);
 
+// v1.28.0 face preset helpers (defined later in this file)
+static bool facePresetLoadNVS(const char* name, FacePreset::Settings& s);
+static void applyPresetSettings(void);
+
 // --- LVGL display driver state ---
 static lv_disp_draw_buf_t draw_buf;
 // The partial-flush framebuffer is PURE pixel memory (my_disp_flush just pushes
@@ -335,10 +340,16 @@ static int g_faceSkin = FACE_SKIN_EYES;  // default: the face (user's pick)
 // discs — the reference look of docs/face.png (a little cyan bar under the
 // eyes). NOT the tier accent (v1.24's complaint). The tier accent still
 // tints the LISTEN orbit dots + THINK ring.
-static const lv_color_t kMouthCol = lv_color_make(44, 236, 250);
+// v1.28.0: runtime value from the loaded face preset (default kMouthColDef).
+static lv_color_t kMouthCol = lv_color_make(44, 236, 250);
 // (v1.27.0) kawaii blush: a soft warm pink cheek glow, shown in the
 // contented moods (CALM / HAPPY / SURPRISED / ALERT).
-static const lv_color_t kBlushCol = lv_color_make(255, 138, 160);
+// v1.28.0: runtime value from the loaded face preset (default kBlushColDef).
+static lv_color_t kBlushCol = lv_color_make(255, 138, 160);
+// v1.28.0: runtime face + mood design settings loaded from / saved to JSON.
+// Defaults match the shipped v1.27.1 kawaii look.
+static FacePreset::Settings g_faceSettings = FacePreset::kDefaultSettings;
+static char g_facePresetName[32] = "kawaii";   // current preset name
 static lv_obj_t*  faceSprite     = NULL;        // the LVGL canvas showing the eyes
 static uint16_t*  faceSpriteBuf  = NULL;        // its pixel buffer (PSRAM)
 static uint32_t   faceSpriteKey  = 0xFFFFFFFFu; // last-painted pose key (forces first paint)
@@ -1733,6 +1744,39 @@ void createUi(void) {
   lv_label_set_long_mode(warnLabel, LV_LABEL_LONG_DOT);   // clip + "..." if too long
   lv_obj_add_flag(warnLabel, LV_OBJ_FLAG_HIDDEN);          // hidden until an AI error
 
+  // v1.28.0: load the current face preset from NVS (or built-in defaults) and
+  // apply it before the face widgets are created, so the shipped look can be
+  // retuned without rebuilding.
+  {
+    FacePreset::Settings loaded;
+    if (facePresetLoadNVS("cur", loaded)) {
+      g_faceSettings = loaded;
+    } else {
+      g_faceSettings = FacePreset::kDefaultSettings;
+    }
+    strncpy(g_facePresetName, "kawaii", sizeof(g_facePresetName) - 1);
+    g_facePresetName[sizeof(g_facePresetName) - 1] = '\0';
+    // Try to read the saved current preset name from NVS
+    Preferences p;
+    if (p.begin("face", true)) {
+      char curname[32] = {0};
+      size_t len = p.getString("cur", curname, sizeof(curname));
+      if (len > 0) {
+        strncpy(g_facePresetName, curname, sizeof(g_facePresetName) - 1);
+        g_facePresetName[sizeof(g_facePresetName) - 1] = '\0';
+        // Load that named preset if it exists
+        if (strcmp(g_facePresetName, "kawaii") != 0) {
+          FacePreset::Settings named;
+          if (facePresetLoadNVS(g_facePresetName, named)) {
+            g_faceSettings = named;
+          }
+        }
+      }
+      p.end();
+    }
+    applyPresetSettings();
+  }
+
   createFace();
 }
 
@@ -1753,6 +1797,58 @@ static void faceSetHidden(lv_obj_t* o, bool hide) {
   if (!o) return;
   if (hide) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
   else      lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
+}
+
+// v1.28.0: apply the loaded face preset to the runtime face:
+//   * sprite design (eye colour / soft rim / arch peak/thick) -> face_sprite
+//   * mood timings (happy/surprise/sleepy/blink) -> face.cpp
+//   * mouth & blush colour -> kMouthCol / kBlushCol
+//   * LVGL widget styles that already exist (blush opa/size/pos, mouth colour)
+// Called at boot (before createFace) and whenever a preset is loaded/switched.
+static void applyPresetSettings(void) {
+  const FacePreset::Settings& s = g_faceSettings;
+
+  // Sprite design (eyes).
+  FaceSprite::Design d;
+  d.eyeR   = s.eyeR;  d.eyeG = s.eyeG;  d.eyeB = s.eyeB;
+  d.softRim = s.softRim;
+  d.archPeak = s.archPeak;
+  d.archThick = s.archThick;
+  // (v1.29.0) eyebrows — base brow design from the loaded preset.
+  d.browLift = s.browLift;  d.browSlant = s.browSlant;  d.browCurve = s.browCurve;
+  d.browThick = s.browThick;  d.browEnable = s.browEnable;
+  FaceSprite::setDesign(d);
+
+  // Mood timings.
+  Face::kHappyHoldMs   = s.happyHoldMs;
+  Face::kSurpriseMs    = s.surpriseMs;
+  Face::kSleepyIdleMs  = s.sleepyIdleMs;
+  Face::kBlinkPeriodMs = s.blinkPeriodMs;
+  Face::kBlinkClosedMs = s.blinkClosedMs;
+
+  // Mouth / blush colours.
+  kMouthCol = lv_color_make(s.mouthR, s.mouthG, s.mouthB);
+  kBlushCol = lv_color_make(s.blushR, s.blushG, s.blushB);
+
+  // Restyle existing LVGL widgets (if createFace has already run).
+  if (faceMouthArc) {
+    lv_obj_set_style_arc_color(faceMouthArc, kMouthCol, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(faceMouthArc, kMouthCol, LV_PART_INDICATOR);
+  }
+  if (faceMouthBar) {
+    lv_obj_set_style_bg_color(faceMouthBar, kMouthCol, 0);
+  }
+  for (int i = 0; i < 2; i++) {
+    if (!faceBlush[i]) continue;
+    lv_obj_set_style_bg_color(faceBlush[i], kBlushCol, 0);
+    lv_obj_set_style_bg_opa(faceBlush[i], s.blushOpa, 0);
+    const lv_coord_t d = s.blushSize;
+    lv_obj_set_size(faceBlush[i], d, d);
+    lv_obj_set_style_radius(faceBlush[i], d / 2, 0);
+  }
+  // Force a full-face repaint so the new eye look appears immediately.
+  faceSpriteKey = 0xFFFFFFFFu;
+  if (faceSprite) lv_obj_invalidate(faceSprite);
 }
 
 // A solid filled circle widget (radius = half the given diameter).
@@ -1802,6 +1898,14 @@ void runFaceCmd(const char* v) {
   faceApplySkin(skin);
   aiConfigSave();
 }
+
+// v1.28.0: `facepreset <list|load|save|current|delete|apply> [name]` —
+// save / load / switch face + mood design presets (JSON in NVS).
+void runFacePresetCmd(const char* v);
+
+// Apply the loaded face preset to the runtime face (sprite design, timings, LVGL widgets).
+static void applyPresetSettings(void);
+
 // ===CHUNK3===
 // LISTEN orbit-dot offsets (hexagon of radius 100 around FACE_CX/FACE_CY).
 static const lv_coord_t kDotOrbit[6][2] = {
@@ -1813,6 +1917,35 @@ void createFace(void) {
   // rounded breathing bar + a frown arc for SAD), LISTEN orbit dots and the
   // THINK sweeping ring (the canvas carries the flat glow eyes per pose).
   const lv_color_t accCol   = lv_color_make(90, 220, 120);
+
+  // ---- EYES skin (v1.26.0): the flat glow-disc sprite canvas is created
+  // FIRST so it forms the black BASE LAYER of the face — every shared mood
+  // widget (mouth / blush / orbit dots / THINK ring) is created afterwards
+  // and therefore renders on top. (An opaque LVGL canvas would otherwise hide
+  // them: it paints its full 240x176 area, and siblings created earlier sit
+  // underneath it.)
+  faceSprite = lv_canvas_create(scr);
+  lv_obj_set_pos(faceSprite, FACE_CANVAS_X, FACE_CANVAS_Y);
+  lv_obj_set_style_bg_color(faceSprite, lv_color_black(), 0);
+  lv_obj_set_style_border_width(faceSprite, 0, 0);
+  lv_obj_set_style_pad_all(faceSprite, 0, 0);
+  lv_obj_set_style_radius(faceSprite, 0, 0);
+  faceSpriteBuf = (uint16_t*)heap_caps_malloc(FACE_CANVAS_W * FACE_CANVAS_H * sizeof(uint16_t),
+                                               MALLOC_CAP_SPIRAM);
+  if (!faceSpriteBuf) faceSpriteBuf = (uint16_t*)malloc(FACE_CANVAS_W * FACE_CANVAS_H * sizeof(uint16_t));
+  if (faceSpriteBuf) {
+    lv_canvas_set_buffer(faceSprite, faceSpriteBuf, FACE_CANVAS_W, FACE_CANVAS_H, LV_IMG_CF_TRUE_COLOR);
+    faceSpriteKey = 0xFFFFFFFFu;       // force the first paint
+  }
+  const bool inPsram = (faceSpriteBuf &&
+                        (uintptr_t)faceSpriteBuf >= 0x3C000000u &&
+                        (uintptr_t)faceSpriteBuf < 0x3E000000u);
+  char m[72];
+  snprintf(m, sizeof(m), "eyes skin: flat glow-disc canvas %dx%d, %s",
+           FACE_CANVAS_W, FACE_CANVAS_H,
+           faceSpriteBuf ? (inPsram ? "PSRAM" : "internal RAM") : "NO BUFFER");
+  logLine("FACE", m);
+
   // SAD mouth: a frown arc (top half). The LVGL arc knob — a little circle
   // LVGL draws at the arc's value end in its default (blue) theme colour —
   // was the "blue dot at the mouth" the user saw; it is hidden here by
@@ -1820,7 +1953,7 @@ void createFace(void) {
   faceMouthArc = lv_arc_create(scr);
   lv_obj_set_pos(faceMouthArc, FACE_CX - 32, FACE_CY + 12);
   lv_obj_set_size(faceMouthArc, 64, 64);
-  lv_arc_set_bg_angles(faceMouthArc, 25, 155);   // frown (top arc)
+  lv_arc_set_bg_angles(faceMouthArc, 180, 360);  // frown = the top half (v1.27.0)
   lv_arc_set_value(faceMouthArc, 100);
   lv_obj_set_style_arc_width(faceMouthArc, 8, 0);
   lv_obj_set_style_arc_rounded(faceMouthArc, true, 0);
@@ -1842,11 +1975,13 @@ void createFace(void) {
   // (v1.27.0) kawaii blush cheeks: two soft pink discs tucked below-outer of
   // each eye (they peek out like warm anime cheeks). Hidden per mood in
   // faceMoodCommon; a gentle breathing pulse is applied there.
+  // v1.28.0: position / size / opacity come from the loaded face preset.
   for (int i = 0; i < 2; i++) {
-    const lv_coord_t bx = FACE_CX + ((i == 0) ? -82 : 82) - 10;
-    faceBlush[i] = dotCircle(bx, FACE_CY + 42, 20, kBlushCol);
+    const lv_coord_t bx = FACE_CX + ((i == 0) ? -82 : 82) + g_faceSettings.blushDx;
+    faceBlush[i] = dotCircle(bx, FACE_CY + g_faceSettings.blushDy,
+                             g_faceSettings.blushSize, kBlushCol);
     if (faceBlush[i]) {
-      lv_obj_set_style_bg_opa(faceBlush[i], 110, 0);      // soft, not neon
+      lv_obj_set_style_bg_opa(faceBlush[i], g_faceSettings.blushOpa, 0);  // soft, not neon
       faceSetHidden(faceBlush[i], true);
     }
   }
@@ -1872,31 +2007,6 @@ void createFace(void) {
   lv_obj_set_style_arc_color(faceThink, accCol, LV_PART_INDICATOR);
   lv_obj_set_style_arc_rounded(faceThink, true, 0);
   faceSetHidden(faceThink, true);
-
-  // ---- EYES skin (v1.26.0): the flat glow-disc sprite canvas. A PSRAM
-  // buffer is filled by FaceSprite::render() (see faceEyesUpdate) and shown
-  // 1:1 here. The canvas is black + borderless so only the painted eyes show.
-  faceSprite = lv_canvas_create(scr);
-  lv_obj_set_pos(faceSprite, FACE_CANVAS_X, FACE_CANVAS_Y);
-  lv_obj_set_style_bg_color(faceSprite, lv_color_black(), 0);
-  lv_obj_set_style_border_width(faceSprite, 0, 0);
-  lv_obj_set_style_pad_all(faceSprite, 0, 0);
-  lv_obj_set_style_radius(faceSprite, 0, 0);
-  faceSpriteBuf = (uint16_t*)heap_caps_malloc(FACE_CANVAS_W * FACE_CANVAS_H * sizeof(uint16_t),
-                                               MALLOC_CAP_SPIRAM);
-  if (!faceSpriteBuf) faceSpriteBuf = (uint16_t*)malloc(FACE_CANVAS_W * FACE_CANVAS_H * sizeof(uint16_t));
-  if (faceSpriteBuf) {
-    lv_canvas_set_buffer(faceSprite, faceSpriteBuf, FACE_CANVAS_W, FACE_CANVAS_H, LV_IMG_CF_TRUE_COLOR);
-    faceSpriteKey = 0xFFFFFFFFu;       // force the first paint
-  }
-  const bool inPsram = (faceSpriteBuf &&
-                        (uintptr_t)faceSpriteBuf >= 0x3C000000u &&
-                        (uintptr_t)faceSpriteBuf < 0x3E000000u);
-  char m[72];
-  snprintf(m, sizeof(m), "eyes skin: flat glow-disc canvas %dx%d, %s",
-           FACE_CANVAS_W, FACE_CANVAS_H,
-           faceSpriteBuf ? (inPsram ? "PSRAM" : "internal RAM") : "NO BUFFER");
-  logLine("FACE", m);
 
   // Discreet build-version tag, top-left corner (small + low-contrast grey so
   // it never distracts from the eyes). Uses fwVersionShort() -> "v1.x.y bN".
@@ -1979,6 +2089,7 @@ static void warnBlinkCb(lv_timer_t* t) {
 // glossy EYES canvas; faceEyesUpdate calls this every frame.
 static void faceMoodCommon(const FaceParams& p) {
   const FaceColor& c = g_faceAccent;
+  const FacePreset::Settings& s = g_faceSettings;
   // (v1.27.0) The mouth is now a small set of expressive shapes:
   //   CALM        small breathing SMILE arc (the "always-present smile")
   //   HAPPY       a bigger delighted SMILE
@@ -2007,33 +2118,44 @@ static void faceMoodCommon(const FaceParams& p) {
 
   switch (p.mood) {
     case FACE_CALM:                       // gentle breathing smile
-      smileArc(38 + (p.breathePct * 18) / 100, 26, FACE_CY + 36);
+      smileArc(s.calmW + (p.breathePct * s.breathSmileScale) / 100,
+               s.calmH, FACE_CY + s.calmY);
       break;
     case FACE_HAPPY:                      // delighted "^^" + a warm smile
-      smileArc(58 + (p.breathePct * 18) / 100, 40, FACE_CY + 20);
+      smileArc(s.happyW + (p.breathePct * s.breathSmileScale) / 100,
+               s.happyH, FACE_CY + s.happyY);
       break;
     case FACE_SURPRISED:                  // a round "o" of surprise
-      mouthBar(22, 22, FACE_CY + 34, 11);
+      mouthBar(s.surpW, s.surpH, FACE_CY + s.surpY, s.surpR);
       break;
     case FACE_ALERT:                      // slightly parted, ready to reply
-      mouthBar(44, 12, FACE_CY + 36, 4);
+      mouthBar(s.alertW, s.alertH, FACE_CY + s.alertY, s.alertR);
       break;
     case FACE_THINK:                      // lips pressed while thinking
-      mouthBar(38, 6, FACE_CY + 40, 4);
+      mouthBar(s.thinkW, s.thinkH, FACE_CY + s.thinkY, s.thinkR);
       break;
     case FACE_TALK:                       // opens wide with the playback amplitude
-      mouthBar(48, 6 + (p.mouthOpenPct * 30) / 100, FACE_CY + 40, 4);  // 6..36
+      mouthBar(s.talkW, s.talkHBase + (p.mouthOpenPct * s.talkHAmp) / 100,
+               FACE_CY + s.talkY, s.talkR);
       break;
     case FACE_SLEEPY:                     // dozing: a thin relaxed line
-      mouthBar(30, 4, FACE_CY + 42, 2);
+      mouthBar(s.sleepyW, s.sleepyH, FACE_CY + s.sleepyY, s.sleepyR);
+      break;
+    case FACE_ANGRY:                      // intense: frown top-half arc (brows slant
+      faceSetHidden(faceMouthArc, false); // down inward on the sprite canvas)
+      faceSetHidden(faceMouthBar, true);
+      lv_arc_set_bg_angles(faceMouthArc, 180, 360);  // frown = top half
+      lv_arc_set_value(faceMouthArc, 100);
+      lv_obj_set_size(faceMouthArc, s.sadW, s.sadH);
+      lv_obj_set_pos(faceMouthArc, FACE_CX - s.sadW / 2, FACE_CY + s.sadY);
       break;
     default:                              // FACE_SAD: a true frown arc
       faceSetHidden(faceMouthArc, false);
       faceSetHidden(faceMouthBar, true);
       lv_arc_set_bg_angles(faceMouthArc, 180, 360);  // frown = top half
       lv_arc_set_value(faceMouthArc, 100);
-      lv_obj_set_size(faceMouthArc, 64, 64);
-      lv_obj_set_pos(faceMouthArc, FACE_CX - 32, FACE_CY + 12);
+      lv_obj_set_size(faceMouthArc, s.sadW, s.sadH);
+      lv_obj_set_pos(faceMouthArc, FACE_CX - s.sadW / 2, FACE_CY + s.sadY);
       break;
   }
 
@@ -2045,7 +2167,8 @@ static void faceMoodCommon(const FaceParams& p) {
     if (!faceBlush[i]) continue;
     faceSetHidden(faceBlush[i], !blush);
     if (blush) {
-      const lv_coord_t d = 18 + (p.breathePct * 8) / 100;   // ~20..21 subtle pulse
+      // v1.28.0: pulse around the preset blush size.
+      const lv_coord_t d = s.blushSize + (p.breathePct * 8) / 100;
       lv_obj_set_size(faceBlush[i], d, d);
       lv_obj_set_style_radius(faceBlush[i], d / 2, 0);
     }
@@ -2081,7 +2204,7 @@ static void faceEyesUpdate(const FaceParams& p) {
       p,
       FACE_CANVAS_W / 4,            FACE_CANVAS_H / 2,
       (3 * FACE_CANVAS_W) / 4,      FACE_CANVAS_H / 2,
-      EYE_IRIS_R);
+      g_faceSettings.irisR);
 
   // Quantized pose key — collapse continuous params to a bounded bucket set
   // so tiny idle wobbles don't force a full-canvas repaint every tick.
@@ -2129,8 +2252,184 @@ void faceCb(lv_timer_t* t) {
   faceEyesUpdate(p);   // the single EYES skin (flat glow discs)
 }
 
-// ------------------------------------------------------------------
-// LVGL display driver + timer registration (L8/L9 pattern).
+// ============================================================================
+// v1.28.0: Face preset persistence (NVS) + `facepreset` serial command.
+// Presets are stored as JSON strings in the "face" NVS namespace:
+//   key "cur"   -> current preset name
+//   key <name>  -> JSON settings for that preset
+// Built-in defaults (FacePreset::kDefaultSettings) are always available.
+// ============================================================================
+
+static bool facePresetSaveNVS(const char* name, const FacePreset::Settings& s) {
+  Preferences p;
+  if (!p.begin("face", false)) return false;
+  char json[1024];
+  int n = FacePreset::facePresetToJson(s, json, sizeof(json));
+  bool ok = (n > 0) && p.putString(name, json);
+  p.end();
+  return ok;
+}
+
+static bool facePresetLoadNVS(const char* name, FacePreset::Settings& s) {
+  Preferences p;
+  if (!p.begin("face", true)) return false;
+  char json[1024] = {0};
+  size_t len = p.getString(name, json, sizeof(json));
+  bool ok = false;
+  if (len > 0) {
+    char nameOut[32];
+    ok = (FacePreset::facePresetFromJson(json, s, nameOut, sizeof(nameOut)) == 0);
+  }
+  p.end();
+  return ok;
+}
+
+static bool facePresetDeleteNVS(const char* name) {
+  Preferences p;
+  if (!p.begin("face", false)) return false;
+  bool ok = p.remove(name);
+  p.end();
+  return ok;
+}
+
+static int facePresetListSaved(char* out, int maxBytes) {
+  Preferences p;
+  if (!p.begin("face", true)) return 0;
+  char buf[512] = {0};
+  size_t len = p.getString("names", buf, sizeof(buf));
+  int count = 0;
+  if (len > 0) {
+    p.end();
+    char* saveptr = nullptr;
+    char* tok = strtok_r(buf, ",", &saveptr);
+    while (tok && count < maxBytes) {
+      size_t tlen = strlen(tok);
+      if ((size_t)count + tlen + 1 > (size_t)maxBytes) break;
+      memcpy(out + count, tok, tlen);
+      count += tlen;
+      out[count++] = '\0';
+      tok = strtok_r(nullptr, ",", &saveptr);
+    }
+  } else {
+    p.end();
+  }
+  return count;
+}
+
+static void facePresetRememberName(const char* name) {
+  Preferences p;
+  if (!p.begin("face", false)) return;
+  char buf[512] = {0};
+  size_t len = p.getString("names", buf, sizeof(buf));
+  char* saveptr = nullptr;
+  for (char* tok = strtok_r(buf, ",", &saveptr); tok; tok = strtok_r(nullptr, ",", &saveptr)) {
+    if (strcmp(tok, name) == 0) { p.end(); return; }
+  }
+  size_t cur = strlen(buf);
+  if (cur > 0) buf[cur++] = ',';
+  strncpy(buf + cur, name, sizeof(buf) - cur - 1);
+  buf[sizeof(buf) - 1] = '\0';
+  p.putString("names", buf);
+  p.end();
+}
+
+// ---------------------------------------------------------------------------
+// `facepreset <list|load|save|current|delete|apply> [name]`
+// ---------------------------------------------------------------------------
+void runFacePresetCmd(const char* v) {
+  if (!v || !v[0]) {
+    Serial.println("facepreset: usage: facepreset <list|load|save|current|delete|apply> [name]");
+    Serial.printf("  current: %s\n", g_facePresetName);
+    return;
+  }
+
+  // Parse first token
+  char cmd[32], arg[32];
+  cmd[0] = arg[0] = '\0';
+  int sp = -1;
+  for (int i = 0; v[i]; ++i) { if (v[i] == ' ') { sp = i; break; } }
+  if (sp < 0) { strncpy(cmd, v, sizeof(cmd) - 1); cmd[sizeof(cmd) - 1] = '\0'; }
+  else { strncpy(cmd, v, sp); cmd[sp] = '\0'; strncpy(arg, v + sp + 1, sizeof(arg) - 1); arg[sizeof(arg) - 1] = '\0'; }
+
+  if (strcmp(cmd, "list") == 0) {
+    Serial.println("facepreset: built-in: kawaii");
+    char list[512];
+    int n = facePresetListSaved(list, sizeof(list));
+    char* saveptr = nullptr;
+    for (char* tok = strtok_r(list, "\0", &saveptr); tok; tok = strtok_r(nullptr, "\0", &saveptr)) {
+      Serial.printf("  saved: %s\n", tok);
+    }
+    (void)n;
+  }
+  else if (strcmp(cmd, "load") == 0) {
+    if (!arg[0]) { Serial.println("facepreset: load <name> — missing name"); return; }
+    FacePreset::Settings s;
+    if (facePresetLoadNVS(arg, s)) {
+      g_faceSettings = s;
+      strncpy(g_facePresetName, arg, sizeof(g_facePresetName) - 1);
+      g_facePresetName[sizeof(g_facePresetName) - 1] = '\0';
+      applyPresetSettings();
+      Serial.printf("facepreset: loaded '%s'\n", arg);
+    } else {
+      Serial.printf("facepreset: '%s' not found in NVS\n", arg);
+    }
+  }
+  else if (strcmp(cmd, "save") == 0) {
+    const char* name = arg[0] ? arg : g_facePresetName;
+    if (!name[0]) { Serial.println("facepreset: save <name> — missing name"); return; }
+    if (facePresetSaveNVS(name, g_faceSettings)) {
+      facePresetRememberName(name);
+      if (strcmp(name, g_facePresetName) != 0) {
+        strncpy(g_facePresetName, name, sizeof(g_facePresetName) - 1);
+        g_facePresetName[sizeof(g_facePresetName) - 1] = '\0';
+      }
+      Preferences p;
+      if (p.begin("face", false)) { p.putString("cur", name); p.end(); }
+      applyPresetSettings();
+      Serial.printf("facepreset: saved '%s'\n", name);
+    } else {
+      Serial.println("facepreset: save failed (NVS error)");
+    }
+  }
+  else if (strcmp(cmd, "current") == 0) {
+    if (!arg[0]) {
+      Serial.printf("facepreset: current = %s\n", g_facePresetName);
+    } else {
+      FacePreset::Settings s;
+      bool ok = false;
+      if (strcmp(arg, "kawaii") == 0) { s = FacePreset::kDefaultSettings; ok = true; }
+      else ok = facePresetLoadNVS(arg, s);
+      if (ok) {
+        g_faceSettings = s;
+        strncpy(g_facePresetName, arg, sizeof(g_facePresetName) - 1);
+        g_facePresetName[sizeof(g_facePresetName) - 1] = '\0';
+        applyPresetSettings();
+        Preferences p;
+        if (p.begin("face", false)) { p.putString("cur", arg); p.end(); }
+        Serial.printf("facepreset: current = %s\n", arg);
+      } else {
+        Serial.printf("facepreset: '%s' not found\n", arg);
+      }
+    }
+  }
+  else if (strcmp(cmd, "delete") == 0) {
+    if (!arg[0]) { Serial.println("facepreset: delete <name> — missing name"); return; }
+    if (strcmp(arg, "kawaii") == 0) { Serial.println("facepreset: cannot delete built-in 'kawaii'"); return; }
+    if (facePresetDeleteNVS(arg)) {
+      Serial.printf("facepreset: deleted '%s'\n", arg);
+    } else {
+      Serial.printf("facepreset: '%s' not found\n", arg);
+    }
+  }
+  else if (strcmp(cmd, "apply") == 0) {
+    applyPresetSettings();
+    Serial.printf("facepreset: applied '%s'\n", g_facePresetName);
+  }
+  else {
+    Serial.printf("facepreset: unknown command '%s'\n", cmd);
+  }
+}
+
 // S4: no LVGL button indev — the single BOOT button is handled manually in
 // pollButton() (tap = scroll chat, hold = push-to-talk). A BUTTON indev would
 // "click" focused widgets, which fights the hold-to-talk model.
@@ -2235,6 +2534,7 @@ void printHelp() {
   Serial.println("  ask <m> <p> - one-shot LLM question via that tier");
   Serial.println("  face     - show the face skin (dot | tamagotchi | eyes; persists)");  // v1.21.0
   Serial.println("  face <s> - switch face skin on the TFT (BOOT tap cycles too)");
+  Serial.println("  facepreset <list|load|save|current|delete|apply> [name]  - face+mood design presets (JSON in NVS)");
   Serial.println("  key <k>   - set the AI API key (persists in NVS; empty clears)");
   Serial.println("  record   - record 3 s, then put it through the pipeline");
   Serial.println("  play     - replay the last WAV (recording or last reply)");
@@ -2495,11 +2795,17 @@ void handleSerial() {
             runModelCmd(rest.isEmpty() ? nullptr : rest.c_str());
             break;
           }
-          case CMD_FACE: {                      // (v1.16.0) face skin switch
+          case CMD_FACE: {                      // (v1.16.0) face skin switch / v1.28.0 face preset
             String rest = raw;
             if (rest.startsWith("face ")) { rest = rest.substring(5); rest.trim(); }
             else rest = "";
-            runFaceCmd(rest.isEmpty() ? nullptr : rest.c_str());
+            // v1.28.0: `facepreset <list|load|save|current|delete|apply> [name]`
+            if (rest.startsWith("facepreset ")) {
+              rest = rest.substring(10); rest.trim();
+              runFacePresetCmd(rest.isEmpty() ? nullptr : rest.c_str());
+            } else {
+              runFaceCmd(rest.isEmpty() ? nullptr : rest.c_str());
+            }
             break;
           }
           case CMD_ASK: {                       // `ask <name> <prompt>` (one-shot LLM)

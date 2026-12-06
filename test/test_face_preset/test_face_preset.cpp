@@ -1,0 +1,285 @@
+#include <unity.h>
+#include <cstring>
+#include "../src/face_preset.cpp"
+using namespace FacePreset;
+
+// =====================================================================
+// test_face_preset — Unity host suite for the pure face preset module.
+// JSON (de)serialisation is fully host-testable: defaults, round-trip,
+// malformed input, missing-field fallbacks.
+// =====================================================================
+
+static FacePreset::Settings g;
+
+static void resetSettings(void) {
+  g = FacePreset::kDefaultSettings;
+}
+
+// --- defaults ---
+
+void test_defaults_kawaii(void) {
+  TEST_ASSERT_EQUAL_STRING("kawaii", FacePreset::kDefaultSettings.name);
+  TEST_ASSERT_EQUAL(44,  FacePreset::kDefaultSettings.eyeR);
+  TEST_ASSERT_EQUAL(236, FacePreset::kDefaultSettings.eyeG);
+  TEST_ASSERT_EQUAL(250, FacePreset::kDefaultSettings.eyeB);
+  TEST_ASSERT_EQUAL_FLOAT(0.24f, FacePreset::kDefaultSettings.softRim);
+  TEST_ASSERT_EQUAL(0,   FacePreset::kDefaultSettings.eyeStyle);
+  TEST_ASSERT_EQUAL_FLOAT(0.80f, FacePreset::kDefaultSettings.archPeak);
+  TEST_ASSERT_EQUAL_FLOAT(0.55f, FacePreset::kDefaultSettings.archThick);
+  TEST_ASSERT_EQUAL(36,  FacePreset::kDefaultSettings.irisR);
+
+  TEST_ASSERT_EQUAL(44,  FacePreset::kDefaultSettings.mouthR);
+  TEST_ASSERT_EQUAL(236, FacePreset::kDefaultSettings.mouthG);
+  TEST_ASSERT_EQUAL(250, FacePreset::kDefaultSettings.mouthB);
+  TEST_ASSERT_EQUAL(255, FacePreset::kDefaultSettings.blushR);
+  TEST_ASSERT_EQUAL(138, FacePreset::kDefaultSettings.blushG);
+  TEST_ASSERT_EQUAL(160, FacePreset::kDefaultSettings.blushB);
+  TEST_ASSERT_EQUAL(0,   FacePreset::kDefaultSettings.blushOpa);   // v1.29.0: no blush by default
+  TEST_ASSERT_EQUAL(20,  FacePreset::kDefaultSettings.blushSize);
+  TEST_ASSERT_EQUAL(-10, FacePreset::kDefaultSettings.blushDx);
+  TEST_ASSERT_EQUAL(42,  FacePreset::kDefaultSettings.blushDy);
+
+  TEST_ASSERT_EQUAL(3500u, FacePreset::kDefaultSettings.happyHoldMs);
+  TEST_ASSERT_EQUAL(600u,  FacePreset::kDefaultSettings.surpriseMs);
+  TEST_ASSERT_EQUAL(60000u, FacePreset::kDefaultSettings.sleepyIdleMs);
+  TEST_ASSERT_EQUAL(2800u, FacePreset::kDefaultSettings.blinkPeriodMs);
+  TEST_ASSERT_EQUAL(180u,  FacePreset::kDefaultSettings.blinkClosedMs);
+
+  TEST_ASSERT_EQUAL(46, FacePreset::kDefaultSettings.calmW);   // v1.29.0 semi-circle smile
+  TEST_ASSERT_EQUAL(24, FacePreset::kDefaultSettings.calmH);
+  TEST_ASSERT_EQUAL(36, FacePreset::kDefaultSettings.calmY);
+  TEST_ASSERT_EQUAL(70, FacePreset::kDefaultSettings.happyW);  // v1.29.0 bigger semi-circle smile
+  TEST_ASSERT_EQUAL(35, FacePreset::kDefaultSettings.happyH);
+  TEST_ASSERT_EQUAL(20, FacePreset::kDefaultSettings.happyY);
+  TEST_ASSERT_EQUAL(22, FacePreset::kDefaultSettings.surpW);
+  TEST_ASSERT_EQUAL(11, FacePreset::kDefaultSettings.surpR);
+  TEST_ASSERT_EQUAL(18, FacePreset::kDefaultSettings.breathSmileScale);
+  TEST_ASSERT_EQUAL(30, FacePreset::kDefaultSettings.talkAmpScale);
+}
+
+// --- round-trip: defaults ---
+
+void test_roundTrip_defaults(void) {
+  resetSettings();
+  TEST_ASSERT_TRUE(FacePreset::facePresetRoundTripOk(g));
+}
+
+// --- round-trip: custom values ---
+
+void test_roundTrip_custom(void) {
+  resetSettings();
+  strncpy(g.name, "robot-minimal", sizeof(g.name) - 1);
+  g.name[sizeof(g.name) - 1] = '\0';
+  g.eyeR = 0;   g.eyeG = 0;   g.eyeB = 0;
+  g.softRim = 0.10f;
+  g.eyeStyle = 1;
+  g.archPeak = 0.5f;
+  g.archThick = 0.3f;
+  g.irisR = 20;
+  g.mouthR = 10; g.mouthG = 20; g.mouthB = 30;
+  g.blushR = 5; g.blushG = 5; g.blushB = 5;
+  g.blushOpa = 50;
+  g.blushSize = 10;
+  g.blushDx = -5;
+  g.blushDy = 30;
+  g.happyHoldMs = 1000u;
+  g.surpriseMs = 200u;
+  g.sleepyIdleMs = 30000u;
+  g.blinkPeriodMs = 2000u;
+  g.blinkClosedMs = 100u;
+  g.calmW = 10; g.calmH = 5; g.calmY = 3;
+  g.happyW = 20; g.happyH = 10; g.happyY = 4;
+  g.surpW = 5; g.surpH = 5; g.surpY = 5; g.surpR = 2;
+  g.alertW = 6; g.alertH = 6; g.alertY = 6; g.alertR = 3;
+  g.thinkW = 7; g.thinkH = 7; g.thinkY = 7; g.thinkR = 3;
+  g.talkW = 8; g.talkHBase = 8; g.talkY = 8; g.talkR = 4; g.talkHAmp = 10;
+  g.sleepyW = 9; g.sleepyH = 9; g.sleepyY = 9; g.sleepyR = 4;
+  g.sadW = 11; g.sadH = 11; g.sadY = 11;
+  g.breathSmileScale = 5;
+  g.talkAmpScale = 15;
+  TEST_ASSERT_TRUE(FacePreset::facePresetRoundTripOk(g));
+}
+// --- toJson produces valid, complete JSON ---
+
+void test_toJson_shape(void) {
+  resetSettings();
+  char buf[1024];
+  int n = FacePreset::facePresetToJson(g, buf, sizeof(buf));
+  TEST_ASSERT(n > 0);
+  TEST_ASSERT(buf[0] == '{');
+  TEST_ASSERT(buf[n - 2] == '}');
+  TEST_ASSERT(buf[n - 1] == '\0');
+  TEST_ASSERT(strstr(buf, "\"name\"") != nullptr);
+  TEST_ASSERT(strstr(buf, "\"eye\"") != nullptr);
+  TEST_ASSERT(strstr(buf, "\"softRim\"") != nullptr);
+  TEST_ASSERT(strstr(buf, "\"mouth\"") != nullptr);
+  TEST_ASSERT(strstr(buf, "\"blush\"") != nullptr);
+  TEST_ASSERT(strstr(buf, "\"timing\"") != nullptr);
+  TEST_ASSERT(strstr(buf, "\"mouths\"") != nullptr);
+  TEST_ASSERT(strstr(buf, "\"calm\"") != nullptr);
+  TEST_ASSERT(strstr(buf, "\"happy\"") != nullptr);
+  TEST_ASSERT(strstr(buf, "\"surprised\"") != nullptr);
+  TEST_ASSERT(strstr(buf, "\"alert\"") != nullptr);
+  TEST_ASSERT(strstr(buf, "\"think\"") != nullptr);
+  TEST_ASSERT(strstr(buf, "\"talk\"") != nullptr);
+  TEST_ASSERT(strstr(buf, "\"sleepy\"") != nullptr);
+  TEST_ASSERT(strstr(buf, "\"sad\"") != nullptr);
+  TEST_ASSERT(strstr(buf, "\"breathSmileScale\"") != nullptr);
+  TEST_ASSERT(strstr(buf, "\"talkAmpScale\"") != nullptr);
+}
+
+// --- fromJson: happy path ---
+
+void test_fromJson_valid(void) {
+  resetSettings();
+  const char* json =
+    "{\"name\":\"soft-glow\",\"eye\":[10,20,30],\"softRim\":0.5,"
+    "\"eyeStyle\":1,\"archPeak\":0.9,\"archThick\":0.4,\"irisR\":28,"
+    "\"mouth\":[5,6,7],\"blush\":[100,100,100,90,15,-5,35],"
+    "\"timing\":{\"happyHoldMs\":2000,\"surpriseMs\":300,"
+    "\"sleepyIdleMs\":45000,\"blinkPeriodMs\":2500,\"blinkClosedMs\":150},"
+    "\"mouths\":{\"calm\":[1,2,3],\"happy\":[4,5,6],"
+    "\"surprised\":[7,8,9,10],\"alert\":[11,12,13,14],"
+    "\"think\":[15,16,17,18],\"talk\":[19,20,21,22,23],"
+    "\"sleepy\":[24,25,26,27],\"sad\":[28,29,30]},"
+    "\"breathSmileScale\":7,\"talkAmpScale\":8}";
+  char name[32] = "";
+  int rc = FacePreset::facePresetFromJson(json, g, name, sizeof(name));
+  TEST_ASSERT_EQUAL(0, rc);
+  TEST_ASSERT_EQUAL_STRING("soft-glow", name);
+  TEST_ASSERT_EQUAL_STRING("soft-glow", g.name);
+  TEST_ASSERT_EQUAL(10, g.eyeR);
+  TEST_ASSERT_EQUAL(20, g.eyeG);
+  TEST_ASSERT_EQUAL(30, g.eyeB);
+  TEST_ASSERT_EQUAL_FLOAT(0.5f, g.softRim);
+  TEST_ASSERT_EQUAL(1, g.eyeStyle);
+  TEST_ASSERT_EQUAL_FLOAT(0.9f, g.archPeak);
+  TEST_ASSERT_EQUAL_FLOAT(0.4f, g.archThick);
+  TEST_ASSERT_EQUAL(28, g.irisR);
+  TEST_ASSERT_EQUAL(5, g.mouthR);
+  TEST_ASSERT_EQUAL(6, g.mouthG);
+  TEST_ASSERT_EQUAL(7, g.mouthB);
+  TEST_ASSERT_EQUAL(100, g.blushR);
+  TEST_ASSERT_EQUAL(90, g.blushOpa);
+  TEST_ASSERT_EQUAL(15, g.blushSize);
+  TEST_ASSERT_EQUAL(-5, g.blushDx);
+  TEST_ASSERT_EQUAL(35, g.blushDy);
+  TEST_ASSERT_EQUAL(2000u, g.happyHoldMs);
+  TEST_ASSERT_EQUAL(300u, g.surpriseMs);
+  TEST_ASSERT_EQUAL(45000u, g.sleepyIdleMs);
+  TEST_ASSERT_EQUAL(2500u, g.blinkPeriodMs);
+  TEST_ASSERT_EQUAL(150u, g.blinkClosedMs);
+  TEST_ASSERT_EQUAL(1, g.calmW);
+  TEST_ASSERT_EQUAL(2, g.calmH);
+  TEST_ASSERT_EQUAL(3, g.calmY);
+  TEST_ASSERT_EQUAL(4, g.happyW);
+  TEST_ASSERT_EQUAL(10, g.surpR);
+  TEST_ASSERT_EQUAL(14, g.alertR);
+  TEST_ASSERT_EQUAL(18, g.thinkR);
+  TEST_ASSERT_EQUAL(23, g.talkHAmp);
+  TEST_ASSERT_EQUAL(27, g.sleepyR);
+  TEST_ASSERT_EQUAL(7, g.breathSmileScale);
+  TEST_ASSERT_EQUAL(8, g.talkAmpScale);
+}
+
+// --- fromJson: missing fields fall back to defaults ---
+
+void test_fromJson_missingFieldsUseDefaults(void) {
+  resetSettings();
+  const char* json = "{\"name\":\"partial\"}";
+  char name[32] = "";
+  int rc = FacePreset::facePresetFromJson(json, g, name, sizeof(name));
+  TEST_ASSERT_EQUAL(0, rc);
+  TEST_ASSERT_EQUAL_STRING("partial", g.name);
+  TEST_ASSERT_EQUAL(44, g.eyeR);
+  TEST_ASSERT_EQUAL(0.24f, g.softRim);
+  TEST_ASSERT_EQUAL(3500u, g.happyHoldMs);
+  TEST_ASSERT_EQUAL(46, g.calmW);   // v1.29.0: semi-circle smile (46x24)
+  TEST_ASSERT_EQUAL(18, g.breathSmileScale);
+}
+
+// --- fromJson: empty object -> all defaults ---
+
+void test_fromJson_emptyObject(void) {
+  resetSettings();
+  const char* json = "{}";
+  char name[32] = "";
+  int rc = FacePreset::facePresetFromJson(json, g, name, sizeof(name));
+  TEST_ASSERT_EQUAL(0, rc);
+  TEST_ASSERT_EQUAL_STRING("kawaii", name);
+  TEST_ASSERT_EQUAL(44, g.eyeR);
+  TEST_ASSERT_EQUAL(0.24f, g.softRim);
+  TEST_ASSERT_EQUAL(3500u, g.happyHoldMs);
+}
+
+// --- fromJson: malformed input rejected ---
+
+void test_fromJson_malformed(void) {
+  resetSettings();
+  FacePreset::Settings before = g;
+  const char* bad[] = {
+    nullptr,
+    "",
+    "not json",
+    "{",
+    "{\"name\":",
+    "{\"eye\":[1,2]",
+    "{\"timing\":{",
+    "{\"eye\":\"not-array\"},",
+    "{\"name\":123}",
+  };
+  for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); ++i) {
+    g = before;
+    char name[32] = "x";
+    int rc = FacePreset::facePresetFromJson(bad[i], g, name, sizeof(name));
+    TEST_ASSERT_MESSAGE(rc != 0, "malformed JSON should be rejected");
+    TEST_ASSERT_EQUAL_MEMORY(&before, &g, sizeof(Settings));
+  }
+}
+
+// --- fromJson: unknown keys are skipped, not fatal ---
+
+void test_fromJson_unknownKeysIgnored(void) {
+  resetSettings();
+  const char* json =
+    "{\"name\":\"x\",\"unknownKey\":42,\"extra\":{\"a\":1},"
+    "\"eye\":[1,2,3]}";
+  char name[32] = "";
+  int rc = FacePreset::facePresetFromJson(json, g, name, sizeof(name));
+  TEST_ASSERT_EQUAL(0, rc);
+  TEST_ASSERT_EQUAL_STRING("x", g.name);
+  TEST_ASSERT_EQUAL(1, g.eyeR);
+  TEST_ASSERT_EQUAL(2, g.eyeG);
+  TEST_ASSERT_EQUAL(3, g.eyeB);
+}
+
+// --- buffer overflow safety ---
+
+void test_toJson_noOverflow(void) {
+  resetSettings();
+  char tiny[4];
+  int rc = FacePreset::facePresetToJson(g, tiny, sizeof(tiny));
+  TEST_ASSERT(rc < 0 || rc <= (int)sizeof(tiny));
+  if (rc > 0) TEST_ASSERT(tiny[rc - 1] == '\0');
+}
+
+// --- main ---
+
+void setUp(void)  { resetSettings(); }
+void tearDown(void) {}
+
+int main(void) {
+  UNITY_BEGIN();
+  RUN_TEST(test_defaults_kawaii);
+  RUN_TEST(test_roundTrip_defaults);
+  RUN_TEST(test_roundTrip_custom);
+  RUN_TEST(test_toJson_shape);
+  RUN_TEST(test_fromJson_valid);
+  RUN_TEST(test_fromJson_missingFieldsUseDefaults);
+  RUN_TEST(test_fromJson_emptyObject);
+  RUN_TEST(test_fromJson_malformed);
+  RUN_TEST(test_fromJson_unknownKeysIgnored);
+  RUN_TEST(test_toJson_noOverflow);
+  return UNITY_END();
+}
+

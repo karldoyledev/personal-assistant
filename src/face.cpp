@@ -1,6 +1,15 @@
 #include "face.h"
 #include <cstring>
 
+// Timing defaults (runtime-overridable by a loaded face preset).
+namespace Face {
+  uint32_t kBlinkPeriodMs = 2800u;
+  uint32_t kBlinkClosedMs = 180u;
+  uint32_t kHappyHoldMs   = 3500u;
+  uint32_t kSurpriseMs    = 600u;
+  uint32_t kSleepyIdleMs  = 60000u;
+}
+
 // =====================================================================
 //  face.cpp — the pure Avatar logic (ROADMAP-face.md).
 //  All math is integer + deterministic so the host suite can assert exact

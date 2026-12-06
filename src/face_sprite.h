@@ -38,6 +38,13 @@ struct Params {
   int   squash;        // vertical iris squash %  (100 = round, 70 squint, 125 wide)
   int   gazeX, gazeY;  // pupil centre offset (px), clamped inside the iris
   int   eyeStyle;      // (v1.27.0) 0 = flat glow disc  ·  1 = happy "^^" arch
+  // (v1.29.0) eyebrows — drawn above each eye so expressions (angry / sad /
+  // surprised / happy) are driven by brow height, slant and curve.
+  int   browLift;      // px the brow sits above the eye top (0 = on the eye)
+  int   browSlant;     // -100..100  + = inner brow lower (angry), - = inner brow up (sad)
+  int   browCurve;     // -100..100  + = arch up at the middle (cheerful), - = frown curve
+  int   browThick;     // brow line thickness in px
+  bool  browEnable;    // false = no eyebrows at all
 };
 
 // The frame picker: turn the pure face state into a concrete pose. Pure +
@@ -51,5 +58,23 @@ Params poseFor(const FaceParams& p,
 // whole buffer is cleared black, then the eyes are painted; out-of-range
 // eye geometry is clamped, so render() never writes outside the buffer.
 void render(uint16_t* buf, int bufW, int bufH, const Params& pose);
+
+// --- runtime design overrides ---
+// Defaults match the shipped v1.27.1 kawaii look; a loaded face preset can
+// retune eye colour, soft rim, arch peak/thick without rebuilding.
+struct Design {
+  uint8_t eyeR, eyeG, eyeB;   // flat disc fill colour (44, 236, 250)
+  float   softRim;            // AA / glow edge width (0.24)
+  float   archPeak;           // arch parabola height (0.80)
+  float   archThick;          // arch band thickness (0.55)
+  // (v1.29.0) eyebrow defaults — a loaded face preset can retune these.
+  int     browLift;           // px the brow sits above the eye top (8)
+  int     browSlant;          // -100..100, + = inner brow lower (angry) (0)
+  int     browCurve;          // -100..100, + = arch up at middle (12)
+  int     browThick;          // brow line thickness px (6)
+  bool    browEnable;         // false = no eyebrows (true)
+};
+void setDesign(const Design& d);
+const Design& design();
 
 }  // namespace FaceSprite

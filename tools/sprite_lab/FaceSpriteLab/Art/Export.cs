@@ -47,6 +47,30 @@ public static class Export
         if (!a.Eyelid)
             sb.AppendLine("// eyelid: disabled in this art (always wide open)");
 
+        // (v1.27.0) texture / expression knobs that map onto the firmware.
+        sb.AppendLine("// -- rim glow (src/face_sprite.cpp drawEye: float soft = ...) --");
+        sb.AppendLine($"const float soft = {a.Soft.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}f;  // AA rim width");
+        sb.AppendLine("// -- HAPPY \"^^\" arch (src/face_sprite.cpp drawEye happyArch) --");
+        sb.AppendLine($"const float archPeak  = {a.ArchPeak}f/100f;   // peak height as fraction of ky");
+        sb.AppendLine($"const float archThick = {a.ArchThick}f/100f;  // arch thickness as fraction of ky");
+        sb.AppendLine("// -- eyebrows (src/face_sprite.cpp drawEye, poseFor + Design) --");
+        sb.AppendLine($"const int browLift   = {a.BrowLift};   // px the brow sits above the eye top");
+        sb.AppendLine($"const int browSlant  = {a.BrowSlant};  // -100..100, + = inner brow lower (angry)");
+        sb.AppendLine($"const int browCurve  = {a.BrowCurve};  // -100..100, + = arch up at the middle");
+        sb.AppendLine($"const int browThick  = {a.BrowThick};  // px line thickness");
+        sb.AppendLine($"const bool browEnable = {(a.BrowEnable ? "true" : "false")}; // false = no eyebrows");
+        if (a.Blush)
+        {
+            sb.AppendLine("// -- kawaii blush cheeks (src/main.cpp: kBlushCol + dotCircle opa/size) --");
+            sb.AppendLine($"static const lv_color_t kBlushCol = lv_color_make({a.BlushCol.R}, {a.BlushCol.G}, {a.BlushCol.B});");
+            sb.AppendLine($"// lv_obj_set_style_bg_opa(faceBlush[i], {a.BlushOpa}, 0);  dotCircle(..., {a.BlushSize}, kBlushCol)");
+        }
+        else
+        {
+            sb.AppendLine("// blush: disabled in this art");
+        }
+        sb.AppendLine($"// smile/lips scale = {a.SmileScale}/100 (src/main.cpp faceMoodCommon arc/bar sizes)");
+
         sb.AppendLine("// -- geometry (src/main.cpp) --");
         sb.AppendLine($"#define EYE_IRIS_R    {a.IrisR}");
         sb.AppendLine($"// eye separation = {a.EyeSep}px -> faceEyesUpdate cxL/cxR = FACE_CANVAS_W/2 +/- {a.EyeSep / 2}");
@@ -57,6 +81,25 @@ public static class Export
             sb.AppendLine("// -- mouth bar (src/main.cpp kMouthCol) --");
             sb.AppendLine($"static const lv_color_t kMouthCol = lv_color_make({a.MouthCol.R}, {a.MouthCol.G}, {a.MouthCol.B});");
         }
+
+        // -- paste-ready patch for the baked-in flashed default ----------------
+        // Copy these lines into src/face_preset.cpp kDefaultSettings so the
+        // look you chose in the studio becomes the default that gets flashed.
+        sb.AppendLine("// -- src/face_preset.cpp kDefaultSettings patch (v1.29.0 studio) --");
+        sb.AppendLine($"  {a.EyeRim.R}, {a.EyeRim.G}, {a.EyeRim.B},   // eyeR, eyeG, eyeB");
+        sb.AppendLine($"  {a.Soft.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}f,          // softRim");
+        sb.AppendLine($"  0,              // eyeStyle");
+        sb.AppendLine($"  {a.ArchPeak}f/100f,          // archPeak");
+        sb.AppendLine($"  {a.ArchThick}f/100f,         // archThick");
+        sb.AppendLine($"  {a.IrisR},             // irisR");
+        sb.AppendLine($"  {a.BrowLift}, {a.BrowSlant}, {a.BrowCurve}, {a.BrowThick}, {(a.BrowEnable ? 1 : 0)}, // browLift, slant, curve, thick, enable");
+        sb.AppendLine($"  {a.MouthCol.R}, {a.MouthCol.G}, {a.MouthCol.B},   // mouthR, mouthG, mouthB");
+        sb.AppendLine($"  {a.BlushCol.R}, {a.BlushCol.G}, {a.BlushCol.B},   // blushR, blushG, blushB");
+        sb.AppendLine($"  {(a.Blush ? a.BlushOpa : 0)},            // blushOpa  (0 = no blush in default kawaii)");
+        sb.AppendLine($"  {a.BlushSize},             // blushSize");
+        sb.AppendLine($"  -10, 42,                 // blushDx, blushDy");
+        sb.AppendLine($"  46, 24, 36,          // calm   (arc w,h,y)  semi-circle smile");
+        sb.AppendLine($"  70, 35, 20,          // happy  (arc w,h,y)  semi-circle smile");
         return sb.ToString();
     }
 }

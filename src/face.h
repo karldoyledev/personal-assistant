@@ -24,13 +24,14 @@
 //               LVGL glue overrides this with the tier actually in play.
 
 // The blink rhythm — exposed so host tests can target a known phase.
+// Timings are runtime-overridable by a loaded face preset (see face_preset).
 namespace Face {
-  const uint32_t kBlinkPeriodMs = 2800u;   // ms between blinks
-  const uint32_t kBlinkClosedMs = 180u;    // ms each blink takes (close+open)
+  extern uint32_t kBlinkPeriodMs;   // ms between blinks (default 2800)
+  extern uint32_t kBlinkClosedMs;   // ms each blink takes (default 180)
   // (v1.27.0) kawaii-expression timing windows:
-  const uint32_t kHappyHoldMs   = 3500u;   // ms the face stays HAPPY (^^) after a reply finishes
-  const uint32_t kSurpriseMs    = 600u;    // ms of SURPRISED (wide eyes + "o") as LISTEN begins
-  const uint32_t kSleepyIdleMs  = 60000u;  // ms of quiet IDLE before the face dozes off (SLEEPY)
+  extern uint32_t kHappyHoldMs;     // ms the face stays HAPPY (^^) after a reply finishes (default 3500)
+  extern uint32_t kSurpriseMs;      // ms of SURPRISED (wide eyes + "o") as LISTEN begins (default 600)
+  extern uint32_t kSleepyIdleMs;    // ms of quiet IDLE before the face dozes off (SLEEPY) (default 60000)
 }
 
 struct FaceColor {
@@ -48,7 +49,9 @@ enum FaceMood {
   // (v1.27.0) kawaii-expression moods:
   FACE_HAPPY,      // a reply just finished - closed "^^" eyes + a smile + blush
   FACE_SURPRISED,  // LISTEN begins - very wide eyes + a round "o" mouth
-  FACE_SLEEPY      // IDLE too long - heavy drooping lids, napping
+  FACE_SLEEPY,     // IDLE too long - heavy drooping lids, napping
+  // (v1.29.0) expressive brows: angry = inner brows slant down + thick
+  FACE_ANGRY       // brows slant down inward, thick, intense frown mouth
 };
 
 struct FaceParams {

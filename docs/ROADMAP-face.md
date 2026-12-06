@@ -13,7 +13,7 @@
 ---
 
 ## ✅ Status
-- **BUILT v11 — ONE face: `eyes` (v1.27.0, 2026-12-06).**
+- **BUILT v11 — ONE face: `eyes` (v1.29.0, 2026-12-06).**
   v1.22.0 removed `dot` + `tamagotchi` (v1.21.0 had already pruned retro /
   ring / anki / bmo / aibo); the user keeps only the default EYES face.
   **v1.26.0 reverted the *shading* of v1.25.0** (the glossy radial-gradient
@@ -25,6 +25,16 @@
   **v1.27.0 = the kawaii expressive pass** the user asked for
   ("make it cuter with kawaii touches and add the other moods"): the flat
   disc look is KEPT and layered with three NEW moods + cuteness.
+  **v1.29.0 = expressive brows + default-polish pass:** added a new
+  **ANGRY** mood + manipulatable **eyebrows** (per-mood brow height/slant/
+  curve/thickness/enable; inner brows slant down for angry, up for sad,
+  arched for happy/surprised, heavy/flat for sleepy), default eyes more
+  **elongated** (calm squash 102→120 like `docs/face.png`), fuller
+  **semi-circle smile** (calm 46×24, happy 70×35), and **blush off by
+  default** (`blushOpa=0`, mechanism kept re-enableable via preset).
+  All tunable via `FaceSprite::Design` / `FacePreset::Settings` and the
+  Face Sprite Studio knobs; the Export tab emits a paste-ready
+  `FacePreset::kDefaultSettings` patch for the baked-in flashed default.
   - **EYES** (`face eyes`, the only skin) — two **flat glowing discs**
     rendered by the pure `src/face_sprite.{h,cpp}` module onto a PSRAM
     `lv_canvas`: one saturated cyan, a **softer AA glow rim** (v1.27.0),
