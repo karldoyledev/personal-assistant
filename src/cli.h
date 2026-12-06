@@ -11,7 +11,7 @@ enum CliCommand {
   CMD_STTPROV, CMD_STTREGION,  // native STT provider switch (azure/gcp region)
   CMD_TTSHINT, CMD_VOLUME,  // (v1.14.0) TTS delivery direction + codec output gain
   CMD_MODEL, CMD_ASK,        // Phase 2 Models: registry tier select (model <name>) + one-shot ask
-  CMD_FACE,           // (v1.17.0) face skin select: face <dot|glow|ring> (persists in NVS)
+  CMD_FACE,           // (v1.18.0) face skin select: face <dot|retro|ring> (persists in NVS)
   CMD_LOG,           // dump the on-board log ring (last 48 lines, newest first)
   CMD_UNKNOWN
 };

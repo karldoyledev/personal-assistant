@@ -13,24 +13,28 @@
 ---
 
 ## ✅ Status
-- **BUILT v3 — THE DOT FAMILY (v1.17.0 build 50, 2026-12-05)** — after the v1.16
-  review the user kept ONLY the DOT look, asked for "3 type of face dot", and
-  pointed at a reference image they keep seeing (`docs/face.png`). Analysed
-  (Pillow): it is an **Anki Cozmo** photo — asymmetry = small glowing eye + big
-  glowing eye + small smile. The Cozmo **assets are proprietary** (© ANKI LLC),
-  so GLOW is a procedural recreation from our own primitives (same idea, our
-  art — nothing to attribute). The face is now **three DOT-family variants**
-  over one pure `face` module, switched by `face <dot|glow|ring>` / a BOOT tap
-  (NVS `fc`): **DOT** flat dark discs (default, what the user liked) · **GLOW**
-  Cozmo-style layered glowing eyes · **RING** hollow rings (negative space).
-  The v1.16 `chibi` (pixel friend) + `emoji` (Twemoji) skins were dropped with
-  their art/tool. Host-verified (**272/272** native + sanitizer);
-  `pio run` SUCCESS (RAM 55.7%, Flash 41.7% — back to the pre-avatar footprint).
+- **BUILT v4 — THE SKINS ARE dot | retro | ring (v1.18.0 build 51, 2026-12-06).**
+  The v1.17 `glow` skin was rejected by the user: *"this looks terrible and
+  nothing like Anki ... it looks to be using LVGL primitives instead of
+  animated sprites, like Anki ... There are many colours rather than just the
+  cool blue eyes like EVE in Wall-E. redo it like this and you had something
+  like this previously also in a simple blocky retro style."* So `glow`
+  (LAYERED-CIRCLE LVGL primitives = wrong) was replaced by **`retro`** — a
+  **blocky retro pixel face with two BIG glowing COOL-BLUE "EVE" eyes**, drawn
+  as **animated sprite frames** on a 160x160 PSRAM canvas (the same canvas
+  pipeline the user liked from the v1.16 CHIBI — the "blocky retro" look).
+  Minimal **blue-only** palette (grey-white head `#`, cool-blue eye `B`,
+  light-blue highlight `C`, blue mouth `m`) — no tier-colour wash. Seven
+  frames (IDLE/BLINK/LISTEN/THINK/SPEAK1/SPEAK2/SAD) mapped from the pure
+  `FaceParams`. The reference image `docs/face.png` is an *Anki Cozmo* photo
+  (assets proprietary — we draw our own; the blue-eye motif is generic).
+  **dot** and **ring** are unchanged. Host-verified (**272/272** native +
+  sanitizer); `pio run` SUCCESS (RAM 55.8%, Flash 41.7%).
   **Hardware-verify pending** (flash is the user's call — one COM owner), then
   the user keeps the winner.
 
-## How to A/B on the board (after flashing b50)
-1. `face` — shows the current skin; `face dot` / `face glow` / `face ring` switches live.
+## How to A/B on the board (after flashing b51)
+1. `face` — shows the current skin; `face dot` / `face retro` / `face ring` switches live.
 2. BOOT **tap** while IDLE also cycles skins (no serial needed); BOOT hold = talk.
 3. `idle` / `listen` / `think` / `speak` force-states show each skin's reactions;
    a real reply drives the mouth; `model echo|atlas|oracle` changes the tier accent.

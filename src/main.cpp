@@ -35,6 +35,7 @@
 #include "multipart.h"         // S3: multipart/form-data upload body layout
 #include "state_machine.h"
 #include "face.h"               // Phase 2 Avatar: pure FaceParams -> LVGL widget
+#include "face_retro_art.h"     // v1.18.0 RETRO skin: 20x20 sprite frames (own art)
 #include "transcript.h"
 #include "uri.h"               // S3: request-target splitter (TLS vs plain)
 #include "wav.h"
@@ -303,29 +304,29 @@ static lv_obj_t* chatLabel   = NULL;   // face mode: not created
 static lv_obj_t* netSubLabel = NULL;   // face mode: not created
 static lv_obj_t* warnLabel   = NULL;   // S6: AI-error warning banner (flashes, auto-hides)
 
-// Phase 2 Avatar (ROADMAP-face.md) — v1.17.0: THREE variants of the same
-// DOT-family face over ONE pure FaceParams:
+// Phase 2 Avatar (ROADMAP-face.md) — v1.18.0: THREE looks over ONE pure
+// FaceParams:
 //
-//   DOT   flat dark discs + white glints (geometric kawaii)
-//   GLOW  Cozmo-style glowing eyes — layered halo/mid/core, small L + big R
-//         (docs/face.png reference; recreated procedurally, no copied art —
-//         the Anki Cozmo ASSETS are proprietary, the look is generic)
+//   DOT   flat dark discs + white glints (the user's favourite)
+//   RETRO blocky pixel-art face with two BIG glowing COOL-BLUE eyes (EVE
+//         vibe), drawn as animated SPRITE frames (src/face_retro_art.h) — the
+//         v1.17 GLOW skin was rejected ("LVGL primitives, too many colours");
+//         this is sprite-based (like the v1.16 CHIBI) + a minimal blue palette
 //   RING  hollow rounded rings (negative-space eyes)
 //
 // Shared across all three: the mouth (arc + amplitude bar), LISTEN orbit dots
-// and the THINK sweeping ring. Only the EYES differ per skin. `face <skin>` or
-// a BOOT tap switches live (persisted in NVS key "fc"); faceCb (~40 ms)
-// updates only the ACTIVE skin's eyes + the shared mood widgets.
+// and the THINK sweeping ring. `face <skin>` or a BOOT tap switches live
+// (persisted in NVS key "fc"); faceCb (~40 ms) updates only the ACTIVE skin.
 static int g_faceSkin = FACE_SKIN_DOT;   // default: the user's favourite look
 // --- DOT eyes (flat discs + glints) ---
 static lv_obj_t* faceEyeL       = NULL;
 static lv_obj_t* faceEyeR       = NULL;
 static lv_obj_t* faceEyeGlintL  = NULL;    // white glint dot on the eye
 static lv_obj_t* faceEyeGlintR  = NULL;
-// --- GLOW eyes (layered halo / mid / core; small left, big right) ---
-static lv_obj_t* glowHaloL = NULL;  static lv_obj_t* glowHaloR = NULL;
-static lv_obj_t* glowMidL  = NULL;  static lv_obj_t* glowMidR  = NULL;
-static lv_obj_t* glowCoreL = NULL;  static lv_obj_t* glowCoreR = NULL;
+// --- RETRO eyes: a 160x160 PSRAM canvas, repainted on sprite frame change ---
+static lv_obj_t*   retroCanvas  = NULL;
+static lv_color_t* retroBuf     = NULL;    // 160x160 RGB565 (session-owned)
+static int         retroPainted = -1;      // last frame idx painted (=repaint trigger)
 // --- RING eyes (hollow rounded rings) ---
 static lv_obj_t* faceRingL  = NULL;
 static lv_obj_t* faceRingR  = NULL;
@@ -1747,14 +1748,56 @@ static lv_obj_t* dotCircle(lv_coord_t x, lv_coord_t y, lv_coord_t d, lv_color_t 
   return o;
 }
 
-// A layered glow eye: three concentric discs (halo dim -> mid -> core bright).
-// All centred on (cx, cy); diameters hd > md > cd.
-static void glowEyeCreate(lv_obj_t*& halo, lv_obj_t*& mid, lv_obj_t*& core,
-                          lv_coord_t cx, lv_coord_t cy,
-                          lv_coord_t hd, lv_coord_t md, lv_coord_t cd) {
-  halo = dotCircle(cx - hd / 2, cy - hd / 2, hd, lv_color_make(60, 150, 190));
-  mid  = dotCircle(cx - md / 2, cy - md / 2, md, lv_color_make(135, 210, 235));
-  core = dotCircle(cx - cd / 2, cy - cd / 2, cd, lv_color_make(238, 250, 255));
+// --- RETRO: paint a 20x20 sprite frame x8 onto the canvas (glue) ------------
+// Minimal cool-blue palette (EVE vibe): '#' head, 'B' eye, 'C' highlight,
+// 'm' mouth; anything unexpected falls through to the eye blue.
+static void retroPaintFrame(int frame) {
+  if (!retroCanvas || frame < 0 || frame >= kRetroFrameCount || !retroBuf) return;
+  const lv_color_t head  = lv_color_make(214, 220, 230);  // cool grey-white
+  const lv_color_t eye   = lv_color_make(50, 155, 255);   // cool blue eyes
+  const lv_color_t hi    = lv_color_make(172, 222, 255);  // light-blue highlight
+  const lv_color_t mouth = lv_color_make(92, 188, 255);   // mouth
+  const char* const* rows = kRetroFrames[frame];
+
+  lv_draw_rect_dsc_t rect;
+  lv_draw_rect_dsc_init(&rect);
+  rect.bg_opa = LV_OPA_COVER;
+  rect.border_opa = LV_OPA_TRANSP;
+
+  rect.bg_color = lv_color_black();            // clears stale pixels
+  for (int py = 0; py < kRetroH; py++)
+    for (int px = 0; px < kRetroW; px++)
+      lv_canvas_draw_rect(retroCanvas, px * 8, py * 8, 8, 8, &rect);
+
+  for (int py = 0; py < kRetroH; py++) {
+    const char* row = rows[py];
+    for (int px = 0; px < kRetroW; px++) {
+      switch (row[px]) {
+        case '.': continue;
+        case '#': rect.bg_color = head;  break;
+        case 'B': rect.bg_color = eye;   break;
+        case 'C': rect.bg_color = hi;    break;
+        case 'm': rect.bg_color = mouth; break;
+        default:  rect.bg_color = eye;   break;   // defensive
+      }
+      lv_canvas_draw_rect(retroCanvas, px * 8, py * 8, 8, 8, &rect);
+    }
+  }
+  retroPainted = frame;
+}
+
+// --- RETRO: the frame the current FaceParams calls for -----------------------
+static int retroFrameFor(const FaceParams& p) {
+  switch (p.mood) {
+    case FACE_TALK:
+      // Mouth opens with playback energy: small smile < 30, jaw wide above.
+      return (p.mouthOpenPct >= 30) ? RETRO_FRAME_SPEAK2 : RETRO_FRAME_SPEAK1;
+    case FACE_ALERT: return RETRO_FRAME_LISTEN;
+    case FACE_THINK: return RETRO_FRAME_THINK;
+    case FACE_SAD:   return RETRO_FRAME_SAD;
+    default:         // CALM (IDLE): blink on the periodic eye-closure
+      return (p.eyeOpenPct < 80) ? RETRO_FRAME_BLINK : RETRO_FRAME_IDLE;
+  }
 }
 
 // A hollow ring eye: rounded square with TRANSPARENT fill + thick border
@@ -1776,18 +1819,16 @@ static lv_obj_t* ringEye(lv_coord_t x, lv_coord_t y, lv_coord_t d, lv_coord_t w,
 static void faceApplySkin(int skin) {
   if (skin < 0 || skin >= kFaceSkinCount) skin = FACE_SKIN_DOT;
   g_faceSkin = skin;
-  const bool dot  = (skin == FACE_SKIN_DOT);
-  const bool glow = (skin == FACE_SKIN_GLOW);
-  const bool ring = (skin == FACE_SKIN_RING);
+  const bool dot   = (skin == FACE_SKIN_DOT);
+  const bool retro = (skin == FACE_SKIN_RETRO);
+  const bool ring  = (skin == FACE_SKIN_RING);
   faceSetHidden(faceEyeL,      !dot);
   faceSetHidden(faceEyeR,      !dot);
   faceSetHidden(faceEyeGlintL, !dot);
   faceSetHidden(faceEyeGlintR, !dot);
-  faceSetHidden(glowHaloL, !glow);  faceSetHidden(glowHaloR, !glow);
-  faceSetHidden(glowMidL,  !glow);  faceSetHidden(glowMidR,  !glow);
-  faceSetHidden(glowCoreL, !glow);  faceSetHidden(glowCoreR, !glow);
-  faceSetHidden(faceRingL,  !ring);
-  faceSetHidden(faceRingR,  !ring);
+  faceSetHidden(retroCanvas,   !retro);
+  faceSetHidden(faceRingL,     !ring);
+  faceSetHidden(faceRingR,     !ring);
   // shared mood widgets are visible in every skin (the updater hides per mood)
   faceSetHidden(faceMouthArc, false);
   faceSetHidden(faceMouthBar, false);
@@ -1804,16 +1845,16 @@ void faceCycleSkin() {
   aiConfigSave();                             // remember the choice across reboots
 }
 
-// `face` | `face <dot|glow|ring>` (v1.17.0) — live skin switch, NVS-persisted.
+// `face` | `face <dot|retro|ring>` (v1.18.0) — live skin switch, NVS-persisted.
 void runFaceCmd(const char* v) {
   if (!v || !v[0]) {
     Serial.printf("face skin: %s (%s | %s | %s)\n", faceSkinName(g_faceSkin),
-                  faceSkinName(FACE_SKIN_DOT), faceSkinName(FACE_SKIN_GLOW),
+                  faceSkinName(FACE_SKIN_DOT), faceSkinName(FACE_SKIN_RETRO),
                   faceSkinName(FACE_SKIN_RING));
     return;
   }
   const int skin = faceSkinIndexForName(v);
-  if (skin < 0) { logLine("FACE", "unknown skin (try dot | glow | ring)"); return; }
+  if (skin < 0) { logLine("FACE", "unknown skin (try dot | retro | ring)"); return; }
   faceApplySkin(skin);
   aiConfigSave();
 }
@@ -1873,13 +1914,27 @@ void createFace(void) {
   lv_obj_set_style_arc_rounded(faceThink, true, 0);
   faceSetHidden(faceThink, true);
 
-  // ---- GLOW skin: Cozmo-style asymmetric glowing eyes (small left, big right).
-  // The docs/face.png reference is Anki's Cozmo robot; its face ASSETS are
-  // proprietary (ANKI LLC), so this is a PROUD procedural recreation from our
-  // own primitives — the "two glowing dots + smile" look is generic, the art
-  // is ours (three layered circles, ~30 LOC, no copied texture).
-  glowEyeCreate(glowHaloL, glowMidL, glowCoreL, FACE_CX - 40, FACE_CY - 20, 40, 26, 16);
-  glowEyeCreate(glowHaloR, glowMidR, glowCoreR, FACE_CX + 42, FACE_CY - 24, 58, 42, 28);
+  // ---- RETRO skin: 160x160 canvas in PSRAM, painted from 20x20 sprite frames.
+  // Reuses the approach the user liked from the v1.16 CHIBI (blocky pixel-art,
+  // animated sprites) but themed as a gadget with TWO BIG COOL-BLUE glowing
+  // eyes (the EVE vibe) — NOT the LVGL-primitive GLOW, which was rejected.
+  const uint32_t canvasPx = 160u * 160u;
+  retroBuf = (lv_color_t*)heap_caps_malloc(canvasPx * sizeof(lv_color_t), MALLOC_CAP_SPIRAM);
+  if (!retroBuf) retroBuf = (lv_color_t*)malloc(canvasPx * sizeof(lv_color_t));  // internal fallback
+  retroCanvas = lv_canvas_create(scr);
+  lv_obj_set_pos(retroCanvas, FACE_CX - 80, FACE_CY - 80);
+  lv_obj_set_size(retroCanvas, 160, 160);
+  lv_obj_set_style_bg_opa(retroCanvas, LV_OPA_TRANSP, 0);  // pixels ARE the pic
+  if (retroBuf) {
+    lv_canvas_set_buffer(retroCanvas, retroBuf, 160, 160, LV_IMG_CF_TRUE_COLOR);
+    retroPaintFrame(RETRO_FRAME_IDLE);
+    const bool inPsram = ((uintptr_t)retroBuf >= 0x3C000000u &&
+                          (uintptr_t)retroBuf < 0x3E000000u);
+    char m[64];
+    snprintf(m, sizeof(m), "retro skin: 160x160 canvas %s (51 KB)",
+             inPsram ? "PSRAM" : "internal RAM");
+    logLine("FACE", m);
+  }
 
   // ---- RING skin: hollow rounded rings (negative-space eyes) ----
   faceRingL = ringEye(FACE_CX - 65, FACE_CY - 36, 44, 7, lv_color_make(90, 220, 120));
@@ -2022,56 +2077,15 @@ static void faceDotUpdate(const FaceParams& p) {
   faceDotMoodCommon(p);
 }
 
-// GLOW skin: the docs/face.png look — layered glowing eyes (halo -> mid ->
-// core), small left + big right. Blink squashes all three layers vertically
-// (downward-close); gaze shifts them; LISTEN tints the halo brighter; THINK
-// looks up-right; SPEAK warms the core toward the tier accent.
-static void faceGlowUpdate(const FaceParams& p) {
-  const FaceColor& c = g_faceAccent;
-  const lv_color_t aCol = lv_color_make(c.r, c.g, c.b);
-  const lv_color_t haloBase = lv_color_make(60, 150, 190);
-  const lv_color_t midBase  = lv_color_make(135, 210, 235);
-  const lv_color_t coreBase = lv_color_make(238, 250, 255);
-  const lv_color_t haloCol = lv_color_mix(haloBase, aCol, p.listening ? 90 : 45);
-  const lv_color_t midCol  = lv_color_mix(midBase,  aCol, 20);
-  const lv_color_t coreCol = (p.mood == FACE_TALK || p.mood == FACE_SAD)
-      ? lv_color_mix(coreBase, aCol, 50)        // warm while talking / sad
-      : coreBase;
-  const lv_coord_t gx = p.gazeDx * 2;
-  const lv_coord_t gy = p.gazeDy;
-  const int s = p.eyeOpenPct;                   // 100 open .. ~12 closed
-  // Small eye (left) — halo/mid/core centred on (FACE_CX-40, FACE_CY-20).
-  if (glowHaloL) {                              // d=40
-    lv_obj_set_size(glowHaloL, 40, 40 * s / 100);
-    lv_obj_set_pos(glowHaloL, FACE_CX - 60 + gx, FACE_CY - 20 - (40 * s / 200) + gy);
-    lv_obj_set_style_bg_color(glowHaloL, haloCol, 0);
-  }
-  if (glowMidL) {                               // d=26
-    lv_obj_set_size(glowMidL, 26, 26 * s / 100);
-    lv_obj_set_pos(glowMidL, FACE_CX - 53 + gx, FACE_CY - 20 - (26 * s / 200) + gy);
-    lv_obj_set_style_bg_color(glowMidL, midCol, 0);
-  }
-  if (glowCoreL) {                              // d=16
-    lv_obj_set_size(glowCoreL, 16, 16 * s / 100);
-    lv_obj_set_pos(glowCoreL, FACE_CX - 48 + gx, FACE_CY - 20 - (16 * s / 200) + gy);
-    lv_obj_set_style_bg_color(glowCoreL, coreCol, 0);
-  }
-  // Big eye (right) — centred on (FACE_CX+42, FACE_CY-24).
-  if (glowHaloR) {                              // d=58
-    lv_obj_set_size(glowHaloR, 58, 58 * s / 100);
-    lv_obj_set_pos(glowHaloR, FACE_CX + 13 + gx, FACE_CY - 24 - (58 * s / 200) + gy);
-    lv_obj_set_style_bg_color(glowHaloR, haloCol, 0);
-  }
-  if (glowMidR) {                               // d=42
-    lv_obj_set_size(glowMidR, 42, 42 * s / 100);
-    lv_obj_set_pos(glowMidR, FACE_CX + 21 + gx, FACE_CY - 24 - (42 * s / 200) + gy);
-    lv_obj_set_style_bg_color(glowMidR, midCol, 0);
-  }
-  if (glowCoreR) {                              // d=28
-    lv_obj_set_size(glowCoreR, 28, 28 * s / 100);
-    lv_obj_set_pos(glowCoreR, FACE_CX + 28 + gx, FACE_CY - 24 - (28 * s / 200) + gy);
-    lv_obj_set_style_bg_color(glowCoreR, coreCol, 0);
-  }
+// RETRO skin: repaint the canvas ONLY when the sprite frame changes (mood +
+// blink), then a subtle breathing bob keeps it alive; the mouth / orbit /
+// ring mood widgets are shared (faceDotMoodCommon).
+static void retroUpdate(const FaceParams& p) {
+  if (!retroCanvas) return;
+  const int frame = retroFrameFor(p);
+  if (frame != retroPainted) retroPaintFrame(frame);
+  // gentle breathing bob (peaks ~20..32 -> shift -2..+2 px)
+  lv_obj_set_pos(retroCanvas, FACE_CX - 80, FACE_CY - 80 + (p.breathePct - 26) / 3);
   faceDotMoodCommon(p);
 }
 
@@ -2116,7 +2130,7 @@ void faceCb(lv_timer_t* t) {
 
   switch (g_faceSkin) {
     case FACE_SKIN_DOT:   faceDotUpdate(p);    break;
-    case FACE_SKIN_GLOW:  faceGlowUpdate(p);   break;
+    case FACE_SKIN_RETRO: retroUpdate(p);      break;
     case FACE_SKIN_RING:  faceRingUpdate(p);   break;
     default: break;
   }
@@ -2226,7 +2240,7 @@ void printHelp() {
   Serial.println("  model     - show the model tier registry + current tier");
   Serial.println("  model <m> - switch tier: echo | atlas | oracle (writes NVS)");
   Serial.println("  ask <m> <p> - one-shot LLM question via that tier");
-  Serial.println("  face     - show the face skin (dot | glow | ring; persists)");   // v1.17.0
+  Serial.println("  face     - show the face skin (dot | retro | ring; persists)");   // v1.18.0
   Serial.println("  face <s> - switch face skin on the TFT (BOOT tap cycles too)");
   Serial.println("  key <k>   - set the AI API key (persists in NVS; empty clears)");
   Serial.println("  record   - record 3 s, then put it through the pipeline");

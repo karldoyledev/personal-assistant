@@ -9,7 +9,44 @@
 
 ---
 
-## 2026-12-05 - feat: Avatar -> the DOT family - dot | glow | ring, chibi/emoji removed (v1.17.0)
+## 2026-12-06 - feat: Avatar GLOW replaced by RETRO - blocky sprite face + big cool-blue "EVE" eyes (v1.18.0)
+
+Source change -> version MINOR **1.17.0 -> 1.18.0** (user-visible redesign: the
+v1.17 `glow` skin was rejected; replaced by a sprite-based `retro` skin).
+
+Symptom / context: user reviewed v1.17 and said: *"this looks terrible and
+nothing like Anki ... it looks to be using LVGL primitives instead of animated
+sprites, like Anki ... There are many colours rather than just the cool blue
+eyes like EVE in Wall-E. so redo it like this and you had something like this
+previously also in a simple blocky retro style."* So the previous procedural
+layered-circle GLOW (LVGL primitives + multi-colour halo/core) was wrong;
+the user wanted the ANIMATED-SPRITE / pixel-art rendering (the v1.16 CHIBI
+"blocky retro" look) with a single cool-blue glowing-eye motif.
+
+- **`glow` skin removed, `retro` skin added** (v1.18.0): a 20x20 pixel-art
+  character painted x8 onto a 160x160 PSRAM canvas (same canvas pipeline the
+  user liked from the v1.16 CHIBI — `src/face_retro_art.h`). It's a blocky
+  retro **gadget with two BIG glowing COOL-BLUE eyes** (the EVE vibe) and a
+  **minimal blue-only palette**: cool grey-white head `#`, cool-blue eye `B`,
+  light-blue highlight `C`, blue mouth `m` — no tier-colour wash (the old skin
+  tinted everything; this stays blue). **Seven animated sprite frames** mapped
+  from the pure `FaceParams` mood/blink/amplitude: IDLE / BLINK / LISTEN
+  (eyes grow + blue ear dots) / THINK (half-lid eyes + shared sweeping ring) /
+  SPEAK1·SPEAK2 (jaw opens with playback amplitude) / SAD (droop + frown).
+- **Rendering:** `retroPaintFrame()` paints only when the frame index changes
+  (blink is the only per-~2.8 s redraw), then a subtle breathing bob; the
+  shared mouth/LISTEN-orbit/THINK-ring mood widgets are unchanged.
+- **Skin registry** (`face.h/cpp`) renamed `FACE_SKIN_GLOW` -> `FACE_SKIN_RETRO`
+  (name `glow` -> `retro`); **dot** and **ring** are unchanged (kept).
+- **Tests:** `test_face` skin-registry asserts updated (`retro`; `glow` now
+  asserts unknown) · `test_cli` arg strings refreshed. `pio test -e native` ->
+  **272/272 PASS (22 suites)**; `tools\\test_native_san.ps1` ->
+  **272/272 PASS**. `pio run` -> **SUCCESS v1.18.0 build 51** (RAM 55.8%,
+  Flash 41.7%). **Not flashed** (COM port has one owner) — hardware-verify:
+  `face dot|retro|ring` + the four force-states + a real reply's mouth; the
+  user keeps the winner.
+
+---
 
 Source change -> version MINOR **1.16.0 -> 1.17.0** (new user-visible feature:
 the face is now THREE variants of the single look the user liked — flat-disc

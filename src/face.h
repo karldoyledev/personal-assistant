@@ -6,9 +6,10 @@
 //
 // This is the PURE, Arduino-free, host-testable analog of the face: it turns the
 // assistant state + a wall clock + a (playback) amplitude into the small set of
-// numbers the procedural LVGL widget renders. The LVGL rendering itself stays in
-// src/main.cpp (thin glue, dev rule §1.6) — this module only owns the *logic* of
-// "what should the face look like right now", so it can be unit-tested on a PC.
+// numbers the procedural LVGL widget(s) render. The LVGL rendering itself stays
+// in src/main.cpp (thin glue, dev rule §1.6) — this module only owns the *logic*
+// of "what should the face look like right now", so it can be unit-tested on a
+// PC.
 //
 //   blink     : periodic eye closure (works in every state — faces blink)
 //   breath    : a gentle body/head swell so IDLE still feels alive
@@ -55,15 +56,16 @@ struct FaceParams {
   int       gazeDy;        // -3..3   pupil y-offset guide
 };
 
-// --- face skins (v1.17.0) ---
-// Three variants of the same DOT-family face: flat discs (DOT), Cozmo-style
-// glowing big+small eyes (GLOW), negative-space hollow rings (RING). All three
-// render the same FaceParams, so the user can A/B them live (`face <skin>`,
-// BOOT tap, NVS). Pure so the registry + name mapping stay host-testable.
-enum FaceSkin { FACE_SKIN_DOT = 0, FACE_SKIN_GLOW = 1, FACE_SKIN_RING = 2 };
+// --- face skins (v1.18.0) ---
+// Three looks over ONE pure FaceParams: flat dark discs (DOT), a blocky RETRO
+// pixel-art face with big glowing COOL-BLUE eyes (EVE-style, drawn as animated
+// sprite frames — not LVGL primitives), and negative-space hollow rings (RING).
+// All render the same FaceParams, switched live via `face <skin>` / BOOT tap /
+// NVS. Pure so the registry + name mapping stay host-testable.
+enum FaceSkin { FACE_SKIN_DOT = 0, FACE_SKIN_RETRO = 1, FACE_SKIN_RING = 2 };
 const int kFaceSkinCount = 3;                 // FACE_SKIN_DOT..FACE_SKIN_RING
 
-// "dot" | "glow" | "ring" (NULL / out of range -> "?").
+// "dot" | "retro" | "ring" (NULL / out of range -> "?").
 const char* faceSkinName(int skin);
 // "dot" -> FACE_SKIN_DOT etc.; anything else -> -1 (caller keeps the skin).
 int faceSkinIndexForName(const char* name);

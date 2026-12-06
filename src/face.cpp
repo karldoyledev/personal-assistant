@@ -50,12 +50,12 @@ static int blinkEye(uint32_t nowMs) {
 // clamp a value to [0,100]
 static int pc(int v) { return v < 0 ? 0 : (v > 100 ? 100 : v); }
 
-// --- face skins (v1.16.0): pure registry + name mapping -------------------
+// --- face skins (v1.18.0): pure registry + name mapping --------------------
 
 const char* faceSkinName(int skin) {
   switch (skin) {
     case FACE_SKIN_DOT:   return "dot";
-    case FACE_SKIN_GLOW:  return "glow";
+    case FACE_SKIN_RETRO: return "retro";
     case FACE_SKIN_RING:  return "ring";
     default:              return "?";
   }
@@ -64,7 +64,7 @@ const char* faceSkinName(int skin) {
 int faceSkinIndexForName(const char* name) {
   if (!name) return -1;
   if (strcmp(name, "dot") == 0)   return FACE_SKIN_DOT;
-  if (strcmp(name, "glow") == 0)  return FACE_SKIN_GLOW;
+  if (strcmp(name, "retro") == 0) return FACE_SKIN_RETRO;
   if (strcmp(name, "ring") == 0)  return FACE_SKIN_RING;
   return -1;   // unknown — caller keeps the current skin
 }
