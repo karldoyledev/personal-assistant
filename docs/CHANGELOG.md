@@ -9,6 +9,20 @@
 
 
 
+## 2026-12-07 - fix: TTS-failover crash reset + feat: compact centred kawaii face + no scrollbar flash (v1.39.0)
+
+Source change -> version MINOR **1.38.0 -> 1.39.0** (the face layout changes).
+
+Context: on the device, v1.38.0 looked better but not kawaii enough. The eyes sat far apart and far from the mouth, and a line flashed down the right-hand edge.
+
+Change:
+- **CRASH FIX (board reset after a BOOT-press question):** the log stopped right after `LLM ok`. In `aiPipeRun`'s TTS failover loop (v1.36.0), locals named `ttsOut` / `ttsLen` shadowed the out-params, so the failure check `!*ttsOut` dereferenced a NULL local whenever a provider's POST failed. That is a LoadProhibited reset, and it also wiped the live-pushed face. A retryable failure (429/5xx/-1) also freed the request body twice. The locals are renamed `wav` / `wavLen`, the check is `!wav`, `tts` is nulled after its free, and `ttsCode` now records the failure code. New tests `test_tts_transport_failure_no_crash` and `test_tts_429_no_double_free`.
+- **Right-edge line:** this was LVGL's scrollbar. The full-screen face canvas bobs +/-2 px, so it stuck out past the screen edge and made the screen scrollable. The screen is now non-scrollable with the scrollbar off (`main.cpp`, after `lv_obj_create`).
+- **Layout:** the face is pulled into a compact centred block, about 164x110 px. `irisR` 32 -> 24 (calm oval 48x77), `eyeSep` 200 -> 116 (centres x=102/218), `eyeCy` 64 -> 100, `mouthThick` 10 -> 8. Every mouth is smaller and moved up to sit just under the eyes (calm: chord 60, depth 14, tips at y=152).
+- **Studio:** the defaults, sliders and mouth table mirror the new values.
+
+Verification: ASan+UBSan `tools\test_native_san.ps1` 310/310 and `pio test -e native` 310/310 (face default-value asserts updated). `pio run` OK. The layout was first pushed live to the board with `face facepreset set`.
+
 ## 2026-12-07 - feat: kawaii face redesign after docs/face_and_mouth.png (v1.38.0)
 
 Source change -> version MINOR **1.37.0 -> 1.38.0** (the whole face looks different).

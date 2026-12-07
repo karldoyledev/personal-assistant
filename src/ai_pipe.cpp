@@ -556,19 +556,24 @@ int aiPipeRun(const AiPipeCfg& cfg,
     if (!apiBuildTts((char*)tts, ttsCap, ttsBodyLen, ttsModel, ttsVoice, speak)) {
       free(speak); free(tts); aiNoteTtsFailure(ttsCds, *kPtr, plat.nowMs(), AI_TTS_BACKOFF_MS); continue; }
     free(speak);
-    uint8_t* ttsOut = nullptr;
-    uint32_t ttsLen = 0;
+    // (v1.39.0) CRASH FIX: these were named ttsOut / ttsLen, shadowing the
+    // function's out-params, so `!*ttsOut` dereferenced this LOCAL pointer -
+    // NULL whenever a provider's POST failed -> LoadProhibited reset right
+    // after "LLM ok" (seen on the board after a BOOT-press question).
+    uint8_t* wav = nullptr;
+    uint32_t wavLen = 0;
     const uint32_t attempt0 = plat.nowMs();
     code = http.post(tep.url, tts, (uint32_t)ttsBodyLen, "application/json",
                      tep.key[0] ? tep.key : nullptr,
-                     AI_TTS_WAV_CAP, &ttsOut, ttsLen);
+                     AI_TTS_WAV_CAP, &wav, wavLen);
     ttsMs = plat.nowMs() - attempt0;
     bool done = false;
     for (int attempt = 0; attempt < 2 && !done; ++attempt) {
-      if (code <= 0 || code >= 400 || !*ttsOut || ttsLen <= kWavHeaderSize + 16) {
+      if (code <= 0 || code >= 400 || !wav || wavLen <= kWavHeaderSize + 16) {
+        ttsCode = code;
         char m[80];
         snprintf(m, sizeof(m), "TTS failed: code %d | +%lu ms | %u B",
-                 code, (unsigned long)ttsMs, (unsigned)(*ttsOut ? ttsLen : 0));
+                 code, (unsigned long)ttsMs, (unsigned)(wav ? wavLen : 0));
         if (log) log("AI", m);
         const AiResult cls = aiClassify(code);
         if (aiResultRetryable(cls)) {
@@ -579,19 +584,19 @@ int aiPipeRun(const AiPipeCfg& cfg,
           if (log) log("AI", m2);
           aiNoteTtsFailure(ttsCds, *kPtr, plat.nowMs(), AI_TTS_BACKOFF_MS);
         }
-        if (*ttsOut) { free(ttsOut); ttsOut = nullptr; ttsLen = 0; }
-        free(tts);
+        if (wav) { free(wav); wav = nullptr; wavLen = 0; }
+        free(tts); tts = nullptr;   // (v1.39.0) was freed again after the loop
         if (aiResultRetryable(cls)) break;   // try next provider
         return (code > 0 && code < 400) ? -943 : code; // misconfig/text-error -> fail
       }
       // Content check: parse + one-pass stats over the reply (pure wavstats).
       bool anomalous = true;
       WavInfo awi;
-      if (wavParse(ttsOut, ttsLen, awi) && awi.dataSize > 0 &&
+      if (wavParse(wav, wavLen, awi) && awi.dataSize > 0 &&
           awi.bitsPerSample == 16 &&
-          awi.dataOffset + awi.dataSize <= ttsLen) {
+          awi.dataOffset + awi.dataSize <= wavLen) {
         WavStats ast;
-        wavStats16((const int16_t*)(ttsOut + awi.dataOffset),
+        wavStats16((const int16_t*)(wav + awi.dataOffset),
                    awi.dataSize / 2, awi.sampleRate, ast);
         anomalous = wavAnomalous(ast, awi.sampleRate, (uint32_t)speakChars);
         if (log) {
@@ -614,16 +619,16 @@ int aiPipeRun(const AiPipeCfg& cfg,
         ttsOk = true; ttsWonIdx = idx; break;
       }
       if (log) log("AI", "TTS content anomaly (pause-packed/short render) - retrying once");
-      free(ttsOut); ttsOut = nullptr; ttsLen = 0;
+      free(wav); wav = nullptr; wavLen = 0;
       code = http.post(tep.url, tts, (uint32_t)ttsBodyLen, "application/json",
                        tep.key[0] ? tep.key : nullptr,
-                       AI_TTS_WAV_CAP, &ttsOut, ttsLen);
+                       AI_TTS_WAV_CAP, &wav, wavLen);
       ttsMs = plat.nowMs() - attempt0;
     }
     free(tts);
     if (ttsOk) {
-      ttsResult = ttsOut;
-      ttsResultLen = ttsLen;
+      ttsResult = wav;
+      ttsResultLen = wavLen;
     }
   }
   if (ttsOk) {

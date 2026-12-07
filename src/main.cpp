@@ -1728,6 +1728,11 @@ void pollButton() {
 
 void createUi(void) {
   scr = lv_obj_create(NULL);
+  // (v1.39.0) the full-screen face canvas bobs +/-2 px, which pushed it past
+  // the screen edge, made the screen scrollable and flashed LVGL's scrollbar
+  // as a line down the right-hand side. The screen itself never scrolls.
+  lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollbar_mode(scr, LV_SCROLLBAR_MODE_OFF);
   lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
 
   // (v1.16.0) FULL-SCREEN FACE MODE — the black background + the face is the
@@ -2245,7 +2250,7 @@ static void faceEyesUpdate(const FaceParams& p) {
 
   const FaceSprite::Params pose = FaceSprite::poseFor(
       p,
-      // (v1.38.0) wide-set eyes high on the screen (preset eyeSep / eyeCy).
+      // (v1.39.0) compact centred face (preset eyeSep / eyeCy).
       FACE_CX - g_faceSettings.eyeSep / 2 - FACE_CANVAS_X, g_faceSettings.eyeCy - FACE_CANVAS_Y,
       FACE_CX + g_faceSettings.eyeSep / 2 - FACE_CANVAS_X, g_faceSettings.eyeCy - FACE_CANVAS_Y,
       g_faceSettings.irisR);

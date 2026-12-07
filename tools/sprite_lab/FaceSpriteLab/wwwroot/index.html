@@ -139,10 +139,10 @@
         <div class="row-check"><input id="chkBrowEnable" type="checkbox" onclick="artFromUi(); renderCurrent();"><label for="chkBrowEnable">Eyebrows (v1.30.0)</label></div>
 
         <div class="row3">
-          <div><label>Eye half-width <span class="val" id="vIris">32</span> px</label><input id="sIris" type="range" min="16" max="56" value="32" oninput="onSlider('iris')"></div>
-          <div><label>Eye separation <span class="val" id="vSep">200</span> px</label><input id="sSep" type="range" min="80" max="240" step="2" value="200" oninput="onSlider('sep')"></div>
-          <div><label>Eye height on screen <span class="val" id="vEyeY">64</span> px</label><input id="sEyeY" type="range" min="40" max="140" value="64" oninput="onSlider('eyeY')"></div>
-          <div><label>Mouth stroke <span class="val" id="vMouthThick">10</span> px</label><input id="sMouthThick" type="range" min="2" max="20" value="10" oninput="onSlider('mouthThick')"></div>
+          <div><label>Eye half-width <span class="val" id="vIris">24</span> px</label><input id="sIris" type="range" min="16" max="56" value="24" oninput="onSlider('iris')"></div>
+          <div><label>Eye separation <span class="val" id="vSep">116</span> px</label><input id="sSep" type="range" min="80" max="240" step="2" value="116" oninput="onSlider('sep')"></div>
+          <div><label>Eye height on screen <span class="val" id="vEyeY">100</span> px</label><input id="sEyeY" type="range" min="40" max="140" value="100" oninput="onSlider('eyeY')"></div>
+          <div><label>Mouth stroke <span class="val" id="vMouthThick">8</span> px</label><input id="sMouthThick" type="range" min="2" max="20" value="8" oninput="onSlider('mouthThick')"></div>
           <div><label>Roundness <span class="val" id="vSquash">100</span> %</label><input id="sSquash" type="range" min="50" max="150" step="5" value="100" oninput="onSlider('squash')"></div>
           <div><label>Pupil size <span class="val" id="vPupil">100</span> %</label><input id="sPupil" type="range" min="50" max="150" step="5" value="100" oninput="onSlider('pupil')"></div>
           <div><label>Glint size <span class="val" id="vGlint">100</span> %</label><input id="sGlint" type="range" min="50" max="200" step="5" value="100" oninput="onSlider('glint')"></div>
@@ -275,7 +275,7 @@
 const MOODS = ['Calm','Happy','Alert','Surprised','Think','TalkQuiet','TalkOpen','Sleepy','Sad','Angry'];
 const M_LABEL = { Calm:'IDLE · calm round', Happy:'IDLE · HAPPY ^^ (just replied)', Alert:'LISTEN · wide', Surprised:'LISTEN start · SURPRISED', Think:'THINK · half-lid squint', TalkQuiet:'SPEAK · quiet (amp 0)', TalkOpen:'SPEAK · open (amp 100)', Sleepy:'IDLE · SLEEPY (60 s quiet)', Sad:'ERROR · droop', Angry:'ANGRY · brows slant down' };
 // (v1.38.0) defaults = the kawaii redesign (src/face_preset.cpp kDefaultSettings).
-function defaultArt(){ return { flatFill:true, pupil:false, glint:false, eyelid:true, mouthBar:true, irisR:32, eyeSep:200, eyeY:64, mouthThick:10, squashFactor:100, pupilScale:100, glintScale:100, eyeCentre:{r:132,g:214,b:255}, eyeRim:{r:166,g:221,b:211}, pupilCol:{r:8,g:20,b:62}, glintCol:{r:236,g:250,b:255}, lid:{r:0,g:0,b:0}, background:{r:27,g:37,b:89}, mouthCol:{r:166,g:221,b:211}, blushCol:{r:255,g:138,b:160}, soft:0.10, blush:false, blushOpa:0, blushSize:20, archPeak:70, archThick:42, smileScale:100, browLift:8, browSlant:0, browCurve:12, browThick:6, browEnable:false }; }
+function defaultArt(){ return { flatFill:true, pupil:false, glint:false, eyelid:true, mouthBar:true, irisR:24, eyeSep:116, eyeY:100, mouthThick:8, squashFactor:100, pupilScale:100, glintScale:100, eyeCentre:{r:132,g:214,b:255}, eyeRim:{r:166,g:221,b:211}, pupilCol:{r:8,g:20,b:62}, glintCol:{r:236,g:250,b:255}, lid:{r:0,g:0,b:0}, background:{r:27,g:37,b:89}, mouthCol:{r:166,g:221,b:211}, blushCol:{r:255,g:138,b:160}, soft:0.10, blush:false, blushOpa:0, blushSize:20, archPeak:70, archThick:42, smileScale:100, browLift:8, browSlant:0, browCurve:12, browThick:6, browEnable:false }; }
 const state = { art: defaultArt(), presetName:'v1.38 Kawaii (face_and_mouth)', mood:'Calm', open:100, amp:100, playing:false, blink:null, blinkIdx:0, last:0, raf:null, presetList:[], snap:null };
 const $ = id => document.getElementById(id);
 const hexOf = c => '#' + [c.r,c.g,c.b].map(v=>v.toString(16).padStart(2,'0')).join('');

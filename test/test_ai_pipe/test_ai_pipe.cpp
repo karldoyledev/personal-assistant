@@ -54,6 +54,9 @@ enum MockMode {
   // pipeline must play the second draw rather than fail the whole job).
   M_TTS_ANOMALY_THEN_OK,   // draw 1 = pause-packed, draw 2+ = normal
   M_TTS_ANOMALY_ALWAYS,    // every draw = pause-packed
+  // v1.39.0 crash regressions: a TTS POST that fails leaves the body NULL.
+  M_TTS_TRANSPORT,         // TTS -> -1, body NULL (was a NULL deref -> board reset)
+  M_TTS_429,               // TTS -> 429, body NULL (was a double free of the request body)
   // C1 failover trigger modes: the PRIMARY STT adapter fails retryable and the
   // fallback adapters answer normally (or all fail) — proves the wiring drives
   // aiClassify + aiNextSttEligible from device code.
@@ -184,6 +187,8 @@ static int mockRequest(const char* url, const uint8_t* body, uint32_t bodyLen, u
       lenOut = kWavHeaderSize + n * 2;
       return w;
     };
+    if (gMode == M_TTS_TRANSPORT) { *out = nullptr; outLen = 0; return -1; }
+    if (gMode == M_TTS_429)       { *out = nullptr; outLen = 0; return 429; }
     if (gMode == M_TTS_ANOMALY_ALWAYS) { *out = makePausePacked(n); outLen = n; return 200; }
     if (gMode == M_TTS_ANOMALY_THEN_OK) {
       // Draw counter: gCalls already holds THIS call, so the first TTS draw is
@@ -472,6 +477,27 @@ void test_llm_429_surfaces_code_and_body(void) {
   TEST_ASSERT_NULL(wo);
   TEST_ASSERT_TRUE(logHas("LLM failed: code 429"));
   TEST_ASSERT_TRUE(logHas("rate limited"));          // LLM failures DO print the body now
+}
+
+// v1.39.0: a failed TTS POST (no body) must fail the job cleanly - it used to
+// dereference a NULL local and reset the board right after "LLM ok".
+void test_tts_transport_failure_no_crash(void) {
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_TTS_TRANSPORT, baseCfg(), u, sizeof(u), r, sizeof(r), &wo, wl);
+  TEST_ASSERT_TRUE(code < 0);
+  TEST_ASSERT_NULL(wo);
+  TEST_ASSERT_TRUE(logHas("TTS failed: code -1"));
+}
+
+// v1.39.0: a retryable TTS failure (429) freed the request body twice.
+void test_tts_429_no_double_free(void) {
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_TTS_429, baseCfg(), u, sizeof(u), r, sizeof(r), &wo, wl);
+  TEST_ASSERT_EQUAL_INT(429, code);
+  TEST_ASSERT_NULL(wo);
+  TEST_ASSERT_TRUE(logHas("TTS failed: code 429"));
 }
 
 void test_tts_short_body_rejected(void) {
@@ -992,6 +1018,8 @@ int main(int argc, char** argv) {
   RUN_TEST(test_llm_long_reply_survives_pipeline);
   RUN_TEST(test_llm_body_truncated_fails_with_sentinel);
   RUN_TEST(test_llm_reply_exact_fill);
+  RUN_TEST(test_tts_transport_failure_no_crash);
+  RUN_TEST(test_tts_429_no_double_free);
   RUN_TEST(test_tts_short_body_rejected);
   RUN_TEST(test_tts_min_playable_boundary);
   RUN_TEST(test_tts_wav_at_max_cap_accepted);

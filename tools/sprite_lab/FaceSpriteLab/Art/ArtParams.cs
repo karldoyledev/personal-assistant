@@ -76,10 +76,10 @@ public class ArtParams
     // --- geometry ---
     // (v1.38.0) kawaii layout after docs/face_and_mouth.png on the FULL 320x240
     // screen (src/face_preset.cpp kDefaultSettings irisR / eyeSep / eyeCy).
-    public int IrisR        { get; set; } = 32;   // eye half-width px (preset irisR)
-    public int EyeSep       { get; set; } = 200;  // distance between the two eye centres (px)
-    public int EyeY         { get; set; } = 64;   // eye centre y on the screen (preset eyeCy)
-    public int MouthThick   { get; set; } = 10;   // smile / frown stroke width (preset mouthThick)
+    public int IrisR        { get; set; } = 24;   // eye half-width px (preset irisR)
+    public int EyeSep       { get; set; } = 116;  // distance between the two eye centres (px)
+    public int EyeY         { get; set; } = 100;  // eye centre y on the screen (preset eyeCy)
+    public int MouthThick   { get; set; } = 8;    // smile / frown stroke width (preset mouthThick)
     public int SquashFactor { get; set; } = 100;  // global roundness multiplier (%)
     public int PupilScale   { get; set; } = 100;  // pupil size multiplier (%)
     public int GlintScale   { get; set; } = 100;  // glint size multiplier (%)

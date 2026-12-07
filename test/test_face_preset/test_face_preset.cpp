@@ -27,13 +27,13 @@ void test_defaults_kawaii(void) {
   TEST_ASSERT_EQUAL(0,   FacePreset::kDefaultSettings.eyeStyle);
   TEST_ASSERT_EQUAL_FLOAT(0.70f, FacePreset::kDefaultSettings.archPeak);
   TEST_ASSERT_EQUAL_FLOAT(0.42f, FacePreset::kDefaultSettings.archThick);
-  TEST_ASSERT_EQUAL(32,  FacePreset::kDefaultSettings.irisR);
+  TEST_ASSERT_EQUAL(24,  FacePreset::kDefaultSettings.irisR);
   TEST_ASSERT_EQUAL(27,  FacePreset::kDefaultSettings.bgR);    // navy
   TEST_ASSERT_EQUAL(37,  FacePreset::kDefaultSettings.bgG);
   TEST_ASSERT_EQUAL(89,  FacePreset::kDefaultSettings.bgB);
-  TEST_ASSERT_EQUAL(200, FacePreset::kDefaultSettings.eyeSep);
-  TEST_ASSERT_EQUAL(64,  FacePreset::kDefaultSettings.eyeCy);
-  TEST_ASSERT_EQUAL(10,  FacePreset::kDefaultSettings.mouthThick);
+  TEST_ASSERT_EQUAL(116, FacePreset::kDefaultSettings.eyeSep);
+  TEST_ASSERT_EQUAL(100, FacePreset::kDefaultSettings.eyeCy);
+  TEST_ASSERT_EQUAL(8,   FacePreset::kDefaultSettings.mouthThick);
 
   TEST_ASSERT_EQUAL(166, FacePreset::kDefaultSettings.mouthR);
   TEST_ASSERT_EQUAL(221, FacePreset::kDefaultSettings.mouthG);
@@ -52,13 +52,13 @@ void test_defaults_kawaii(void) {
   TEST_ASSERT_EQUAL(2800u, FacePreset::kDefaultSettings.blinkPeriodMs);
   TEST_ASSERT_EQUAL(180u,  FacePreset::kDefaultSettings.blinkClosedMs);
 
-  TEST_ASSERT_EQUAL(104, FacePreset::kDefaultSettings.calmW);  // v1.38.0 shallow wide "U" stroke
-  TEST_ASSERT_EQUAL(22,  FacePreset::kDefaultSettings.calmH);  // depth
-  TEST_ASSERT_EQUAL(62,  FacePreset::kDefaultSettings.calmY);  // tips at y=182, ~80% down
-  TEST_ASSERT_EQUAL(112, FacePreset::kDefaultSettings.happyW);
-  TEST_ASSERT_EQUAL(34,  FacePreset::kDefaultSettings.happyH);
-  TEST_ASSERT_EQUAL(56,  FacePreset::kDefaultSettings.happyY);
-  TEST_ASSERT_EQUAL(26,  FacePreset::kDefaultSettings.surpW);
+  TEST_ASSERT_EQUAL(60,  FacePreset::kDefaultSettings.calmW);  // v1.39.0 small "U" stroke
+  TEST_ASSERT_EQUAL(14,  FacePreset::kDefaultSettings.calmH);  // depth
+  TEST_ASSERT_EQUAL(32,  FacePreset::kDefaultSettings.calmY);  // tips at y=152, just under the eyes
+  TEST_ASSERT_EQUAL(66,  FacePreset::kDefaultSettings.happyW);
+  TEST_ASSERT_EQUAL(22,  FacePreset::kDefaultSettings.happyH);
+  TEST_ASSERT_EQUAL(30,  FacePreset::kDefaultSettings.happyY);
+  TEST_ASSERT_EQUAL(20,  FacePreset::kDefaultSettings.surpW);
   TEST_ASSERT_EQUAL(99,  FacePreset::kDefaultSettings.surpR);  // full circle
   TEST_ASSERT_EQUAL(12,  FacePreset::kDefaultSettings.breathSmileScale);
   TEST_ASSERT_EQUAL(36,  FacePreset::kDefaultSettings.talkAmpScale);
@@ -310,11 +310,11 @@ void test_bg_layout_json(void) {
   char buf[1024];
   TEST_ASSERT(facePresetToJson(kDefaultSettings, buf, sizeof(buf)) > 0);
   TEST_ASSERT(strstr(buf, "\"bg\":[27,37,89]") != nullptr);
-  TEST_ASSERT(strstr(buf, "\"layout\":[200,64,10]") != nullptr);
+  TEST_ASSERT(strstr(buf, "\"layout\":[116,100,8]") != nullptr);
   Settings out = kDefaultSettings;
   TEST_ASSERT_EQUAL(0, facePresetMergeJson("{\"layout\":[150]}", kDefaultSettings, out));
   TEST_ASSERT_EQUAL(150, out.eyeSep);
-  TEST_ASSERT_EQUAL(64, out.eyeCy);                 // partial layout keeps the rest
+  TEST_ASSERT_EQUAL(100, out.eyeCy);                // partial layout keeps the rest
   TEST_ASSERT_EQUAL(-1, facePresetMergeJson("{\"bg\":[1,2]}", kDefaultSettings, out));
 }
 
