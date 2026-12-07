@@ -840,7 +840,7 @@ static void netWorker(void* param) {
     } else if (in->kind == NJ_PIPELINE) {
       // Snapshot the live AI config for THIS job so the pipeline never races the
       // serial commands (single job at a time means this is a plain copy).
-      AiPipeCfg cfg;
+      AiPipeCfg cfg{};   // (v1.39.0) value-init: no field is ever stack garbage
       // C1: resolve the registry tier for this job ("" -> default LOW / echo)
       // and pass the allowPaid policy. `sel` lives on this stack frame and is
       // only dereferenced inside aiPipeRun below, which runs synchronously.
@@ -862,6 +862,12 @@ static void netWorker(void* param) {
       cfg.ttsModel  = g_ttsModel;
       cfg.ttsVoice  = g_ttsVoice;
       cfg.ttsHint   = g_ttsHint;
+      // (v1.39.0) the v1.36.0 TTS provider chain was never wired here, so these
+      // were uninitialised -> PANIC in the TTS hop. "" = auto chain; Azure/GCP
+      // have no proxy base on the device yet, so the chain lands on Groq.
+      cfg.ttsProv     = "";
+      cfg.apiTtsAzure = "";
+      cfg.apiTtsGcp   = "";
       cfg.sysPrompt = AI_SYS_PROMPT;
       cfg.azureKey  = AI_STT_AZURE_KEY;
       // C3: the pipeline enforces the SAME wall-clock THINK budget the machine

@@ -9,6 +9,7 @@
 #include <cstring>
 #include <cstdio>
 #include <cstdlib>
+#include <new>
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -477,6 +478,45 @@ void test_llm_429_surfaces_code_and_body(void) {
   TEST_ASSERT_NULL(wo);
   TEST_ASSERT_TRUE(logHas("LLM failed: code 429"));
   TEST_ASSERT_TRUE(logHas("rate limited"));          // LLM failures DO print the body now
+}
+
+// v1.39.0 ON-DEVICE CRASH: main.cpp declared `AiPipeCfg cfg;` (default-init)
+// and never set ttsProv / apiTtsAzure / apiTtsGcp, so on the board they were
+// stack garbage and the TTS hop crashed. Every other test here uses
+// `AiPipeCfg c{}` (zeroed), which is why the suite stayed green. This test
+// default-inits a cfg on top of POISONED memory, exactly like the device
+// stack, and requires every field to come out safe.
+void test_cfg_default_init_is_safe(void) {
+  alignas(AiPipeCfg) unsigned char raw[sizeof(AiPipeCfg)];
+  memset(raw, 0xA5, sizeof(raw));
+  AiPipeCfg* c = new (raw) AiPipeCfg;          // default-init, NOT value-init
+  TEST_ASSERT_NULL(c->apiBase);   TEST_ASSERT_NULL(c->apiStt);
+  TEST_ASSERT_NULL(c->apiChat);   TEST_ASSERT_NULL(c->apiTts);
+  TEST_ASSERT_NULL(c->sttProv);   TEST_ASSERT_NULL(c->sttRegion);
+  TEST_ASSERT_NULL(c->sttKey);    TEST_ASSERT_NULL(c->chatKey);
+  TEST_ASSERT_NULL(c->ttsKey);    TEST_ASSERT_NULL(c->aiKey);
+  TEST_ASSERT_NULL(c->ttsProv);   TEST_ASSERT_NULL(c->apiTtsAzure);
+  TEST_ASSERT_NULL(c->apiTtsGcp); TEST_ASSERT_NULL(c->sttModel);
+  TEST_ASSERT_NULL(c->chatModel); TEST_ASSERT_NULL(c->ttsModel);
+  TEST_ASSERT_NULL(c->ttsVoice);  TEST_ASSERT_NULL(c->sysPrompt);
+  TEST_ASSERT_NULL(c->ttsHint);   TEST_ASSERT_NULL(c->azureKey);
+  TEST_ASSERT_NULL(c->entry);     TEST_ASSERT_FALSE(c->allowPaid);
+  TEST_ASSERT_EQUAL_UINT32(0, c->budgetMs);
+  TEST_ASSERT_NULL(c->llmCds); TEST_ASSERT_NULL(c->ttsCds); TEST_ASSERT_NULL(c->sttCds);
+  c->~AiPipeCfg();
+}
+
+// v1.39.0: the full pipeline with the TTS provider fields left UNSET (nullptr,
+// what a caller that forgets them now gets) must still speak via Groq.
+void test_tts_provider_fields_unset_still_speaks(void) {
+  AiPipeCfg cfg = baseCfg();
+  cfg.ttsProv = nullptr; cfg.apiTtsAzure = nullptr; cfg.apiTtsGcp = nullptr;
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_OK, cfg, u, sizeof(u), r, sizeof(r), &wo, wl);
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);
+  TEST_ASSERT_NOT_NULL(wo);
+  free(wo);
 }
 
 // v1.39.0: a failed TTS POST (no body) must fail the job cleanly - it used to
@@ -1018,6 +1058,8 @@ int main(int argc, char** argv) {
   RUN_TEST(test_llm_long_reply_survives_pipeline);
   RUN_TEST(test_llm_body_truncated_fails_with_sentinel);
   RUN_TEST(test_llm_reply_exact_fill);
+  RUN_TEST(test_cfg_default_init_is_safe);
+  RUN_TEST(test_tts_provider_fields_unset_still_speaks);
   RUN_TEST(test_tts_transport_failure_no_crash);
   RUN_TEST(test_tts_429_no_double_free);
   RUN_TEST(test_tts_short_body_rejected);

@@ -9,6 +9,24 @@
 
 
 
+## 2026-12-07 - fix: real cause of the AI-question crash, uninitialised TTS config (v1.39.1)
+
+Source change -> version PATCH **1.39.0 -> 1.39.1** (crash fix).
+
+Context: v1.39.0 still reset the board on every voice question, although all 310 host tests passed. Reproduced on the board with `record`, capturing the USB serial directly (the relay does not reattach after a reset, which is why earlier captures came back empty). The next boot logged `prev boot CRASHED in AI job (hop TTS)`.
+
+Cause: the v1.36.0 TTS provider chain added `ttsProv` / `apiTtsAzure` / `apiTtsGcp` to `AiPipeCfg`, but main.cpp builds the config as `AiPipeCfg cfg;` (default-init) and never set them. On the device they were stack garbage, so `strcmp(cfg.ttsProv, "azure")` read a wild pointer, a LoadProhibited PANIC. v1.39.0's shadowing/double-free fix was real, but it was on a later path.
+
+Why the tests missed it: every host test builds the config with `AiPipeCfg c{}` (value-init zeroes every field), so the TTS fields were always NULL there. The on-device smoke test only ran `chat`, which is text-only and never reaches the TTS hop.
+
+Change:
+- `AiPipeCfg`: every field now has a default member initializer (nullptr / false / 0), so a forgotten field is "unset", never garbage.
+- main.cpp: `AiPipeCfg cfg{};`, and it sets `ttsProv` / `apiTtsAzure` / `apiTtsGcp` to "" (auto chain; no Azure/GCP proxy on the device, so it lands on Groq as before v1.36.0).
+- Tests: `test_cfg_default_init_is_safe` default-inits a cfg on 0xA5-poisoned memory, like the device stack, and requires every field to be safe (verified: it FAILS against the v1.39.0 header). `test_tts_provider_fields_unset_still_speaks`.
+- `tools/smoke_test.ps1`: a full voice pipeline step (`record` -> STT -> LLM -> TTS) with asserts on `STT ok`, `speech ok`, `job done: code 2xx`, and a hard fail on `CRASHED in AI job`.
+
+Verification: ASan+UBSan 312/312, `pio test -e native` 312/312, `pio run` OK.
+
 ## 2026-12-07 - fix: TTS-failover crash reset + feat: compact centred kawaii face + no scrollbar flash (v1.39.0)
 
 Source change -> version MINOR **1.38.0 -> 1.39.0** (the face layout changes).
