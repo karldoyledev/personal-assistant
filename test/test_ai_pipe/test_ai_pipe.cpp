@@ -19,6 +19,7 @@
 #include "../../src/model_registry.cpp"
 #include "../../src/name_extractor.cpp"
 #include "../../src/ai_client.cpp"
+#include "../../src/tts_chunk.cpp"
 #include "../../src/ai_pipe.cpp"
 
 // ===========================================================================
@@ -540,6 +541,40 @@ void test_tts_429_no_double_free(void) {
   TEST_ASSERT_TRUE(logHas("TTS failed: code 429"));
 }
 
+// (v1.40.0) TTS-only continuation: one more chunk through the same chain.
+void test_ai_tts_run_speaks_a_chunk(void) {
+  gMode = M_OK; gCalls.clear(); gLogs.clear(); gNow = 100000;
+  AiPlat plat = { mockNowMs, mockAlloc, mockRand };
+  AiHttp http = { mockPost, mockPostHdr };
+  AiPipeCfg cfg = baseCfg();
+  volatile const char* hop = "";
+  char rtc[4] = "-";
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const char* text = "This is the second part of a long answer.";
+  const int code = aiTtsRun(cfg, hop, rtc, mockLog, plat, http,
+                            text, strlen(text), &wo, wl);
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);
+  TEST_ASSERT_NOT_NULL(wo);
+  TEST_ASSERT_TRUE(wl > kWavHeaderSize);
+  TEST_ASSERT_EQUAL_UINT32(1, (uint32_t)gCalls.size());          // TTS only: no STT/LLM
+  TEST_ASSERT_TRUE(gCalls[0].url.find("/audio/speech") != std::string::npos);
+  TEST_ASSERT_EQUAL_STRING("TTS", (const char*)hop);
+  free(wo);
+}
+
+void test_ai_tts_run_rejects_empty_text(void) {
+  gMode = M_OK; gCalls.clear(); gLogs.clear(); gNow = 100000;
+  AiPlat plat = { mockNowMs, mockAlloc, mockRand };
+  AiHttp http = { mockPost, mockPostHdr };
+  AiPipeCfg cfg = baseCfg();
+  volatile const char* hop = "";
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  TEST_ASSERT_EQUAL_INT(-943, aiTtsRun(cfg, hop, nullptr, mockLog, plat, http,
+                                       "", 0, &wo, wl));
+  TEST_ASSERT_NULL(wo);
+  TEST_ASSERT_EQUAL_UINT32(0, (uint32_t)gCalls.size());
+}
+
 void test_tts_short_body_rejected(void) {
   char u[AI_TEXT_LEN], r[AI_TEXT_LEN];
   uint8_t* wo = nullptr; uint32_t wl = 0;
@@ -563,9 +598,10 @@ void test_llm_long_reply_survives_pipeline(void) {
   TEST_ASSERT_TRUE(wo != nullptr);                      // TTS still produced audio
   TEST_ASSERT_TRUE(wl > kWavHeaderSize);
   // the TTS hop received a body capped at the provider-safe spoken length
-  TEST_ASSERT_TRUE(gCalls[2].bodyLen < AI_TTS_CHARS * 2 + 256);
+  // (v1.40.0) the pipeline speaks only the FIRST chunk (<= AI_TTS_CHUNK chars)
+  TEST_ASSERT_TRUE(gCalls[2].bodyLen < AI_TTS_CHUNK * 2 + 256);
   TEST_ASSERT_TRUE(logHas("LLM reply clipped"));
-  TEST_ASSERT_TRUE(logHas("speak text clipped"));
+  TEST_ASSERT_TRUE(logHas("speaking in parts: first"));
   free(wo);
 }
 
@@ -1062,6 +1098,8 @@ int main(int argc, char** argv) {
   RUN_TEST(test_tts_provider_fields_unset_still_speaks);
   RUN_TEST(test_tts_transport_failure_no_crash);
   RUN_TEST(test_tts_429_no_double_free);
+  RUN_TEST(test_ai_tts_run_speaks_a_chunk);
+  RUN_TEST(test_ai_tts_run_rejects_empty_text);
   RUN_TEST(test_tts_short_body_rejected);
   RUN_TEST(test_tts_min_playable_boundary);
   RUN_TEST(test_tts_wav_at_max_cap_accepted);

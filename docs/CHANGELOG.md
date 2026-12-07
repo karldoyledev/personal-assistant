@@ -9,6 +9,29 @@
 
 
 
+## 2026-12-07 - feat: long answers play in full, spoken in parts (v1.40.0)
+
+Source change -> version MINOR **1.39.2 -> 1.40.0**.
+
+Symptom: playback "only lasts a little bit", so long answers were cut off.
+
+Causes (three stacked limits):
+1. Groq Orpheus takes **at most 200 characters per TTS request** (Groq docs), and silently drops the end of a longer input. Measured 2026-12-07: 450 chars came back as 20 s of audio instead of ~30 s.
+2. The board clipped the spoken text to `AI_TTS_CHARS` (600).
+3. The system prompt said "Reply in one or two short sentences."
+
+Change:
+- New pure module `tts_chunk` (`ttsChunkLen` / `ttsSkipSpace`): cuts the reply into pieces of up to `AI_TTS_CHUNK` (180) chars at a sentence end, else a clause break, else a space. It never splits a UTF-8 character and never splits "3.14". Suite `test_tts_chunk` (10).
+- `ai_pipe`: the TTS hop is now `ttsHop()`. `aiPipeRun` speaks only the first chunk, so replies also start sooner. The new `aiTtsRun()` speaks any later chunk through the same provider chain and checks. Tests for both.
+- main.cpp: a new `NJ_TTS` worker job. While chunk N plays, chunk N+1 is fetched, and each chunk hands straight over to the next (log `speak: part N (x.x s)`). If a part is late, SPEAK waits up to 20 s, then stops cleanly. BOOT cancel, errors and a new question all stop the parts. The crash sentinel covers TTS jobs too. Shared `fillPipeCfg()` builds the job config.
+- The system prompt now allows full answers when the user asks for detail, a story or a list, and still keeps everyday answers short (spoken, no markdown).
+- New serial command `say <text>`: speaks any text through the parts path (a bench check that needs no microphone).
+- `tools/smoke_test.ps1`: `say`s a 447-char paragraph and requires `speak: part 3` and a `last part`.
+
+Limits now: an answer can be as long as `AI_REPLY_LEN` (8 KB, several minutes of speech). Each part is small, so `AI_TTS_WAV_CAP` no longer bounds the length.
+
+Verification: ASan+UBSan 324/324, `pio test -e native` 324/324, `pio run` OK.
+
 ## 2026-12-07 - fix: Groq TTS "deep and distorted" = 24 kHz audio played as 16 kHz (v1.39.2)
 
 Source change -> version PATCH **1.39.1 -> 1.39.2**.

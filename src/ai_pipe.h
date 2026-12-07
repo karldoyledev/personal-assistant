@@ -126,3 +126,14 @@ int aiPipeRun(const AiPipeCfg& cfg,
               char* replyText, size_t replyCap,
               uint8_t** ttsOut, uint32_t& ttsLen,
               char* tierUsed, size_t tierCap);
+
+// (v1.40.0) TTS-only continuation: speak `textLen` bytes of `text` through the
+// same provider chain as the pipeline's TTS hop (cfg supplies the keys/models
+// and the tier via cfg.entry). Same return contract as aiPipeRun: [200,400)
+// with the WAV in *ttsOut (caller frees), else a negative / HTTP error code.
+int aiTtsRun(const AiPipeCfg& cfg,
+             volatile const char*& hopName, char* rtcHope,
+             AiLogFn log,
+             const AiPlat& plat, const AiHttp& http,
+             const char* text, size_t textLen,
+             uint8_t** ttsOut, uint32_t& ttsLen);

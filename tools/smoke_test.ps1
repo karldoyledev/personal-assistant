@@ -106,6 +106,9 @@ Send-HttpLogCmd "model echo" 2       # restore default tier (persisted NVS)
 # which is how the v1.36.0 uninitialised-cfg TTS crash shipped with a green
 # smoke test. Room noise is enough for Whisper to return some text.
 Send-HttpLogCmd "record" 30
+# (v1.40.0) LONG answer path: `say` a ~460-char paragraph. Groq TTS takes at most
+# 200 chars per request, so this must play as 3+ parts with no gap failure.
+Send-HttpLogCmd "say The lighthouse keeper climbed the spiral stairs every evening, counting each of the one hundred and twelve steps. At the top he wound the great clockwork, polished the brass, and lit the lamp that swept across the dark water. Ships far out at sea saw the beam and knew the rocks were near, so they turned away and sailed on safely. In the morning he climbed down again, made a pot of tea, and wrote a single line in the logbook: all quiet tonight." 45
 Start-Sleep -Seconds 1
 
 # --- 3. finalise log -------------------------------------------------------
@@ -165,6 +168,9 @@ Assert-Log "buffers command"    "written answer - MAX"       # buffer tuning sur
 Assert-Log "voice pipeline STT" "STT ok \("
 Assert-Log "voice pipeline TTS" "speech ok: \d+ B wav"        # (v1.39.0) the hop that crashed
 Assert-Log "voice job finished" "job done: code 2\d\d"
+Assert-Log "long answer part 3" "speak: part 3"               # (v1.40.0) multi-part playback
+Assert-Log "long answer last"   "speak: part \d+ \([\d.]+ s\) - last part"
+Assert-Log "long answer gap"    "speak: next part did not arrive|speak: part \d+ failed" -Must $false
 Assert-Log "no AI length error" "LLM failed|-933|-941|AI error \(code -9" -Must $false
 
 Write-Host "--- log saved ---"

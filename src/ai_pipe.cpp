@@ -1,4 +1,5 @@
 #include "ai_pipe.h"
+#include "tts_chunk.h"
 #include "api.h"
 #include "wav.h"
 #include "wavstats.h"       // v1.12.0: TTS content-anomaly retry (pause-packed render detector)
@@ -244,6 +245,200 @@ static SttResult sttAttempt(const AiPipeCfg& cfg, const AiPlat& plat, const AiHt
 }
 
 
+// (v1.40.0) The TTS hop as its own function: aiPipeRun speaks the FIRST chunk
+// of the reply with it, and aiTtsRun (main's continuation jobs) speaks each
+// following chunk through exactly the same provider chain / checks.
+static int ttsHop(const AiPipeCfg& cfg, const ModelEntry& entry,
+                  volatile const char*& hopName, char* rtcHope, AiLogFn log,
+                  const AiPlat& plat, const AiHttp& http, uint32_t tStart,
+                  const char* replyText, size_t textLen,
+                  uint8_t** ttsOut, uint32_t& ttsLen, uint32_t& ttsMs) {
+  int code = 0;
+  // ---- TTS: JSON -> audio/wav ---- (OpenAI-compatible only; azure/gcp TTS
+  // adapters are the Voice element. Endpoint is still tier-aware, and a
+  // retryable failure is classified + cooled down like the other hops.)
+  const uint32_t tts0 = plat.nowMs();
+  hopName = "TTS";
+  if (rtcHope) { rtcHope[0]='T'; rtcHope[1]='T'; rtcHope[2]='S'; rtcHope[3]='\0'; }
+  // C3 THINK-budget guard before this hop does any work (incl. the PSRAM allocs
+  // below — no point reserving buffers when the deadline is already spent).
+  if (!pipeBudgetOk(cfg, plat, tStart))
+    return pipeBudgetTripped("TTS", log);
+  // C3: session-scoped TTS cooldown (run-local when the caller passes none).
+  AiTtsCooldowns ttsCdsLocal = {};
+  AiTtsCooldowns& ttsCds = cfg.ttsCds ? *cfg.ttsCds : ttsCdsLocal;
+  const char* ttsKey = (cfg.ttsKey && cfg.ttsKey[0]) ? cfg.ttsKey : cfg.aiKey;
+  AiTtsKind ttsOrder[3];
+  if (cfg.ttsProv && strcmp(cfg.ttsProv, "azure") == 0) {
+    ttsOrder[0] = AI_TTS_AZURE; ttsOrder[1] = AI_TTS_GROQ; ttsOrder[2] = AI_TTS_GCP;
+  } else if (cfg.ttsProv && strcmp(cfg.ttsProv, "gcp") == 0) {
+    ttsOrder[0] = AI_TTS_GCP; ttsOrder[1] = AI_TTS_GROQ; ttsOrder[2] = AI_TTS_AZURE;
+  } else if (cfg.ttsProv && strcmp(cfg.ttsProv, "groq") == 0) {
+    ttsOrder[0] = AI_TTS_GROQ; ttsOrder[1] = AI_TTS_AZURE; ttsOrder[2] = AI_TTS_GCP;
+  } else {
+    ttsOrder[0] = AI_TTS_AZURE; ttsOrder[1] = AI_TTS_GCP; ttsOrder[2] = AI_TTS_GROQ;
+  }
+  AiTtsCandidate tc[3]; int ntc = 0;
+  for (int i = 0; i < 3; i++) {
+    const AiTtsKind k = ttsOrder[i];
+    bool hasKey = false;
+    switch (k) {
+      case AI_TTS_GROQ:  hasKey = (ttsKey && ttsKey[0]); break;
+      case AI_TTS_AZURE: hasKey = (cfg.apiTtsAzure && cfg.apiTtsAzure[0]); break;
+      case AI_TTS_GCP:   hasKey = (cfg.apiTtsGcp && cfg.apiTtsGcp[0]); break;
+    }
+    tc[ntc++] = { k, hasKey, aiInTtsCooldown(ttsCds, k, plat.nowMs()), false };
+  }
+  int ttsCode = 0;
+  bool ttsOk = false;
+  int ttsWonIdx = -1;
+  uint8_t* ttsResult = nullptr;
+  uint32_t ttsResultLen = 0;
+  const AiTtsKind* kPtr = nullptr;
+  const char* ttsModel = nullptr;
+  const char* ttsVoice = nullptr;
+  const char* ttsBase = nullptr;
+  const char* ttsK = nullptr;
+  AiEndpoint tep = {};
+  for (int tried = -1, hop = 0; hop < 6 && !ttsOk; ++hop) {
+    if (!pipeBudgetOk(cfg, plat, tStart))
+      return pipeBudgetTripped("TTS", log);
+    const int idx = aiNextTtsEligible(tc, ntc, cfg.allowPaid, tried);
+    if (idx < 0) break;
+    tried = idx;
+    kPtr = &tc[idx].kind;
+    ttsModel = aiTtsModelFor(*kPtr);
+    ttsVoice = aiTtsVoiceFor(*kPtr);
+    switch (*kPtr) {
+      case AI_TTS_GROQ:  ttsBase = (cfg.apiTts && cfg.apiTts[0]) ? cfg.apiTts : cfg.apiBase; break;
+      case AI_TTS_AZURE: ttsBase = cfg.apiTtsAzure; break;
+      case AI_TTS_GCP:   ttsBase = cfg.apiTtsGcp; break;
+    }
+    ttsK = (*kPtr == AI_TTS_GROQ) ? ttsKey : nullptr;
+    if (!ttsBase || !ttsBase[0] || !aiEndpointFor(entry, AI_STEP_TTS, ttsBase, ttsK, tep)) {
+      aiNoteTtsFailure(ttsCds, *kPtr, plat.nowMs(), AI_TTS_BACKOFF_MS);
+      continue;
+    }
+    const char* ttsHint = "";
+    if (cfg.ttsModel && strstr(cfg.ttsModel, "orpheus"))
+      ttsHint = (cfg.ttsHint != nullptr) ? cfg.ttsHint : TTS_SPEED_HINT;
+    const size_t hintLen = strlen(ttsHint);
+    const size_t replyChars = textLen;   // (v1.40.0) one chunk of the reply
+    size_t speakChars = replyChars > AI_TTS_CHARS ? AI_TTS_CHARS : replyChars;
+    if (speakChars + hintLen > AI_TTS_CHARS) speakChars = AI_TTS_CHARS - hintLen;
+    const size_t speakTotal = speakChars + hintLen;
+    char* speak = (char*)plat.alloc(speakTotal + 1);
+    if (!speak) { aiNoteTtsFailure(ttsCds, *kPtr, plat.nowMs(), AI_TTS_BACKOFF_MS); continue; }
+    if (hintLen) memcpy(speak, ttsHint, hintLen);
+    memcpy(speak + hintLen, replyText, speakChars);
+    speak[speakTotal] = '\0';
+    if (speakChars < replyChars) {
+        char m[80];
+        snprintf(m, sizeof(m), "speak text clipped to %u chars (reply %u)",
+                 (unsigned)speakChars, (unsigned)replyChars);
+        if (log) log("AI", m);
+    }
+    const size_t ttsCap = speakTotal * 2 + 256;
+    uint8_t* tts = (uint8_t*)plat.alloc(ttsCap);
+    if (!tts) { free(speak); aiNoteTtsFailure(ttsCds, *kPtr, plat.nowMs(), AI_TTS_BACKOFF_MS); continue; }
+    size_t ttsBodyLen = 0;
+    if (!apiBuildTts((char*)tts, ttsCap, ttsBodyLen, ttsModel, ttsVoice, speak)) {
+      free(speak); free(tts); aiNoteTtsFailure(ttsCds, *kPtr, plat.nowMs(), AI_TTS_BACKOFF_MS); continue; }
+    free(speak);
+    // (v1.39.0) CRASH FIX: these were named ttsOut / ttsLen, shadowing the
+    // function's out-params, so `!*ttsOut` dereferenced this LOCAL pointer -
+    // NULL whenever a provider's POST failed -> LoadProhibited reset right
+    // after "LLM ok" (seen on the board after a BOOT-press question).
+    uint8_t* wav = nullptr;
+    uint32_t wavLen = 0;
+    const uint32_t attempt0 = plat.nowMs();
+    code = http.post(tep.url, tts, (uint32_t)ttsBodyLen, "application/json",
+                     tep.key[0] ? tep.key : nullptr,
+                     AI_TTS_WAV_CAP, &wav, wavLen);
+    ttsMs = plat.nowMs() - attempt0;
+    bool done = false;
+    for (int attempt = 0; attempt < 2 && !done; ++attempt) {
+      if (code <= 0 || code >= 400 || !wav || wavLen <= kWavHeaderSize + 16) {
+        ttsCode = code;
+        char m[80];
+        snprintf(m, sizeof(m), "TTS failed: code %d | +%lu ms | %u B",
+                 code, (unsigned long)ttsMs, (unsigned)(wav ? wavLen : 0));
+        if (log) log("AI", m);
+        const AiResult cls = aiClassify(code);
+        if (aiResultRetryable(cls)) {
+          char m2[96];
+          snprintf(m2, sizeof(m2),
+                   "failover: TTS %s retryable (%s) - trying next",
+                   aiTtsKindName(*kPtr), aiResultName(cls));
+          if (log) log("AI", m2);
+          aiNoteTtsFailure(ttsCds, *kPtr, plat.nowMs(), AI_TTS_BACKOFF_MS);
+        }
+        if (wav) { free(wav); wav = nullptr; wavLen = 0; }
+        free(tts); tts = nullptr;   // (v1.39.0) was freed again after the loop
+        if (aiResultRetryable(cls)) break;   // try next provider
+        return (code > 0 && code < 400) ? -943 : code; // misconfig/text-error -> fail
+      }
+      // Content check: parse + one-pass stats over the reply (pure wavstats).
+      bool anomalous = true;
+      WavInfo awi;
+      if (wavParse(wav, wavLen, awi) && awi.dataSize > 0 &&
+          awi.bitsPerSample == 16 &&
+          awi.dataOffset + awi.dataSize <= wavLen) {
+        WavStats ast;
+        wavStats16((const int16_t*)(wav + awi.dataOffset),
+                   awi.dataSize / 2, awi.sampleRate, ast);
+        anomalous = wavAnomalous(ast, awi.sampleRate, (uint32_t)speakChars);
+        if (log) {
+          char m[120];
+          snprintf(m, sizeof(m),
+                   "TTS stats: %lu ms, peak %u, quiet %lu/%lu (%.0f%%)",
+                   (unsigned long)ast.ms, (unsigned)ast.peakAbs,
+                   (unsigned long)ast.quiet, (unsigned long)ast.n,
+                   100.0 * (double)ast.quiet / (double)(ast.n ? ast.n : 1));
+          log("AI", m);
+        }
+      }
+      if (!anomalous) { ttsOk = true; ttsWonIdx = idx; break; }
+      if (attempt == 1) {
+        if (log) log("AI", "TTS content still anomalous - playing anyway (2nd draw)");
+        ttsOk = true; ttsWonIdx = idx; break;
+      }
+      if (!pipeBudgetOk(cfg, plat, tStart)) {
+        if (log) log("AI", "TTS content anomaly - THINK budget spent, playing as-is");
+        ttsOk = true; ttsWonIdx = idx; break;
+      }
+      if (log) log("AI", "TTS content anomaly (pause-packed/short render) - retrying once");
+      free(wav); wav = nullptr; wavLen = 0;
+      code = http.post(tep.url, tts, (uint32_t)ttsBodyLen, "application/json",
+                       tep.key[0] ? tep.key : nullptr,
+                       AI_TTS_WAV_CAP, &wav, wavLen);
+      ttsMs = plat.nowMs() - attempt0;
+    }
+    free(tts);
+    if (ttsOk) {
+      ttsResult = wav;
+      ttsResultLen = wavLen;
+    }
+  }
+  if (ttsOk) {
+    *ttsOut = ttsResult;
+    ttsLen = ttsResultLen;
+    aiClearTtsCooldown(ttsCds, tc[ttsWonIdx].kind);
+    char m[96];
+    snprintf(m, sizeof(m), "speech ok: %u B wav | +%lu ms",
+             (unsigned)ttsLen, (unsigned long)ttsMs);
+    if (log) log("AI", m);
+  }
+  if (!ttsOk) {
+    if (ttsCode == 0) {
+      if (log) log("AI", "TTS failed: no eligible provider (keys / cooldown / paid)");
+      return -934;
+    }
+    return (ttsCode > 0 && ttsCode < 400) ? -943 : ttsCode;
+  }
+  return code;
+}
+
 int aiPipeRun(const AiPipeCfg& cfg,
               volatile const char*& hopName, char* rtcHope,
               AiLogFn log,
@@ -465,187 +660,22 @@ int aiPipeRun(const AiPipeCfg& cfg,
   }
   free(resp); resp = nullptr;
 
-  // ---- TTS: JSON -> audio/wav ---- (OpenAI-compatible only; azure/gcp TTS
-  // adapters are the Voice element. Endpoint is still tier-aware, and a
-  // retryable failure is classified + cooled down like the other hops.)
-  const uint32_t tts0 = plat.nowMs();
-  hopName = "TTS";
-  if (rtcHope) { rtcHope[0]='T'; rtcHope[1]='T'; rtcHope[2]='S'; rtcHope[3]='\0'; }
-  // C3 THINK-budget guard before this hop does any work (incl. the PSRAM allocs
-  // below — no point reserving buffers when the deadline is already spent).
-  if (!pipeBudgetOk(cfg, plat, tStart))
-    return pipeBudgetTripped("TTS", log);
-  // C3: session-scoped TTS cooldown (run-local when the caller passes none).
-  AiTtsCooldowns ttsCdsLocal = {};
-  AiTtsCooldowns& ttsCds = cfg.ttsCds ? *cfg.ttsCds : ttsCdsLocal;
-  const char* ttsKey = (cfg.ttsKey && cfg.ttsKey[0]) ? cfg.ttsKey : cfg.aiKey;
-  AiTtsKind ttsOrder[3];
-  if (cfg.ttsProv && strcmp(cfg.ttsProv, "azure") == 0) {
-    ttsOrder[0] = AI_TTS_AZURE; ttsOrder[1] = AI_TTS_GROQ; ttsOrder[2] = AI_TTS_GCP;
-  } else if (cfg.ttsProv && strcmp(cfg.ttsProv, "gcp") == 0) {
-    ttsOrder[0] = AI_TTS_GCP; ttsOrder[1] = AI_TTS_GROQ; ttsOrder[2] = AI_TTS_AZURE;
-  } else if (cfg.ttsProv && strcmp(cfg.ttsProv, "groq") == 0) {
-    ttsOrder[0] = AI_TTS_GROQ; ttsOrder[1] = AI_TTS_AZURE; ttsOrder[2] = AI_TTS_GCP;
-  } else {
-    ttsOrder[0] = AI_TTS_AZURE; ttsOrder[1] = AI_TTS_GCP; ttsOrder[2] = AI_TTS_GROQ;
-  }
-  AiTtsCandidate tc[3]; int ntc = 0;
-  for (int i = 0; i < 3; i++) {
-    const AiTtsKind k = ttsOrder[i];
-    bool hasKey = false;
-    switch (k) {
-      case AI_TTS_GROQ:  hasKey = (ttsKey && ttsKey[0]); break;
-      case AI_TTS_AZURE: hasKey = (cfg.apiTtsAzure && cfg.apiTtsAzure[0]); break;
-      case AI_TTS_GCP:   hasKey = (cfg.apiTtsGcp && cfg.apiTtsGcp[0]); break;
+  // (v1.40.0) Speak only the FIRST chunk here (Groq Orpheus takes <= 200
+  // chars per request and drops the end of longer input). main speaks the
+  // rest with aiTtsRun while this chunk plays.
+  {
+    const size_t firstLen = ttsChunkLen(replyText, AI_TTS_CHUNK);
+    const size_t replyLenNow = strlen(replyText);
+    if (firstLen < replyLenNow) {
+      char m[96];
+      snprintf(m, sizeof(m), "speaking in parts: first %u of %u chars",
+               (unsigned)firstLen, (unsigned)replyLenNow);
+      if (log) log("AI", m);
     }
-    tc[ntc++] = { k, hasKey, aiInTtsCooldown(ttsCds, k, plat.nowMs()), false };
-  }
-  int ttsCode = 0;
-  bool ttsOk = false;
-  int ttsWonIdx = -1;
-  uint8_t* ttsResult = nullptr;
-  uint32_t ttsResultLen = 0;
-  const AiTtsKind* kPtr = nullptr;
-  const char* ttsModel = nullptr;
-  const char* ttsVoice = nullptr;
-  const char* ttsBase = nullptr;
-  const char* ttsK = nullptr;
-  AiEndpoint tep = {};
-  for (int tried = -1, hop = 0; hop < 6 && !ttsOk; ++hop) {
-    if (!pipeBudgetOk(cfg, plat, tStart))
-      return pipeBudgetTripped("TTS", log);
-    const int idx = aiNextTtsEligible(tc, ntc, cfg.allowPaid, tried);
-    if (idx < 0) break;
-    tried = idx;
-    kPtr = &tc[idx].kind;
-    ttsModel = aiTtsModelFor(*kPtr);
-    ttsVoice = aiTtsVoiceFor(*kPtr);
-    switch (*kPtr) {
-      case AI_TTS_GROQ:  ttsBase = (cfg.apiTts && cfg.apiTts[0]) ? cfg.apiTts : cfg.apiBase; break;
-      case AI_TTS_AZURE: ttsBase = cfg.apiTtsAzure; break;
-      case AI_TTS_GCP:   ttsBase = cfg.apiTtsGcp; break;
-    }
-    ttsK = (*kPtr == AI_TTS_GROQ) ? ttsKey : nullptr;
-    if (!ttsBase || !ttsBase[0] || !aiEndpointFor(entry, AI_STEP_TTS, ttsBase, ttsK, tep)) {
-      aiNoteTtsFailure(ttsCds, *kPtr, plat.nowMs(), AI_TTS_BACKOFF_MS);
-      continue;
-    }
-    const char* ttsHint = "";
-    if (cfg.ttsModel && strstr(cfg.ttsModel, "orpheus"))
-      ttsHint = (cfg.ttsHint != nullptr) ? cfg.ttsHint : TTS_SPEED_HINT;
-    const size_t hintLen = strlen(ttsHint);
-    const size_t replyChars = strlen(replyText);
-    size_t speakChars = replyChars > AI_TTS_CHARS ? AI_TTS_CHARS : replyChars;
-    if (speakChars + hintLen > AI_TTS_CHARS) speakChars = AI_TTS_CHARS - hintLen;
-    const size_t speakTotal = speakChars + hintLen;
-    char* speak = (char*)plat.alloc(speakTotal + 1);
-    if (!speak) { aiNoteTtsFailure(ttsCds, *kPtr, plat.nowMs(), AI_TTS_BACKOFF_MS); continue; }
-    if (hintLen) memcpy(speak, ttsHint, hintLen);
-    memcpy(speak + hintLen, replyText, speakChars);
-    speak[speakTotal] = '\0';
-    if (speakChars < replyChars) {
-        char m[80];
-        snprintf(m, sizeof(m), "speak text clipped to %u chars (reply %u)",
-                 (unsigned)speakChars, (unsigned)replyChars);
-        if (log) log("AI", m);
-    }
-    const size_t ttsCap = speakTotal * 2 + 256;
-    uint8_t* tts = (uint8_t*)plat.alloc(ttsCap);
-    if (!tts) { free(speak); aiNoteTtsFailure(ttsCds, *kPtr, plat.nowMs(), AI_TTS_BACKOFF_MS); continue; }
-    size_t ttsBodyLen = 0;
-    if (!apiBuildTts((char*)tts, ttsCap, ttsBodyLen, ttsModel, ttsVoice, speak)) {
-      free(speak); free(tts); aiNoteTtsFailure(ttsCds, *kPtr, plat.nowMs(), AI_TTS_BACKOFF_MS); continue; }
-    free(speak);
-    // (v1.39.0) CRASH FIX: these were named ttsOut / ttsLen, shadowing the
-    // function's out-params, so `!*ttsOut` dereferenced this LOCAL pointer -
-    // NULL whenever a provider's POST failed -> LoadProhibited reset right
-    // after "LLM ok" (seen on the board after a BOOT-press question).
-    uint8_t* wav = nullptr;
-    uint32_t wavLen = 0;
-    const uint32_t attempt0 = plat.nowMs();
-    code = http.post(tep.url, tts, (uint32_t)ttsBodyLen, "application/json",
-                     tep.key[0] ? tep.key : nullptr,
-                     AI_TTS_WAV_CAP, &wav, wavLen);
-    ttsMs = plat.nowMs() - attempt0;
-    bool done = false;
-    for (int attempt = 0; attempt < 2 && !done; ++attempt) {
-      if (code <= 0 || code >= 400 || !wav || wavLen <= kWavHeaderSize + 16) {
-        ttsCode = code;
-        char m[80];
-        snprintf(m, sizeof(m), "TTS failed: code %d | +%lu ms | %u B",
-                 code, (unsigned long)ttsMs, (unsigned)(wav ? wavLen : 0));
-        if (log) log("AI", m);
-        const AiResult cls = aiClassify(code);
-        if (aiResultRetryable(cls)) {
-          char m2[96];
-          snprintf(m2, sizeof(m2),
-                   "failover: TTS %s retryable (%s) - trying next",
-                   aiTtsKindName(*kPtr), aiResultName(cls));
-          if (log) log("AI", m2);
-          aiNoteTtsFailure(ttsCds, *kPtr, plat.nowMs(), AI_TTS_BACKOFF_MS);
-        }
-        if (wav) { free(wav); wav = nullptr; wavLen = 0; }
-        free(tts); tts = nullptr;   // (v1.39.0) was freed again after the loop
-        if (aiResultRetryable(cls)) break;   // try next provider
-        return (code > 0 && code < 400) ? -943 : code; // misconfig/text-error -> fail
-      }
-      // Content check: parse + one-pass stats over the reply (pure wavstats).
-      bool anomalous = true;
-      WavInfo awi;
-      if (wavParse(wav, wavLen, awi) && awi.dataSize > 0 &&
-          awi.bitsPerSample == 16 &&
-          awi.dataOffset + awi.dataSize <= wavLen) {
-        WavStats ast;
-        wavStats16((const int16_t*)(wav + awi.dataOffset),
-                   awi.dataSize / 2, awi.sampleRate, ast);
-        anomalous = wavAnomalous(ast, awi.sampleRate, (uint32_t)speakChars);
-        if (log) {
-          char m[120];
-          snprintf(m, sizeof(m),
-                   "TTS stats: %lu ms, peak %u, quiet %lu/%lu (%.0f%%)",
-                   (unsigned long)ast.ms, (unsigned)ast.peakAbs,
-                   (unsigned long)ast.quiet, (unsigned long)ast.n,
-                   100.0 * (double)ast.quiet / (double)(ast.n ? ast.n : 1));
-          log("AI", m);
-        }
-      }
-      if (!anomalous) { ttsOk = true; ttsWonIdx = idx; break; }
-      if (attempt == 1) {
-        if (log) log("AI", "TTS content still anomalous - playing anyway (2nd draw)");
-        ttsOk = true; ttsWonIdx = idx; break;
-      }
-      if (!pipeBudgetOk(cfg, plat, tStart)) {
-        if (log) log("AI", "TTS content anomaly - THINK budget spent, playing as-is");
-        ttsOk = true; ttsWonIdx = idx; break;
-      }
-      if (log) log("AI", "TTS content anomaly (pause-packed/short render) - retrying once");
-      free(wav); wav = nullptr; wavLen = 0;
-      code = http.post(tep.url, tts, (uint32_t)ttsBodyLen, "application/json",
-                       tep.key[0] ? tep.key : nullptr,
-                       AI_TTS_WAV_CAP, &wav, wavLen);
-      ttsMs = plat.nowMs() - attempt0;
-    }
-    free(tts);
-    if (ttsOk) {
-      ttsResult = wav;
-      ttsResultLen = wavLen;
-    }
-  }
-  if (ttsOk) {
-    *ttsOut = ttsResult;
-    ttsLen = ttsResultLen;
-    aiClearTtsCooldown(ttsCds, tc[ttsWonIdx].kind);
-    char m[96];
-    snprintf(m, sizeof(m), "speech ok: %u B wav | +%lu ms",
-             (unsigned)ttsLen, (unsigned long)ttsMs);
-    if (log) log("AI", m);
-  }
-  if (!ttsOk) {
-    if (ttsCode == 0) {
-      if (log) log("AI", "TTS failed: no eligible provider (keys / cooldown / paid)");
-      return -934;
-    }
-    return (ttsCode > 0 && ttsCode < 400) ? -943 : ttsCode;
+    const int tcode = ttsHop(cfg, entry, hopName, rtcHope, log, plat, http, tStart,
+                             replyText, firstLen, ttsOut, ttsLen, ttsMs);
+    if (!(tcode >= 200 && tcode < 400)) return tcode;
+    code = tcode;
   }
   {
     char m[96];
@@ -657,3 +687,22 @@ int aiPipeRun(const AiPipeCfg& cfg,
   return code;
 }
 
+// (v1.40.0) Speak one more chunk of an already-answered reply (no STT/LLM).
+int aiTtsRun(const AiPipeCfg& cfg,
+             volatile const char*& hopName, char* rtcHope,
+             AiLogFn log,
+             const AiPlat& plat, const AiHttp& http,
+             const char* text, size_t textLen,
+             uint8_t** ttsOut, uint32_t& ttsLen) {
+  if (!http.post || !http.postHdr || !plat.nowMs || !plat.alloc)
+    return -950;
+  if (!ttsOut) return -950;
+  *ttsOut = nullptr; ttsLen = 0;
+  if (!text || textLen == 0) return -943;
+  const ModelEntry entry = cfg.entry ? *cfg.entry : modelDefault();
+  uint32_t ms = 0;
+  hopName = "";
+  if (rtcHope) { rtcHope[0] = '-'; rtcHope[1] = ' '; }
+  return ttsHop(cfg, entry, hopName, rtcHope, log, plat, http, plat.nowMs(),
+                text, textLen, ttsOut, ttsLen, ms);
+}
