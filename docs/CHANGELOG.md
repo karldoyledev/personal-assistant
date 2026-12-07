@@ -27,6 +27,8 @@ Change:
 
 Verification: host suites `test_face` (29), `test_face_preset` (13), `test_face_sprite` (15) pass under g++ ASan+UBSan. The other standalone suites still pass. **Not yet done:** `pio run` (no PlatformIO registry access from the cloud session) and the hardware check (watch for full-screen repaint speed during the breathing bob). If an older preset was saved as current, run `face facepreset current kawaii` to see the new default.
 
+Build fix (on the PC, same version): the first `pio run` failed because the new pure function `faceMouthArc()` clashed with main.cpp's LVGL object of the same name (`static lv_obj_t* faceMouthArc`). The object is renamed `faceMouthArcObj`. v1.38.0 (build 88) then built, flashed and passed the live smoke test, and `face facepreset current kawaii` applied. The breathing-bob smoothness still needs checking by eye on the device.
+
 ---
 ## 2026-12-07 - feat: live face tuning from the studio, no reflash (v1.37.0)
 

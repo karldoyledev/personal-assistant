@@ -362,7 +362,7 @@ static lv_obj_t*  faceSprite     = NULL;        // the LVGL canvas showing the e
 static uint16_t*  faceSpriteBuf  = NULL;        // its pixel buffer (PSRAM)
 static uint32_t   faceSpriteKey  = 0xFFFFFFFFu; // last-painted pose key (forces first paint)
 // --- SHARED widgets (every skin) ---
-static lv_obj_t* faceMouthArc   = NULL;    // smile / frown arc
+static lv_obj_t* faceMouthArcObj   = NULL;    // smile / frown arc
 static lv_obj_t* faceMouthBar   = NULL;    // flat / open mouth bar (TALK)
 static lv_obj_t* faceEarDots[6] = { NULL };// LISTEN orbit dots
 static lv_obj_t* faceThink      = NULL;    // THINK: sweeping ring (lv_arc spinner)
@@ -1845,11 +1845,11 @@ static void applyPresetSettings(void) {
   kBlushCol = lv_color_make(s.blushR, s.blushG, s.blushB);
 
   // Restyle existing LVGL widgets (if createFace has already run).
-  if (faceMouthArc) {
-    lv_obj_set_style_arc_width(faceMouthArc, s.mouthThick, LV_PART_MAIN);
-    lv_obj_set_style_arc_width(faceMouthArc, s.mouthThick, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_color(faceMouthArc, kMouthCol, LV_PART_MAIN);
-    lv_obj_set_style_arc_color(faceMouthArc, kMouthCol, LV_PART_INDICATOR);
+  if (faceMouthArcObj) {
+    lv_obj_set_style_arc_width(faceMouthArcObj, s.mouthThick, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(faceMouthArcObj, s.mouthThick, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(faceMouthArcObj, kMouthCol, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(faceMouthArcObj, kMouthCol, LV_PART_INDICATOR);
   }
   if (faceMouthBar) {
     lv_obj_set_style_bg_color(faceMouthBar, kMouthCol, 0);
@@ -1887,7 +1887,7 @@ static void faceApplySkin(int skin) {
   g_faceSkin = skin;
   // the glossy sprite canvas is always visible; only the shared mood widgets
   // reset (the updater hides them per mood)
-  faceSetHidden(faceMouthArc, false);
+  faceSetHidden(faceMouthArcObj, false);
   faceSetHidden(faceMouthBar, false);
   for (int i = 0; i < 6; i++) faceSetHidden(faceEarDots[i], false);
   faceSetHidden(faceThink, false);
@@ -1989,26 +1989,26 @@ void createFace(void) {
   // LVGL draws at the arc's value end in its default (blue) theme colour —
   // was the "blue dot at the mouth" the user saw; it is hidden here by
   // making the LV_PART_KNOB fully transparent + zero size.
-  faceMouthArc = lv_arc_create(scr);
-  lv_obj_set_pos(faceMouthArc, FACE_CX - 32, FACE_CY + 12);
-  lv_obj_set_size(faceMouthArc, 64, 64);
-  lv_arc_set_bg_angles(faceMouthArc, 180, 360);  // frown = the top half (v1.27.0)
-  lv_arc_set_value(faceMouthArc, 100);
+  faceMouthArcObj = lv_arc_create(scr);
+  lv_obj_set_pos(faceMouthArcObj, FACE_CX - 32, FACE_CY + 12);
+  lv_obj_set_size(faceMouthArcObj, 64, 64);
+  lv_arc_set_bg_angles(faceMouthArcObj, 180, 360);  // frown = the top half (v1.27.0)
+  lv_arc_set_value(faceMouthArcObj, 100);
   // (v1.38.0) ONE thick round-capped stroke, like docs/face_and_mouth.png.
-  lv_obj_set_style_pad_all(faceMouthArc, 0, LV_PART_MAIN);
-  lv_obj_set_style_bg_opa(faceMouthArc, LV_OPA_TRANSP, LV_PART_MAIN);
-  lv_obj_set_style_border_width(faceMouthArc, 0, LV_PART_MAIN);
-  lv_obj_set_style_arc_width(faceMouthArc, g_faceSettings.mouthThick, LV_PART_MAIN);
-  lv_obj_set_style_arc_width(faceMouthArc, g_faceSettings.mouthThick, LV_PART_INDICATOR);
-  lv_obj_set_style_arc_rounded(faceMouthArc, true, LV_PART_MAIN);
-  lv_obj_set_style_arc_rounded(faceMouthArc, true, LV_PART_INDICATOR);
-  lv_obj_clear_flag(faceMouthArc, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_style_arc_color(faceMouthArc, kMouthCol, LV_PART_MAIN);
-  lv_obj_set_style_arc_color(faceMouthArc, kMouthCol, LV_PART_INDICATOR);
-  lv_obj_set_style_bg_opa(faceMouthArc, LV_OPA_TRANSP, LV_PART_KNOB);        // no blue dot
-  lv_obj_set_style_border_opa(faceMouthArc, 0, LV_PART_KNOB);
-  lv_obj_set_style_transform_width(faceMouthArc, 0, LV_PART_KNOB);
-  lv_obj_set_style_transform_height(faceMouthArc, 0, LV_PART_KNOB);
+  lv_obj_set_style_pad_all(faceMouthArcObj, 0, LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(faceMouthArcObj, LV_OPA_TRANSP, LV_PART_MAIN);
+  lv_obj_set_style_border_width(faceMouthArcObj, 0, LV_PART_MAIN);
+  lv_obj_set_style_arc_width(faceMouthArcObj, g_faceSettings.mouthThick, LV_PART_MAIN);
+  lv_obj_set_style_arc_width(faceMouthArcObj, g_faceSettings.mouthThick, LV_PART_INDICATOR);
+  lv_obj_set_style_arc_rounded(faceMouthArcObj, true, LV_PART_MAIN);
+  lv_obj_set_style_arc_rounded(faceMouthArcObj, true, LV_PART_INDICATOR);
+  lv_obj_clear_flag(faceMouthArcObj, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_style_arc_color(faceMouthArcObj, kMouthCol, LV_PART_MAIN);
+  lv_obj_set_style_arc_color(faceMouthArcObj, kMouthCol, LV_PART_INDICATOR);
+  lv_obj_set_style_bg_opa(faceMouthArcObj, LV_OPA_TRANSP, LV_PART_KNOB);        // no blue dot
+  lv_obj_set_style_border_opa(faceMouthArcObj, 0, LV_PART_KNOB);
+  lv_obj_set_style_transform_width(faceMouthArcObj, 0, LV_PART_KNOB);
+  lv_obj_set_style_transform_height(faceMouthArcObj, 0, LV_PART_KNOB);
   // The everyday mouth: a small rounded bar that animates per mood (see
   // faceMoodCommon) — soft white, not green.
   faceMouthBar = lv_obj_create(scr);
@@ -2031,7 +2031,7 @@ void createFace(void) {
       faceSetHidden(faceBlush[i], true);
     }
   }
-  faceSetHidden(faceMouthArc, true);
+  faceSetHidden(faceMouthArcObj, true);
   faceSetHidden(faceMouthBar, false);
 
   // LISTEN: six small orbit dots (a soft listening halo, tier accent).
@@ -2149,19 +2149,19 @@ static void faceMoodCommon(const FaceParams& p) {
   // (v1.38.0) smile / frown = one round-capped stroke: chord w, depth h,
   // top edge y. faceMouthArc() (pure, shared with the studio) finds the circle.
   auto strokeArc = [&s](lv_coord_t w, lv_coord_t h, lv_coord_t y, bool frown) {
-    faceSetHidden(faceMouthArc, false);
+    faceSetHidden(faceMouthArcObj, false);
     faceSetHidden(faceMouthBar, true);
     const FaceArcGeom g = faceMouthArc(FACE_CX, y, w, h, s.mouthThick, frown);
-    lv_arc_set_bg_angles(faceMouthArc, (uint16_t)g.a0, (uint16_t)g.a1);
-    lv_arc_set_angles(faceMouthArc, (uint16_t)g.a0, (uint16_t)g.a1);
-    lv_obj_set_size(faceMouthArc, g.size, g.size);
-    lv_obj_set_pos(faceMouthArc, g.x, g.y);
+    lv_arc_set_bg_angles(faceMouthArcObj, (uint16_t)g.a0, (uint16_t)g.a1);
+    lv_arc_set_angles(faceMouthArcObj, (uint16_t)g.a0, (uint16_t)g.a1);
+    lv_obj_set_size(faceMouthArcObj, g.size, g.size);
+    lv_obj_set_pos(faceMouthArcObj, g.x, g.y);
   };
   auto smileArc = [&strokeArc](lv_coord_t w, lv_coord_t h, lv_coord_t y) {
     strokeArc(w, h, y, false);
   };
   auto mouthBar = [](lv_coord_t w, lv_coord_t h, lv_coord_t y, int radius) {
-    faceSetHidden(faceMouthArc, true);
+    faceSetHidden(faceMouthArcObj, true);
     faceSetHidden(faceMouthBar, false);
     lv_obj_set_size(faceMouthBar, w, h);
     lv_obj_set_pos(faceMouthBar, FACE_CX - w / 2, y);
