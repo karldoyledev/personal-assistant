@@ -504,17 +504,18 @@ static bool jParseMouths(JCursor& j, FacePreset::Settings& s) {
   }
   return false;
 }
-int facePresetFromJson(const char* json, Settings& s,
-                                   char* name_out, size_t name_size) {
+// Shared parser: every field missing from `json` keeps its value from `base`.
+static int parseOver(const char* json, const Settings& base, Settings& s,
+                     char* name_out, size_t name_size) {
   if (!json) return -1;
   JCursor j{json, json + strlen(json)};
 
   jSkipWs(j);
   if (!jExpect(j, '{')) return -1;
 
-  Settings tmp = kDefaultSettings;   // fall back to defaults for any missing field
+  Settings tmp = base;   // fall back to `base` for any missing field
   char name[32];
-  strncpy(name, kDefaultSettings.name, sizeof(name) - 1);
+  strncpy(name, base.name, sizeof(name) - 1);
   name[sizeof(name) - 1] = '\0';
   bool hasName = false;
 
@@ -615,10 +616,19 @@ int facePresetFromJson(const char* json, Settings& s,
 
   s = tmp;
   if (name_out && name_size > 0) {
-    strncpy(name_out, hasName ? name : kDefaultSettings.name, name_size - 1);
+    strncpy(name_out, hasName ? name : base.name, name_size - 1);
     name_out[name_size - 1] = '\0';
   }
   return 0;
+}
+
+int facePresetFromJson(const char* json, Settings& s, char* name_out,
+                       size_t name_size) {
+  return parseOver(json, kDefaultSettings, s, name_out, name_size);
+}
+
+int facePresetMergeJson(const char* json, const Settings& base, Settings& s) {
+  return parseOver(json, base, s, nullptr, 0);
 }
 
 bool facePresetRoundTripOk(const Settings& s) {

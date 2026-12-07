@@ -88,6 +88,17 @@ int faceSkinIndexForName(const char* name);
 // Next skin, wrapping 0..(count-1); out-of-range input wraps from 0.
 int faceSkinNextIndex(int skin);
 
+// --- (v1.36.0) live mood preview ---
+// "calm|alert|think|talk|sad|happy|surprised|sleepy|angry" -> FaceMood;
+// anything else (incl. NULL) -> -1. Case-sensitive (the CLI lowercases).
+int faceMoodFromName(const char* name);
+// FaceMood -> its name ("?" when out of range).
+const char* faceMoodName(int mood);
+// Pin `p` to `mood` for the `face mood <name>` preview: sets the mood and a
+// representative mouth / gaze so every mood can be inspected on the TFT
+// without waiting for the state machine to reach it. Out-of-range = no-op.
+void faceApplyMoodOverride(FaceParams& p, int mood);
+
 // Per-tier accent colour (ROADMAP-face.md "Per-tier accent colour"):
 //   0 = LOW green · 1 = MEDIUM blue · 2 = HARD amber. Anything else -> LOW
 // (defensive — invalid tier never yields an invalid colour).

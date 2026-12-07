@@ -350,6 +350,8 @@ static lv_color_t kBlushCol = lv_color_make(255, 138, 160);
 // Defaults match the shipped v1.27.1 kawaii look.
 static FacePreset::Settings g_faceSettings = FacePreset::kDefaultSettings;
 static char g_facePresetName[32] = "kawaii";   // current preset name
+// (v1.36.0) `face mood <name>` preview pin; -1 = follow the state machine.
+static int g_faceMoodPin = -1;
 static lv_obj_t*  faceSprite     = NULL;        // the LVGL canvas showing the eyes
 static uint16_t*  faceSpriteBuf  = NULL;        // its pixel buffer (PSRAM)
 static uint32_t   faceSpriteKey  = 0xFFFFFFFFu; // last-painted pose key (forces first paint)
@@ -1893,6 +1895,27 @@ void runFaceCmd(const char* v) {
     Serial.printf("face skin: %s (eyes)\n", faceSkinName(g_faceSkin));
     return;
   }
+  // (v1.36.0) `face mood <calm|alert|think|talk|sad|happy|surprised|sleepy|angry|auto>`
+  // pins a mood on the TFT so a design can be checked without driving the
+  // state machine there. Not persisted: a reboot or `face mood auto` clears it.
+  if (strncmp(v, "mood", 4) == 0 && (v[4] == '\0' || v[4] == ' ')) {
+    char name[16] = {0};
+    const char* a = v + 4;
+    while (*a == ' ') ++a;
+    for (int i = 0; a[i] && i < (int)sizeof(name) - 1; ++i) name[i] = (char)tolower((unsigned char)a[i]);
+    if (!name[0]) {
+      Serial.printf("face mood: %s\n", g_faceMoodPin < 0 ? "auto" : faceMoodName(g_faceMoodPin));
+    } else if (strcmp(name, "auto") == 0) {
+      g_faceMoodPin = -1;
+      Serial.println("face mood: auto (follows the assistant state)");
+    } else {
+      const int m = faceMoodFromName(name);
+      if (m < 0) { Serial.println("face mood: unknown (calm|alert|think|talk|sad|happy|surprised|sleepy|angry|auto)"); return; }
+      g_faceMoodPin = m;
+      Serial.printf("face mood: pinned %s\n", faceMoodName(m));
+    }
+    return;
+  }
   const int skin = faceSkinIndexForName(v);
   if (skin < 0) { logLine("FACE", "unknown skin (try eyes)"); return; }
   faceApplySkin(skin);
@@ -2248,7 +2271,9 @@ void faceCb(lv_timer_t* t) {
   const bool sad = (g_warnUntil != 0);         // AI error banner -> sad face
   // (v1.27.0) delighted "^^" for ~3.5 s after a spoken reply finishes.
   const bool happy = (now < g_faceHappyUntil);
-  const FaceParams p = faceParamsFor(g_sm.state, now, sinceMs, amp, sad, happy);
+  FaceParams p = faceParamsFor(g_sm.state, now, sinceMs, amp, sad, happy);
+  // (v1.36.0) `face mood <name>` pins a mood for live design preview.
+  if (g_faceMoodPin >= 0) faceApplyMoodOverride(p, g_faceMoodPin);
 
   faceEyesUpdate(p);   // the single EYES skin (flat glow discs)
 }
@@ -2339,8 +2364,24 @@ static void facePresetRememberName(const char* name) {
 // ---------------------------------------------------------------------------
 void runFacePresetCmd(const char* v) {
   if (!v || !v[0]) {
-    Serial.println("facepreset: usage: facepreset <list|load|save|current|delete|apply> [name]");
+    Serial.println("facepreset: usage: facepreset <list|load|save|current|delete|apply> [name] | set <json>");
     Serial.printf("  current: %s\n", g_facePresetName);
+    return;
+  }
+
+  // (v1.36.0) `facepreset set <json>` — LIVE tuning from the Face Sprite Studio
+  // ("Send to device"): merge a (partial) preset JSON onto the current look and
+  // apply it immediately. RAM only, so experiments never touch NVS; keep a look
+  // with `facepreset save <name>`.
+  if (strncmp(v, "set ", 4) == 0) {
+    FacePreset::Settings s;
+    if (FacePreset::facePresetMergeJson(v + 4, g_faceSettings, s) == 0) {
+      g_faceSettings = s;
+      applyPresetSettings();
+      Serial.println("facepreset: set OK (live, not saved - 'face facepreset save <name>' to keep)");
+    } else {
+      Serial.printf("facepreset: set FAILED - bad JSON (%u bytes received)\n", (unsigned)strlen(v + 4));
+    }
     return;
   }
 
@@ -2884,6 +2925,9 @@ static void armNetWorker() {
 }
 
 void setup() {
+  // (v1.36.0) room for a whole `face facepreset set {json}` line from the studio
+  // (the default 256-byte RX buffer could drop the tail of a ~700-byte preset).
+  Serial.setRxBufferSize(2048);
   Serial.begin(921600);
   for (int i = 0; i < 20 && !Serial; i++) delay(50);
 

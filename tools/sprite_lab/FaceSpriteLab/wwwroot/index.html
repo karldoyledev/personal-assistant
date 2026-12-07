@@ -94,6 +94,13 @@
           <div style="flex:0 0 auto"><button id="btnPlay" class="primary" onclick="togglePlay()">▶ Play blink</button></div>
           <div style="flex:0 0 auto"><button id="btnSnap" onclick="snapPreview()">📸 Snapshot → Compare</button></div>
         </div>
+        <div class="row" style="margin-top:8px;align-items:center">
+          <div style="flex:0 0 auto"><button class="primary" onclick="pushToDevice()" title="Sends 'face facepreset set {json}' through the serial relay (cmd.in) - no reflash">📡 Send to device</button></div>
+          <div style="flex:0 0 auto"><label><input id="chkAutoPush" type="checkbox"> auto-send on change</label></div>
+          <div style="flex:0 0 auto"><label><input id="chkPinMood" type="checkbox" checked> show this mood on the TFT</label></div>
+          <div style="flex:0 0 auto"><button onclick="releaseMood()" title="face mood auto">↩ Device mood: auto</button></div>
+        </div>
+        <div class="status" id="stPush">Device: run restart_relay.cmd, then Send. Changes are live (RAM) until you type <code>face facepreset save &lt;name&gt;</code>.</div>
         <div class="row" style="margin-top:8px">
           <div>
             <label>Eye openness (0..100) <span class="val" id="vOpen">100</span></label>
@@ -355,6 +362,7 @@ function onMood(v){
   stopPlay(); state.mood = v; $('selMood').value = v;
   document.querySelectorAll('#moods .m').forEach(el=>el.classList.toggle('active', el.dataset.m===v));
   renderCurrent();
+  if($('chkPinMood') && $('chkPinMood').checked) maybeAutoPush();
 }
 function onOpen(v){
   stopPlay(); state.open = +v; $('vOpen').textContent = v; renderCurrent();
@@ -364,9 +372,27 @@ function onSlider(kind){
   const pairs = { iris:['vIris','sIris'], sep:['vSep','sSep'], squash:['vSquash','sSquash'], pupil:['vPupil','sPupil'], glint:['vGlint','sGlint'], mouth:['vMouth','sMouth'], soft:['vSoft','sSoft'], blushOpa:['vBlushOpa','sBlushOpa'], blushSize:['vBlushSize','sBlushSize'], smile:['vSmile','sSmile'], archPeak:['vArchPeak','sArchPeak'], archThick:['vArchThick','sArchThick'], browLift:['vBrowLift','sBrowLift'], browSlant:['vBrowSlant','sBrowSlant'], browThick:['vBrowThick','sBrowThick'], browCurve:['vBrowCurve','sBrowCurve'] };
   if(pairs[kind]) $(pairs[kind][0]).textContent = $(pairs[kind][1]).value;
   if(kind==='mouth'){ state.amp = +$('sMouth').value; }
-  updatePresetActive(); renderCurrent();
+  updatePresetActive(); renderCurrent(); maybeAutoPush();
 }
-function refresh(){ artFromUi(); renderCurrent(); }
+function refresh(){ artFromUi(); renderCurrent(); maybeAutoPush(); }
+
+// ---------------- live push to the ESP32 (v1.36.0) ----------------
+async function pushToDevice(){
+  try{
+    const d = await postJson('/api/push', { art: state.art, mood: state.mood, pinMood: $('chkPinMood').checked });
+    if(!d.ok){ setStatus('stPush', 'push failed: '+d.error, 'err'); return; }
+    setStatus('stPush', `sent ${d.lines.length} line(s) → ${d.cmdPath}` + (d.relayLikely ? '' : '  ⚠ live.log is stale - is serial_relay.py running?'), d.relayLikely ? 'ok' : 'err');
+  }catch(e){ setStatus('stPush','push failed: '+e.message,'err'); }
+}
+async function releaseMood(){
+  try{ await postJson('/api/push/auto', {}); setStatus('stPush','device mood: auto (follows the assistant state)','ok'); }
+  catch(e){ setStatus('stPush','failed: '+e.message,'err'); }
+}
+let pushTimer = null;
+function maybeAutoPush(){
+  if(!$('chkAutoPush') || !$('chkAutoPush').checked) return;
+  clearTimeout(pushTimer); pushTimer = setTimeout(pushToDevice, 400);   // debounce slider drags
+}
 
 // ---------------- blink ----------------
 function stopPlay(){

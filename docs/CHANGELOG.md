@@ -9,6 +9,22 @@
 
 
 
+## 2026-12-07 - feat: live face tuning from the studio, no reflash (v1.36.0)
+
+Source change -> version MINOR **1.35.0 -> 1.36.0** (new serial commands + studio feature).
+
+Context: the Face Sprite Studio and the firmware were disconnected. Every look had to be exported, pasted, rebuilt and flashed before it could be seen on the TFT, which made iterating on the kawaii face slow.
+
+Change:
+- **`src/face_preset.{h,cpp}`** - new pure `facePresetMergeJson(json, base, out)`: a PARTIAL preset JSON overlays the CURRENT settings (missing fields keep their value; `facePresetFromJson` still falls back to `kDefaultSettings`). Both share one parser.
+- **`src/face.{h,cpp}`** - pure `faceMoodFromName` / `faceMoodName` / `faceApplyMoodOverride` for the mood preview pin.
+- **`src/main.cpp`** - `face facepreset set <json>` merges + applies live (RAM only; `face facepreset save <name>` keeps it). `face mood <calm|alert|think|talk|sad|happy|surprised|sleepy|angry|auto>` pins a mood on the TFT. `Serial.setRxBufferSize(2048)` so a whole preset line fits.
+- **Studio** (`tools/sprite_lab/FaceSpriteLab`) - **Send to device** button, **auto-send on change** (400 ms debounce) and **show this mood on the TFT**. New `POST /api/push` appends the commands to repo-root `cmd.in`, which `tools/serial_relay.py` forwards, so the relay stays the one serial owner (AGENTS rule 5).
+- Tests: `test_face` +2 (mood names, override), `test_face_preset` +2 (merge keeps base, alias + malformed input).
+
+Verification: host suites `test_face` (27/27) + `test_face_preset` + `test_face_sprite` pass under g++ with `-fsanitize=address,undefined` in the cloud session. **Not yet done:** `pio run` (the PlatformIO registry was unreachable from the cloud session) and the hardware check.
+
+---
 ## 2026-12-06 - fix: THINK eyes tiny bottom sliver + idle mouth aligned with Think (v1.35.0)
 
 Source change -> version MINOR **1.34.0 -> 1.35.0** (user-visible behaviour change: THINK mood removes a much smaller bottom sliver; idle mouth aligned vertically with Think mouth).

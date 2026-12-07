@@ -233,6 +233,37 @@ void test_skin_next_wraps(void) {
   TEST_ASSERT_EQUAL(FACE_SKIN_EYES, faceSkinNextIndex(99));   // (100)%1 = 0
 }
 
+// (v1.36.0) live mood preview
+void test_mood_names_round_trip(void) {
+  const char* names[] = { "calm","alert","think","talk","sad","happy","surprised","sleepy","angry" };
+  for (int i = 0; i < 9; ++i) {
+    TEST_ASSERT_EQUAL_INT(i, faceMoodFromName(names[i]));
+    TEST_ASSERT_EQUAL_STRING(names[i], faceMoodName(i));
+  }
+  TEST_ASSERT_EQUAL_INT(FACE_ANGRY, faceMoodFromName("angry"));
+  TEST_ASSERT_EQUAL_INT(-1, faceMoodFromName("auto"));
+  TEST_ASSERT_EQUAL_INT(-1, faceMoodFromName(nullptr));
+  TEST_ASSERT_EQUAL_INT(-1, faceMoodFromName(""));
+  TEST_ASSERT_EQUAL_STRING("?", faceMoodName(-1));
+  TEST_ASSERT_EQUAL_STRING("?", faceMoodName(9));
+}
+
+void test_mood_override_pins_mood(void) {
+  FaceParams p = faceParamsFor(ST_IDLE, 1000, 1000, 0, false, false);
+  faceApplyMoodOverride(p, FACE_SURPRISED);
+  TEST_ASSERT_EQUAL_INT(FACE_SURPRISED, p.mood);
+  TEST_ASSERT_EQUAL_INT(45, p.mouthOpenPct);
+  TEST_ASSERT_EQUAL_INT(0, p.gazeDx);
+  faceApplyMoodOverride(p, FACE_TALK);
+  TEST_ASSERT_EQUAL_INT(FACE_TALK, p.mood);
+  TEST_ASSERT_EQUAL_INT(55, p.mouthOpenPct);
+  const FaceParams before = p;
+  faceApplyMoodOverride(p, 99);                 // out of range = no-op
+  faceApplyMoodOverride(p, -1);
+  TEST_ASSERT_EQUAL_INT(before.mood, p.mood);
+  TEST_ASSERT_EQUAL_INT(before.mouthOpenPct, p.mouthOpenPct);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_accent_tiers);
@@ -260,5 +291,7 @@ int main(int, char**) {
   RUN_TEST(test_skin_index_for_name);
   RUN_TEST(test_skin_next_wraps);
   RUN_TEST(test_skin_count);
+  RUN_TEST(test_mood_names_round_trip);
+  RUN_TEST(test_mood_override_pins_mood);
   return UNITY_END();
 }

@@ -153,3 +153,39 @@ FaceParams faceParamsFor(AssistantState s, uint32_t nowMs, uint32_t sinceMs, int
   }
   return p;
 }
+// ---------------------------------------------------------------------------
+// (v1.36.0) live mood preview — `face mood <name>` pins a mood on the board.
+// ---------------------------------------------------------------------------
+namespace {
+const char* const kMoodNames[] = { "calm", "alert", "think", "talk", "sad",
+                                   "happy", "surprised", "sleepy", "angry" };
+const int kMoodCount = (int)(sizeof(kMoodNames) / sizeof(kMoodNames[0]));
+}  // namespace
+
+int faceMoodFromName(const char* name) {
+  if (!name) return -1;
+  for (int i = 0; i < kMoodCount; ++i)
+    if (strcmp(name, kMoodNames[i]) == 0) return i;
+  return -1;
+}
+
+const char* faceMoodName(int mood) {
+  return (mood >= 0 && mood < kMoodCount) ? kMoodNames[mood] : "?";
+}
+
+void faceApplyMoodOverride(FaceParams& p, int mood) {
+  if (mood < 0 || mood >= kMoodCount) return;
+  p.mood = (FaceMood)mood;
+  p.gazeDx = 0;
+  p.gazeDy = 0;
+  switch (p.mood) {
+    case FACE_TALK:      p.mouthOpenPct = 55; break;   // mid-sentence
+    case FACE_SURPRISED: p.mouthOpenPct = 45; break;
+    case FACE_ALERT:     p.mouthOpenPct = 16; break;
+    case FACE_HAPPY:     p.mouthOpenPct = 20; break;
+    case FACE_SLEEPY:    p.mouthOpenPct = 6;  p.gazeDy = 1; break;
+    case FACE_SAD:       p.mouthOpenPct = 8;  p.gazeDy = 2; break;
+    case FACE_THINK:     p.mouthOpenPct = 8;  p.gazeDx = 2; p.gazeDy = -2; break;
+    default:             p.mouthOpenPct = 8 + (p.breathePct / 8); break;
+  }
+}

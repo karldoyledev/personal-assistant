@@ -87,6 +87,12 @@ int facePresetToJson(const Settings& s, char* buf, size_t size);
 int facePresetFromJson(const char* json, Settings& s, char* name_out,
                        size_t name_size);
 
+// (v1.36.0) Live tuning: parse a PARTIAL JSON on top of `base` — every field
+// the JSON leaves out keeps base's value (facePresetFromJson falls back to
+// kDefaultSettings instead). `s` may alias `base`. Returns 0 on success, -1
+// on a parse error (s is then left untouched).
+int facePresetMergeJson(const char* json, const Settings& base, Settings& s);
+
 // Round-trip check: emit then re-parse, compare field-by-field. Useful for
 // verifying the writer / reader stay in sync.
 bool facePresetRoundTripOk(const Settings& s);

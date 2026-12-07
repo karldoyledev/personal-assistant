@@ -102,4 +102,35 @@ public static class Export
         sb.AppendLine($"  70, 35, 20,          // happy  (arc w,h,y)  semi-circle smile");
         return sb.ToString();
     }
+
+    /// <summary>
+    ///  (v1.36.0) The PARTIAL face-preset JSON the firmware merges live with
+    ///  <c>face facepreset set {json}</c> (src/face_preset.cpp keys). Only the
+    ///  knobs the studio owns are sent; everything else on the board (mood
+    ///  timings, per-mood mouth geometry) keeps its current value. One line,
+    ///  invariant culture, well under the 2 KB serial RX buffer.
+    /// </summary>
+    public static string BuildPresetJson(ArtParams a)
+    {
+        var ci = System.Globalization.CultureInfo.InvariantCulture;
+        string F(double v) => v.ToString("0.###", ci);
+        var sb = new StringBuilder("{");
+        sb.Append($"\"eye\":[{a.EyeRim.R},{a.EyeRim.G},{a.EyeRim.B}]");
+        sb.Append($",\"softRim\":{F(a.Soft)}");
+        sb.Append($",\"archPeak\":{F(a.ArchPeak / 100.0)}");
+        sb.Append($",\"archThick\":{F(a.ArchThick / 100.0)}");
+        sb.Append($",\"irisR\":{a.IrisR}");
+        sb.Append($",\"brow\":[{a.BrowLift},{a.BrowSlant},{a.BrowCurve},{a.BrowThick},{(a.BrowEnable ? 1 : 0)}]");
+        sb.Append($",\"mouth\":[{a.MouthCol.R},{a.MouthCol.G},{a.MouthCol.B}]");
+        sb.Append($",\"blush\":[{a.BlushCol.R},{a.BlushCol.G},{a.BlushCol.B},{(a.Blush ? a.BlushOpa : 0)},{a.BlushSize}]");
+        sb.Append('}');
+        return sb.ToString();
+    }
+
+    /// <summary>Studio mood -> firmware <c>face mood</c> name (src/face.cpp kMoodNames).</summary>
+    public static string FirmwareMoodName(Mood m) => m switch
+    {
+        Mood.TalkQuiet or Mood.TalkOpen => "talk",
+        _ => m.ToString().ToLowerInvariant(),
+    };
 }

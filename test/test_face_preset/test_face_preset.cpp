@@ -268,6 +268,32 @@ void test_toJson_noOverflow(void) {
 void setUp(void)  { resetSettings(); }
 void tearDown(void) {}
 
+// (v1.36.0) live tuning: partial JSON merges onto the CURRENT settings
+void test_mergeJson_keepsBaseForMissing(void) {
+  Settings base = kDefaultSettings;
+  base.calmW = 77; base.blinkPeriodMs = 1234; base.irisR = 30;
+  strcpy(base.name, "mine");
+  Settings out = kDefaultSettings;
+  TEST_ASSERT_EQUAL(0, facePresetMergeJson("{\"irisR\":44,\"eye\":[1,2,3]}", base, out));
+  TEST_ASSERT_EQUAL(44, out.irisR);
+  TEST_ASSERT_EQUAL(1, out.eyeR); TEST_ASSERT_EQUAL(3, out.eyeB);
+  TEST_ASSERT_EQUAL(77, out.calmW);              // kept from base, not the default
+  TEST_ASSERT_EQUAL(1234u, out.blinkPeriodMs);
+  TEST_ASSERT_EQUAL_STRING("mine", out.name);
+}
+
+void test_mergeJson_aliasAndMalformed(void) {
+  Settings s = kDefaultSettings;
+  s.calmW = 50;
+  TEST_ASSERT_EQUAL(0, facePresetMergeJson("{\"softRim\":0.5}", s, s));   // s aliases base
+  TEST_ASSERT_EQUAL_FLOAT(0.5f, s.softRim);
+  TEST_ASSERT_EQUAL(50, s.calmW);
+  const Settings before = s;
+  TEST_ASSERT_EQUAL(-1, facePresetMergeJson("{\"irisR\":", s, s));      // truncated line
+  TEST_ASSERT_EQUAL(before.irisR, s.irisR);       // untouched on failure
+  TEST_ASSERT_EQUAL(-1, facePresetMergeJson(nullptr, s, s));
+}
+
 int main(void) {
   UNITY_BEGIN();
   RUN_TEST(test_defaults_kawaii);
@@ -280,6 +306,8 @@ int main(void) {
   RUN_TEST(test_fromJson_malformed);
   RUN_TEST(test_fromJson_unknownKeysIgnored);
   RUN_TEST(test_toJson_noOverflow);
+  RUN_TEST(test_mergeJson_keepsBaseForMissing);
+  RUN_TEST(test_mergeJson_aliasAndMalformed);
   return UNITY_END();
 }
 
