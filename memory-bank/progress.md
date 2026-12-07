@@ -4,7 +4,7 @@
 > **Canonical sources (do NOT duplicate):** [`docs/STATUS.md`](../docs/STATUS.md) (current snapshot) ·
 > [`docs/CHANGELOG.md`](../docs/CHANGELOG.md) (full history). Keep this a **lean pointer**.
 
-## Current snapshot (2026-12-06, v1.29.0)
+## Current snapshot (2026-12-07, v1.36.0)
 - **PROCESS: Face Sprite Studio is now the DECISION SCREEN (no more flash-
   and-loop).** The studio renders the EYES face with **manipulatable
   eyebrows** (new ANGRY mood: inner brows slant down + thick), per-mood brow
