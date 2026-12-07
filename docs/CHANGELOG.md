@@ -9,6 +9,25 @@
 
 
 
+## 2026-12-07 - feat: kawaii face redesign after docs/face_and_mouth.png (v1.38.0)
+
+Source change -> version MINOR **1.37.0 -> 1.38.0** (the whole face looks different).
+
+Context: the user wanted the face to look like the reference `docs/face_and_mouth.png` (git-ignored): flat deep navy (#1B2559), two TALL solid mint ovals (#A6DDD3, ~5:8) set wide near the screen edges about a quarter of the way down, and ONE thick round-capped mint smile (a shallow "U") about 80% down. No pupils, no highlights. They also asked for every mood's proportions to be reviewed toward kawaii.
+
+Change:
+- **Layout:** the eye canvas is now the full 320x240 screen (it was a 240x176 box, too narrow for wide-set eyes). Eyes: half-width 32, centres x=60/260, y=64, calm squash 160 (a 64x102 oval). New preset fields `bg`, `eyeSep`, `eyeCy`, `mouthThick` (JSON `"bg":[r,g,b]`, `"layout":[sep,cy,thick]`).
+- **Colour:** mint eyes + mouth on navy. `render()` clears to the background, and the soft rim blends into it instead of into black.
+- **Mouth:** calm / happy / sad / angry are ONE 10 px round-capped stroke. The new pure `faceMouthArc()` (face.h) turns chord + depth into the circle `lv_arc` needs, and the studio uses the same math. Alert / think / talk / sleepy / surprised are soft pills (bar radius 99 = full pill).
+- **Moods:** alert 168, think 150, talk 160, sad 130 + 60% lid, angry 140 + brows (forced on, tighter so they fit above the high eyes), happy "^^" on ky = irisR, surprised 145, sleepy only the bottom cap (lid cap 22).
+- **Removed from the face:** the LISTEN orbit dots + THINK ring (`FACE_ACCENT_WIDGETS 0`). They overlapped the wide-set eyes.
+- **Fix:** THINK's bottom lid used the top-lid formula, so "2% from the bottom" hid ~98% of the eye (also in the studio). It now rises from the bottom edge.
+- **Studio:** mirrors all of the above on a 320x240 canvas. New sliders for eye height + mouth stroke. New `v1.38 Kawaii` preset; the old look is kept as `v1.27 Kawaii (old cyan)`. The contact sheet shows each mood at its own lid. Fixed the rim-softness slider, whose 8..45 range turned 0.24 into 8 once touched.
+- Screenshots: `docs/screenshots/face-v1.37-before.png`, `face-v1.38-kawaii-after.png` (studio contact sheets).
+
+Verification: host suites `test_face` (29), `test_face_preset` (13), `test_face_sprite` (15) pass under g++ ASan+UBSan. The other standalone suites still pass. **Not yet done:** `pio run` (no PlatformIO registry access from the cloud session) and the hardware check (watch for full-screen repaint speed during the breathing bob). If an older preset was saved as current, run `face facepreset current kawaii` to see the new default.
+
+---
 ## 2026-12-07 - feat: live face tuning from the studio, no reflash (v1.37.0)
 
 Source change -> version MINOR **1.36.0 -> 1.37.0** (new serial commands + studio feature).

@@ -99,6 +99,25 @@ const char* faceMoodName(int mood);
 // without waiting for the state machine to reach it. Out-of-range = no-op.
 void faceApplyMoodOverride(FaceParams& p, int mood);
 
+// --- (v1.38.0) kawaii mouth geometry ---
+// The mouth of docs/face_and_mouth.png is ONE thick round-capped stroke: a
+// shallow "U" (smile) or its flip (frown). faceMouthArc() turns the designer's
+// numbers — chord width, depth (sagitta), top edge, stroke — into the circle
+// an LVGL lv_arc needs, and the studio uses the same math, so both draw the
+// same curve. Depth is clamped to 2..chord/2 (a semicircle at most).
+struct FaceArcGeom {
+  int x, y;         // top-left of the lv_arc object (px)
+  int size;         // lv_arc object width == height (px)
+  int ccx, ccy;     // circle centre (px)
+  int radius;       // radius of the stroke CENTRE line (px)
+  int a0, a1;       // LVGL bg angles, clockwise from 3 o'clock (deg)
+};
+//   cx    — horizontal centre of the mouth
+//   topY  — y of the mouth's top edge (smile: the two tips; frown: the crown)
+//   chord — tip-to-tip width; depth — how far the curve dips (or rises)
+//   thick — stroke width; frown — false = smile "U", true = frown
+FaceArcGeom faceMouthArc(int cx, int topY, int chord, int depth, int thick, bool frown);
+
 // Per-tier accent colour (ROADMAP-face.md "Per-tier accent colour"):
 //   0 = LOW green · 1 = MEDIUM blue · 2 = HARD amber. Anything else -> LOW
 // (defensive — invalid tier never yields an invalid colour).

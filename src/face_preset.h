@@ -69,6 +69,15 @@ struct Settings {
   // --- modulation scales ---
   int breathSmileScale;   // 18  (calm / happy width grows with breath)
   int talkAmpScale;       // 30  (talk height grows with playback amplitude)
+
+  // --- (v1.38.0) kawaii layout after docs/face_and_mouth.png ---
+  // calm / happy / sad mouths are now ONE round-capped stroke: [w,h,y] =
+  // chord width, depth (sagitta), top edge offset from FACE_CY (see
+  // faceMouthArc in face.h). A bar radius >= 99 means a full pill/circle.
+  uint8_t bgR, bgG, bgB;  // screen background (27, 37, 89) — deep navy
+  int     eyeSep;         // px between the two eye centres (200)
+  int     eyeCy;          // eye centre y on the 320x240 screen (64)
+  int     mouthThick;     // smile / frown stroke width px (10)
 };
 
 // Built-in defaults — the shipped v1.27.1 kawaii look.

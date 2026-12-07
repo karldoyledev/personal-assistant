@@ -76,6 +76,9 @@ struct Design {
   int     browCurve;          // -100..100, + = arch up at middle (12)
   int     browThick;          // brow line thickness px (6)
   bool    browEnable;         // false = no eyebrows (true)
+  // (v1.38.0) screen background behind the eyes (deep navy, face_and_mouth.png).
+  // render() clears to it and the soft eye rim fades into it.
+  uint8_t bgR = 27, bgG = 37, bgB = 89;
 };
 void setDesign(const Design& d);
 const Design& design();

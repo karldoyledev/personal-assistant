@@ -30,7 +30,7 @@ void tearDown(void) {}
 void test_pose_calm_round(void) {
   FaceSprite::Params g = FaceSprite::poseFor(mk(FACE_CALM, 100, 0, 0, 8), 10, 20, 50, 20, 16);
   TEST_ASSERT_EQUAL_INT(100, g.openPct);
-  TEST_ASSERT_EQUAL_INT(120, g.squash);   // (v1.29.0) elongated oval like docs/face.png
+  TEST_ASSERT_EQUAL_INT(160, g.squash);   // (v1.38.0) tall kawaii oval, docs/face_and_mouth.png
   TEST_ASSERT_EQUAL_INT(38,  g.pupilPct);
   TEST_ASSERT_EQUAL_INT(0,   g.eyeStyle);   // (v1.27.0) flat discs by default
   TEST_ASSERT_EQUAL_INT(10,  g.cxL);
@@ -39,7 +39,7 @@ void test_pose_calm_round(void) {
 
 void test_pose_alert_wide_big_pupil(void) {
   FaceSprite::Params g = FaceSprite::poseFor(mk(FACE_ALERT, 100, 3, 3, 16), 10, 20, 50, 20, 16);
-  TEST_ASSERT_EQUAL_INT(125, g.squash);       // tall / wide
+  TEST_ASSERT_EQUAL_INT(168, g.squash);       // a touch taller than calm
   TEST_ASSERT_EQUAL_INT(50,  g.pupilPct);     // big pupil
   TEST_ASSERT_EQUAL_INT(0,   g.gazeX);        // centred while listening
   TEST_ASSERT_EQUAL_INT(0,   g.gazeY);
@@ -47,7 +47,7 @@ void test_pose_alert_wide_big_pupil(void) {
 
 void test_pose_think_squints(void) {
   FaceSprite::Params g = FaceSprite::poseFor(mk(FACE_THINK, 100, 2, -2, 8), 10, 20, 50, 20, 16);
-  TEST_ASSERT_EQUAL_INT(98, g.squash);
+  TEST_ASSERT_EQUAL_INT(150, g.squash);
   TEST_ASSERT_EQUAL_INT(98, g.openPct);       // tiny sliver covered (2%)
   TEST_ASSERT_EQUAL_INT(1, g.lidDir);         // cover from the BOTTOM (thinking)
   TEST_ASSERT(g.gazeX > 0 && g.gazeY < 0);    // looks up-right
@@ -63,7 +63,7 @@ void test_pose_talk_opens_with_amp(void) {
 
 void test_pose_sad_droops(void) {
   FaceSprite::Params g = FaceSprite::poseFor(mk(FACE_SAD, 100, 0, 2, 8), 10, 20, 50, 20, 16);
-  TEST_ASSERT_EQUAL_INT(70, g.squash);
+  TEST_ASSERT_EQUAL_INT(130, g.squash);
   TEST_ASSERT(g.openPct < 100);               // heavy lids
   TEST_ASSERT(g.gazeY > 0);                   // pupil droops down
 }
@@ -80,7 +80,7 @@ void test_pose_gaze_clamped_inside_iris(void) {
 void test_pose_happy_uses_arch(void) {
   FaceSprite::Params g = FaceSprite::poseFor(mk(FACE_HAPPY, 100, 2, -2, 20), 10, 20, 50, 20, 16);
   TEST_ASSERT_EQUAL_INT(1,   g.eyeStyle);     // closed "^^" arch
-  TEST_ASSERT_EQUAL_INT(45,  g.squash);       // short, cute
+  TEST_ASSERT_EQUAL_INT(100, g.squash);       // ky = irisR: chunky "^^"
   TEST_ASSERT_EQUAL_INT(0,   g.gazeX);        // centred
   TEST_ASSERT_EQUAL_INT(0,   g.gazeY);
 }
@@ -95,7 +95,7 @@ void test_pose_angry_brows(void) {
 
 void test_pose_surprised_wide_and_centred(void) {
   FaceSprite::Params g = FaceSprite::poseFor(mk(FACE_SURPRISED, 100, 3, 3, 45), 10, 20, 50, 20, 16);
-  TEST_ASSERT_EQUAL_INT(128, g.squash);       // extra wide / tall
+  TEST_ASSERT_EQUAL_INT(145, g.squash);       // rounder than calm
   TEST_ASSERT_EQUAL_INT(100, g.openPct);      // fully open
   TEST_ASSERT_EQUAL_INT(0,   g.gazeX);        // a big stare, centred
   TEST_ASSERT_EQUAL_INT(0,   g.gazeY);
@@ -104,8 +104,8 @@ void test_pose_surprised_wide_and_centred(void) {
 
 void test_pose_sleepy_heavy_lids(void) {
   FaceSprite::Params g = FaceSprite::poseFor(mk(FACE_SLEEPY, 100, 0, 1, 6), 10, 20, 50, 20, 16);
-  TEST_ASSERT(g.openPct <= 32);               // heavy drooping lids
-  TEST_ASSERT_EQUAL_INT(96, g.squash);
+  TEST_ASSERT(g.openPct <= 22);               // only the bottom cap shows
+  TEST_ASSERT_EQUAL_INT(150, g.squash);
   TEST_ASSERT(g.gazeY >= 0);                  // lids droop down
 }
 
@@ -146,6 +146,17 @@ void test_render_does_not_overflow(void) {
   delete[] mem;
 }
 
+// The render tests below check the painter MECHANICS against the legacy
+// cyan-on-black design (exact values they were written for); the v1.38.0
+// navy/mint default has its own test.
+static void useLegacyDesign(void) {
+  FaceSprite::Design d = FaceSprite::design();
+  d.eyeR = 44; d.eyeG = 236; d.eyeB = 250;
+  d.softRim = 0.24f; d.archPeak = 0.80f; d.archThick = 0.55f;
+  d.bgR = 0; d.bgG = 0; d.bgB = 0;
+  FaceSprite::setDesign(d);
+}
+
 // Decode an RGB565 little-endian pixel (LV_COLOR_DEPTH 16, no byte swap).
 static void px565(uint16_t v, int& r, int& g, int& b) {
   r = (v >> 11) & 0x1F;   r <<= 3;
@@ -154,6 +165,7 @@ static void px565(uint16_t v, int& r, int& g, int& b) {
 }
 
 void test_render_flat_discs_no_pupil(void) {
+  useLegacyDesign();
   const int W = 80, H = 70;
   uint16_t* buf = new uint16_t[W * H];
 
@@ -203,6 +215,7 @@ void test_render_flat_discs_no_pupil(void) {
 // (v1.27.0) the HAPPY "^^" arch: a thick upward-curving slit at the top of
 // the socket — lit cyan on the arch, black below it (a *closed* eye cheer).
 void test_render_happy_arch(void) {
+  useLegacyDesign();
   const int W = 80, H = 70;
   uint16_t* buf = new uint16_t[W * H];
 
@@ -235,6 +248,49 @@ void test_render_happy_arch(void) {
   delete[] buf;
 }
 
+// (v1.38.0) the kawaii default: mint eye on a deep-navy background, and the
+// soft rim blends INTO the navy (not to black).
+void test_render_kawaii_navy_mint(void) {
+  FaceSprite::Design d = FaceSprite::design();
+  d.eyeR = 166; d.eyeG = 221; d.eyeB = 211;
+  d.bgR = 27;   d.bgG = 37;   d.bgB = 89;
+  d.softRim = 0.10f;
+  FaceSprite::setDesign(d);
+  const int W = 80, H = 70;
+  uint16_t* buf = new uint16_t[W * H];
+  FaceSprite::Params pose = FaceSprite::poseFor(mk(FACE_CALM, 100, 0, 0, 8), 20, 35, 60, 35, 14);
+  FaceSprite::render(buf, W, H, pose);
+  int r, g, b;
+  px565(buf[35 * W + 20], r, g, b);                   // eye centre -> mint
+  TEST_ASSERT(r > 150 && g > 205 && b > 195);
+  px565(buf[35 * W + 40], r, g, b);                   // between the eyes -> navy
+  TEST_ASSERT(r < 40 && g < 48 && b > 80 && b < 100);
+  // ky = 14*160/100 = 22: the eye is tall — lit 18 px above the centre,
+  // navy 18 px to the side (half-width is only 14).
+  px565(buf[(35 - 18) * W + 20], r, g, b);
+  TEST_ASSERT(g > 200);
+  px565(buf[35 * W + 20 + 18], r, g, b);
+  TEST_ASSERT(g < 48);
+  delete[] buf;
+}
+
+// (v1.38.0 fix) THINK's bottom lid covers only a small strip at the BOTTOM:
+// the eye centre and top stay lit (it used to hide ~98% of the eye).
+void test_render_think_bottom_lid(void) {
+  useLegacyDesign();
+  const int W = 80, H = 70;
+  uint16_t* buf = new uint16_t[W * H];
+  FaceSprite::Params pose = FaceSprite::poseFor(mk(FACE_THINK, 100, 2, -2, 8), 20, 35, 60, 35, 14);
+  pose.openPct = 80;                                   // 20% from the bottom, easy to probe
+  FaceSprite::render(buf, W, H, pose);
+  const int ky = 14 * pose.squash / 100;              // 21
+  int r, g, b;
+  px565(buf[35 * W + 20], r, g, b);            TEST_ASSERT(b > 200);   // centre lit
+  px565(buf[(35 - ky + 4) * W + 20], r, g, b); TEST_ASSERT(b > 200);   // near the top lit
+  TEST_ASSERT_EQUAL_UINT16(0, buf[(35 + ky - 3) * W + 20]);            // bottom strip covered
+  delete[] buf;
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_pose_calm_round);
@@ -250,5 +306,7 @@ int main(int, char**) {
   RUN_TEST(test_render_does_not_overflow);
   RUN_TEST(test_render_flat_discs_no_pupil);
   RUN_TEST(test_render_happy_arch);
+  RUN_TEST(test_render_kawaii_navy_mint);
+  RUN_TEST(test_render_think_bottom_lid);
   return UNITY_END();
 }

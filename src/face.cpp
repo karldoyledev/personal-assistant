@@ -1,5 +1,6 @@
 #include "face.h"
 #include <cstring>
+#include <cmath>
 
 // Timing defaults (runtime-overridable by a loaded face preset).
 namespace Face {
@@ -188,4 +189,30 @@ void faceApplyMoodOverride(FaceParams& p, int mood) {
     case FACE_THINK:     p.mouthOpenPct = 8;  p.gazeDx = 2; p.gazeDy = -2; break;
     default:             p.mouthOpenPct = 8 + (p.breathePct / 8); break;
   }
+}
+
+// ---------------------------------------------------------------------------
+// (v1.38.0) kawaii mouth: chord + depth -> circle arc for lv_arc.
+// ---------------------------------------------------------------------------
+FaceArcGeom faceMouthArc(int cx, int topY, int chord, int depth, int thick, bool frown) {
+  if (chord < 4) chord = 4;
+  if (thick < 1) thick = 1;
+  if (depth < 2) depth = 2;
+  if (depth > chord / 2) depth = chord / 2;
+  const double half = chord / 2.0;
+  const double R = (half * half + (double)depth * depth) / (2.0 * depth);
+  double s = half / R;
+  if (s > 1.0) s = 1.0;
+  const int theta = (int)lround(asin(s) * 180.0 / 3.14159265358979323846);
+
+  FaceArcGeom g;
+  g.radius = (int)lround(R);
+  g.size = 2 * g.radius + thick;              // lv_arc strokes INSIDE its box
+  g.ccx = cx;
+  g.ccy = frown ? topY + g.radius : topY + depth - g.radius;
+  g.x = g.ccx - g.size / 2;
+  g.y = g.ccy - g.size / 2;
+  g.a0 = frown ? 270 - theta : 90 - theta;   // 90 = bottom, 270 = top
+  g.a1 = frown ? 270 + theta : 90 + theta;
+  return g;
 }

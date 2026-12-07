@@ -9,8 +9,10 @@ namespace FaceSpriteLab.Art;
 /// </summary>
 public static class FaceRenderer
 {
-    public const int W = 240;   // FACE_CANVAS_W
-    public const int H = 176;   // FACE_CANVAS_H
+    // (v1.38.0) the firmware canvas is the FULL screen now (canvas px == screen px).
+    public const int W = 320;   // FACE_CANVAS_W
+    public const int H = 240;   // FACE_CANVAS_H
+    public const int FaceCx = 160, FaceCy = 120;   // src/main.cpp FACE_CX / FACE_CY
 
     static int Clamp(int v, int lo, int hi) => v < lo ? lo : (v > hi ? hi : v);
 
@@ -58,9 +60,11 @@ public static class FaceRenderer
         var (pR, pG, pB) = (a.PupilCol.R, a.PupilCol.G, a.PupilCol.B);
 
         float coveredFrom = (100 - pose.OpenPct) / 100f;
-        float lidY = cy - ky + 2f * ky * coveredFrom;
         bool happyArch = pose.EyeStyle == 1;      // v1.27.0 HAPPY "^^"
         bool lidFromBottom = pose.LidDir == 1;    // v1.33.0: cover from bottom (thinking)
+        // (v1.38.0 fix) a bottom lid rises from the bottom edge (mirror of drawEye).
+        float lidY = lidFromBottom ? cy + ky - 2f * ky * coveredFrom
+                                   : cy - ky + 2f * ky * coveredFrom;
 
         for (int py = y0; py <= y1; py++)
         {
@@ -123,10 +127,12 @@ public static class FaceRenderer
                     if (glCov > 0) Blend(ref r, ref g2, ref b, a.GlintCol, glCov);
                 }
 
+                // (v1.38.0) the soft rim fades INTO the background (navy), not black.
+                var bgc = a.Background;
                 int i = row + px0 * 4;
-                px[i]     = (byte)Math.Clamp((int)(r  * covIris), 0, 255);
-                px[i + 1] = (byte)Math.Clamp((int)(g2 * covIris), 0, 255);
-                px[i + 2] = (byte)Math.Clamp((int)(b  * covIris), 0, 255);
+                px[i]     = (byte)Math.Clamp((int)(bgc.R + (r  - bgc.R) * covIris), 0, 255);
+                px[i + 1] = (byte)Math.Clamp((int)(bgc.G + (g2 - bgc.G) * covIris), 0, 255);
+                px[i + 2] = (byte)Math.Clamp((int)(bgc.B + (b  - bgc.B) * covIris), 0, 255);
                 px[i + 3] = 255;
             }
         }
@@ -159,90 +165,117 @@ public static class FaceRenderer
         }
     }
 
-    /// <summary>The two eye centres for the current irisR / eyeSep.</summary>
+    /// <summary>The two eye centres for the current irisR / eyeSep
+    /// (src/main.cpp faceEyesUpdate: FACE_CX -/+ eyeSep/2).</summary>
     static (int L, int R) EyeCentres(ArtParams a)
     {
-        int midX = W / 2;
         int sep = Math.Clamp(a.EyeSep, 40, W - 2 * a.IrisR - 8);
-        return (midX - sep / 2, midX + sep / 2);
+        return (FaceCx - sep / 2, FaceCx + sep / 2);
     }
 
-    /// <summary>Draws the per-mood mouth — mirrors main.cpp faceMoodCommon (v1.27.0):
-    /// CALM small smile arc · HAPPY big smile · SURPRISED round "o" · ALERT/THINK/TALK
-    /// flat bars · SLEEPY thin line · SAD frown arc. Positions are the firmware's
-    /// screen coordinates translated into the 240x176 canvas (screen minus 40,32).</summary>
+    /// <summary>
+    ///  (v1.38.0) Mirror of src/face.cpp faceMouthArc(): chord + depth +
+    ///  top edge -> the circle an lv_arc draws (stroke centre radius, centre,
+    ///  start/end angles clockwise from 3 o'clock). Same integer rounding.
+    /// </summary>
+    public static (int Ccx, int Ccy, int Radius, int A0, int A1) MouthArc(
+        int cx, int topY, int chord, int depth, int thick, bool frown)
+    {
+        if (chord < 4) chord = 4;
+        if (depth < 2) depth = 2;
+        if (depth > chord / 2) depth = chord / 2;
+        double half = chord / 2.0;
+        double R = (half * half + (double)depth * depth) / (2.0 * depth);
+        double sn = Math.Min(1.0, half / R);
+        int theta = (int)Math.Round(Math.Asin(sn) * 180.0 / Math.PI, MidpointRounding.AwayFromZero);
+        int radius = (int)Math.Round(R, MidpointRounding.AwayFromZero);
+        int ccy = frown ? topY + radius : topY + depth - radius;
+        return frown ? (cx, ccy, radius, 270 - theta, 270 + theta)
+                     : (cx, ccy, radius, 90 - theta, 90 + theta);
+    }
+
+    // Per-mood mouth table — mirrors src/face_preset.cpp kDefaultSettings
+    // (v1.38.0). Stroke moods: (chord, depth, top-offset-from-FACE_CY);
+    // pill moods: (w, h, y-offset) drawn as a full-radius pill.
+    static readonly (int W, int H, int Y) CalmM = (104, 22, 62), HappyM = (112, 34, 56), SadM = (80, 18, 66);
+    static readonly (int W, int H, int Y) SurpM = (26, 26, 62), AlertM = (40, 12, 68), ThinkM = (36, 10, 70),
+                                          SleepyM = (30, 8, 72);
+    const int TalkW = 46, TalkHBase = 12, TalkY = 64, TalkHAmp = 36;
+
+    static void Plot(byte[] px, int x, int y, ArtColor c, float cov)
+    {
+        if (x < 0 || x >= W || y < 0 || y >= H || cov <= 0) return;
+        if (cov > 1) cov = 1;
+        int i = (y * W + x) * 4;
+        px[i]     = (byte)(px[i]     + (c.R - px[i])     * cov);
+        px[i + 1] = (byte)(px[i + 1] + (c.G - px[i + 1]) * cov);
+        px[i + 2] = (byte)(px[i + 2] + (c.B - px[i + 2]) * cov);
+        px[i + 3] = 255;
+    }
+
+    /// <summary>Draws the per-mood mouth — mirrors main.cpp faceMoodCommon (v1.38.0):
+    /// CALM / HAPPY = one thick round-capped "U" stroke · SAD / ANGRY = the same
+    /// stroke flipped · SURPRISED round "o" · ALERT / THINK / TALK / SLEEPY = pills.</summary>
     static void DrawMouth(byte[] px, ArtParams a, Mood mood, int mouthOpen)
     {
-        int midX = W / 2;
-        void Bar(int mw, int mh, int top)   // flat rounded bar
+        var col = a.MouthCol;
+        float scale = a.SmileScale / 100f;
+
+        void Pill(int mw, int mh, int top)   // rounded rect, radius = min(w,h)/2 (LV_RADIUS_CIRCLE)
         {
-            mh = Math.Clamp(mh, 1, H - top - 2);
-            int x0 = Clamp(midX - mw / 2, 0, W - 1), x1 = Clamp(midX + mw / 2, 0, W - 1);
-            int y0 = Clamp(top, 0, H - 1), y1 = Clamp(top + mh, 0, H - 1);
-            for (int y = y0; y <= y1; y++)
-            {
-                int row = y * W * 4;
-                for (int x = x0; x <= x1; x++)
+            float r = Math.Min(mw, mh) / 2f;
+            float x0 = FaceCx - mw / 2, y0 = top;
+            float x1 = x0 + mw, y1 = y0 + mh;
+            for (int y = (int)y0 - 1; y <= (int)y1 + 1; y++)
+                for (int x = (int)x0 - 1; x <= (int)x1 + 1; x++)
                 {
-                    int i = row + x * 4;
-                    px[i] = a.MouthCol.R; px[i + 1] = a.MouthCol.G;
-                    px[i + 2] = a.MouthCol.B; px[i + 3] = 255;
-                }
-            }
-        }
-        void Cir(int d, int top)            // filled circle "o" (SURPRISED)
-        {
-            int r = d / 2;
-            int cyy = top + r;
-            for (int y = top; y <= top + d; y++)
-                for (int x = midX - r; x <= midX + r; x++)
-                {
-                    float dx = x - midX, dy = y - cyy;
-                    if (dx * dx + dy * dy > (r - 0.5f) * (r - 0.5f)) continue;
-                    if (x < 0 || x >= W || y < 0 || y >= H) continue;
-                    int i = (y * W + x) * 4;
-                    px[i] = a.MouthCol.R; px[i + 1] = a.MouthCol.G;
-                    px[i + 2] = a.MouthCol.B; px[i + 3] = 255;
+                    float qx = Math.Clamp(x + 0.5f, x0 + r, x1 - r);
+                    float qy = Math.Clamp(y + 0.5f, y0 + r, y1 - r);
+                    float d = MathF.Sqrt((x + 0.5f - qx) * (x + 0.5f - qx) + (y + 0.5f - qy) * (y + 0.5f - qy));
+                    Plot(px, x, y, col, r - d + 0.5f);
                 }
         }
-        void Arc(int w, int boxH, int top, bool frown, int thick)  // smile/frown curve — true semi-circle, uniform stroke thickness
+
+        void Stroke(int chord, int depth, int top, bool frown)  // round-capped arc stroke
         {
-            float scale = a.SmileScale / 100f;
-            int wt = (int)(w * scale);
-            int radius = Math.Max(3, wt / 2);          // semi-circle: height == radius == width/2
-            int hh = radius;
-            int thick2 = Math.Max(1, thick);
-            for (int x = midX - radius; x <= midX + radius; x++)
-            {
-                if (x < 0 || x >= W) continue;
-                float t = (float)(x - midX) / (float)radius;   // -1..1
-                float drop = MathF.Sqrt(Math.Max(0f, 1f - t * t)) * (float)hh;  // circular arc
-                int yc = top + (int)(frown ? -drop : drop);
-                for (int k = 0; k < thick2 && yc + k < H; k++)
+            chord = (int)(chord * scale);
+            var (ccx, ccy, rad, a0, a1) = MouthArc(FaceCx, top, chord, depth, a.MouthThick, frown);
+            float half = Math.Max(1, a.MouthThick) / 2f;
+            double r0 = a0 * Math.PI / 180, r1 = a1 * Math.PI / 180;
+            var e0 = (ccx + rad * Math.Cos(r0), ccy + rad * Math.Sin(r0));
+            var e1 = (ccx + rad * Math.Cos(r1), ccy + rad * Math.Sin(r1));
+            int bx0 = (int)(Math.Min(e0.Item1, e1.Item1) - half - 2), bx1 = (int)(Math.Max(e0.Item1, e1.Item1) + half + 2);
+            int by0 = frown ? (int)(ccy - rad - half - 2) : (int)(Math.Min(e0.Item2, e1.Item2) - half - 2);
+            int by1 = frown ? (int)(Math.Max(e0.Item2, e1.Item2) + half + 2) : (int)(ccy + rad + half + 2);
+            for (int y = by0; y <= by1; y++)
+                for (int x = bx0; x <= bx1; x++)
                 {
-                    int y = yc + k;
-                    if (y < 0 || y >= H) continue;
-                    int i = (y * W + x) * 4;
-                    px[i] = a.MouthCol.R; px[i + 1] = a.MouthCol.G;
-                    px[i + 2] = a.MouthCol.B; px[i + 3] = 255;
+                    double dx = x + 0.5 - ccx, dy = y + 0.5 - ccy;
+                    double ang = Math.Atan2(dy, dx) * 180 / Math.PI; if (ang < 0) ang += 360;
+                    double dist;
+                    if (ang >= a0 && ang <= a1) dist = Math.Abs(Math.Sqrt(dx * dx + dy * dy) - rad);
+                    else
+                    {
+                        double d0 = Math.Sqrt((x + 0.5 - e0.Item1) * (x + 0.5 - e0.Item1) + (y + 0.5 - e0.Item2) * (y + 0.5 - e0.Item2));
+                        double d1 = Math.Sqrt((x + 0.5 - e1.Item1) * (x + 0.5 - e1.Item1) + (y + 0.5 - e1.Item2) * (y + 0.5 - e1.Item2));
+                        dist = Math.Min(d0, d1);           // round caps
+                    }
+                    Plot(px, x, y, col, (float)(half - dist + 0.5));
                 }
-            }
         }
 
         switch (mood)
         {
-            // canvas y = (FACE_CY + screenOffset) - 32 = H/2 + screenOffset  (H/2 == FACE_CY-32)
-            case Mood.Calm:      Arc(38, 20, H / 2 + 40, frown: false, thick: 3); break; // smaller, cuter semi-circle smile (same y as Think)
-            case Mood.Happy:     Arc(54, 28, H / 2 + 22, frown: false, thick: 5); break; // smaller delighted semi-circle smile
-            case Mood.Alert:     Bar(44, 12, H / 2 + 36); break;
-            case Mood.Surprised: Cir(22, H / 2 + 34); break;
-            case Mood.Think:     Bar(38, 6, H / 2 + 40); break;
+            case Mood.Calm:      Stroke(CalmM.W, CalmM.H, FaceCy + CalmM.Y, false); break;
+            case Mood.Happy:     Stroke(HappyM.W, HappyM.H, FaceCy + HappyM.Y, false); break;
+            case Mood.Alert:     Pill(AlertM.W, AlertM.H, FaceCy + AlertM.Y); break;
+            case Mood.Surprised: Pill((int)(SurpM.W * scale), (int)(SurpM.H * scale), FaceCy + SurpM.Y); break;
+            case Mood.Think:     Pill(ThinkM.W, ThinkM.H, FaceCy + ThinkM.Y); break;
             case Mood.TalkQuiet:
-            case Mood.TalkOpen:  Bar(48, Math.Max(6, 6 + mouthOpen * 30 / 100), H / 2 + 40); break;
-            case Mood.Sleepy:    Bar(30, 4, H / 2 + 42); break;
-            case Mood.Sad:       Arc(64, 64, H / 2 + 38, frown: true, thick: 7); break;  // SAD frown — same y as Calm smile
-            case Mood.Angry:     Arc(64, 64, H / 2 + 38, frown: true, thick: 7); break;  // Angry frown — same y as Calm smile
-            default:             Arc(64, 64, H / 2 + 38, frown: true, thick: 7); break;  // fallback frown — same y as Calm smile
+            case Mood.TalkOpen:  Pill(TalkW, TalkHBase + mouthOpen * TalkHAmp / 100, FaceCy + TalkY); break;
+            case Mood.Sleepy:    Pill(SleepyM.W, SleepyM.H, FaceCy + SleepyM.Y); break;
+            case Mood.Angry:     Stroke(SadM.W * 3 / 4, SadM.H, FaceCy + SadM.Y, true); break;
+            default:             Stroke(SadM.W, SadM.H, FaceCy + SadM.Y, true); break;   // SAD
         }
     }
 
@@ -258,7 +291,7 @@ public static class FaceRenderer
         bool show = a.Blush && (mood is Mood.Calm or Mood.Happy or Mood.Surprised or Mood.Alert);
         if (!show) return;
         var (cxL, cxR) = EyeCentres(a);
-        int cy = H / 2;
+        int cy = a.EyeY;
         int off = (int)(a.IrisR * 0.61f);
         int by  = cy + (int)(a.IrisR * 1.17f);
         int rad = Math.Max(2, a.BlushSize / 2);
@@ -301,15 +334,15 @@ public static class FaceRenderer
         pose.OpenPct = Math.Clamp(openPct, 0, 100);
         var px = NewCanvas(a.Background);
         var (cxL, cxR) = EyeCentres(a);
-        DrawEye(px, a, cxL, H / 2, 0, pose); // left eye
-        DrawEye(px, a, cxR, H / 2, 1, pose); // right eye
+        DrawEye(px, a, cxL, a.EyeY, 0, pose); // left eye
+        DrawEye(px, a, cxR, a.EyeY, 1, pose); // right eye
         DrawBlush(px, a, mood);
         if (a.MouthBar) DrawMouth(px, a, mood, mouthOpen ?? pose.OpenPct);
         return px;
     }
 
     /// <summary>
-    ///  All nine moods as one 3×3 contact-sheet RGBA (720×528).
+    ///  All nine moods as one 3×3 contact-sheet RGBA (960×720).
     /// </summary>
     public static byte[] RenderContact(ArtParams a, out int cw, out int ch)
     {
@@ -317,7 +350,8 @@ public static class FaceRenderer
         var sheet = new byte[cw * ch * 4];
         for (int i = 0; i < ArtPose.Moods.Length; i++)
         {
-            var frame = RenderFrame(a, ArtPose.Moods[i], 100);
+            // each mood at its OWN lid (sleepy / sad / talk) — was forced to 100
+            var frame = RenderFrame(a, ArtPose.Moods[i], a.PoseFor(ArtPose.Moods[i]).OpenPct);
             int col = i % 3, row = i / 3;
             for (int y = 0; y < H; y++)
                 Buffer.BlockCopy(frame, y * W * 4,

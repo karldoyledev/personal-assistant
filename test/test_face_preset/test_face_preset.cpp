@@ -19,18 +19,25 @@ static void resetSettings(void) {
 
 void test_defaults_kawaii(void) {
   TEST_ASSERT_EQUAL_STRING("kawaii", FacePreset::kDefaultSettings.name);
-  TEST_ASSERT_EQUAL(44,  FacePreset::kDefaultSettings.eyeR);
-  TEST_ASSERT_EQUAL(236, FacePreset::kDefaultSettings.eyeG);
-  TEST_ASSERT_EQUAL(250, FacePreset::kDefaultSettings.eyeB);
-  TEST_ASSERT_EQUAL_FLOAT(0.24f, FacePreset::kDefaultSettings.softRim);
+  // (v1.38.0) kawaii redesign after docs/face_and_mouth.png
+  TEST_ASSERT_EQUAL(166, FacePreset::kDefaultSettings.eyeR);   // mint
+  TEST_ASSERT_EQUAL(221, FacePreset::kDefaultSettings.eyeG);
+  TEST_ASSERT_EQUAL(211, FacePreset::kDefaultSettings.eyeB);
+  TEST_ASSERT_EQUAL_FLOAT(0.10f, FacePreset::kDefaultSettings.softRim);
   TEST_ASSERT_EQUAL(0,   FacePreset::kDefaultSettings.eyeStyle);
-  TEST_ASSERT_EQUAL_FLOAT(0.80f, FacePreset::kDefaultSettings.archPeak);
-  TEST_ASSERT_EQUAL_FLOAT(0.55f, FacePreset::kDefaultSettings.archThick);
-  TEST_ASSERT_EQUAL(36,  FacePreset::kDefaultSettings.irisR);
+  TEST_ASSERT_EQUAL_FLOAT(0.70f, FacePreset::kDefaultSettings.archPeak);
+  TEST_ASSERT_EQUAL_FLOAT(0.42f, FacePreset::kDefaultSettings.archThick);
+  TEST_ASSERT_EQUAL(32,  FacePreset::kDefaultSettings.irisR);
+  TEST_ASSERT_EQUAL(27,  FacePreset::kDefaultSettings.bgR);    // navy
+  TEST_ASSERT_EQUAL(37,  FacePreset::kDefaultSettings.bgG);
+  TEST_ASSERT_EQUAL(89,  FacePreset::kDefaultSettings.bgB);
+  TEST_ASSERT_EQUAL(200, FacePreset::kDefaultSettings.eyeSep);
+  TEST_ASSERT_EQUAL(64,  FacePreset::kDefaultSettings.eyeCy);
+  TEST_ASSERT_EQUAL(10,  FacePreset::kDefaultSettings.mouthThick);
 
-  TEST_ASSERT_EQUAL(44,  FacePreset::kDefaultSettings.mouthR);
-  TEST_ASSERT_EQUAL(236, FacePreset::kDefaultSettings.mouthG);
-  TEST_ASSERT_EQUAL(250, FacePreset::kDefaultSettings.mouthB);
+  TEST_ASSERT_EQUAL(166, FacePreset::kDefaultSettings.mouthR);
+  TEST_ASSERT_EQUAL(221, FacePreset::kDefaultSettings.mouthG);
+  TEST_ASSERT_EQUAL(211, FacePreset::kDefaultSettings.mouthB);
   TEST_ASSERT_EQUAL(255, FacePreset::kDefaultSettings.blushR);
   TEST_ASSERT_EQUAL(138, FacePreset::kDefaultSettings.blushG);
   TEST_ASSERT_EQUAL(160, FacePreset::kDefaultSettings.blushB);
@@ -45,16 +52,16 @@ void test_defaults_kawaii(void) {
   TEST_ASSERT_EQUAL(2800u, FacePreset::kDefaultSettings.blinkPeriodMs);
   TEST_ASSERT_EQUAL(180u,  FacePreset::kDefaultSettings.blinkClosedMs);
 
-  TEST_ASSERT_EQUAL(38, FacePreset::kDefaultSettings.calmW);   // v1.30.0 smaller cuter semi-circle smile
-  TEST_ASSERT_EQUAL(20, FacePreset::kDefaultSettings.calmH);
-  TEST_ASSERT_EQUAL(40, FacePreset::kDefaultSettings.calmY);   // same y as Think mouth
-  TEST_ASSERT_EQUAL(54, FacePreset::kDefaultSettings.happyW);  // v1.30.0 smaller delighted semi-circle smile
-  TEST_ASSERT_EQUAL(28, FacePreset::kDefaultSettings.happyH);
-  TEST_ASSERT_EQUAL(20, FacePreset::kDefaultSettings.happyY);
-  TEST_ASSERT_EQUAL(22, FacePreset::kDefaultSettings.surpW);
-  TEST_ASSERT_EQUAL(11, FacePreset::kDefaultSettings.surpR);
-  TEST_ASSERT_EQUAL(18, FacePreset::kDefaultSettings.breathSmileScale);
-  TEST_ASSERT_EQUAL(30, FacePreset::kDefaultSettings.talkAmpScale);
+  TEST_ASSERT_EQUAL(104, FacePreset::kDefaultSettings.calmW);  // v1.38.0 shallow wide "U" stroke
+  TEST_ASSERT_EQUAL(22,  FacePreset::kDefaultSettings.calmH);  // depth
+  TEST_ASSERT_EQUAL(62,  FacePreset::kDefaultSettings.calmY);  // tips at y=182, ~80% down
+  TEST_ASSERT_EQUAL(112, FacePreset::kDefaultSettings.happyW);
+  TEST_ASSERT_EQUAL(34,  FacePreset::kDefaultSettings.happyH);
+  TEST_ASSERT_EQUAL(56,  FacePreset::kDefaultSettings.happyY);
+  TEST_ASSERT_EQUAL(26,  FacePreset::kDefaultSettings.surpW);
+  TEST_ASSERT_EQUAL(99,  FacePreset::kDefaultSettings.surpR);  // full circle
+  TEST_ASSERT_EQUAL(12,  FacePreset::kDefaultSettings.breathSmileScale);
+  TEST_ASSERT_EQUAL(36,  FacePreset::kDefaultSettings.talkAmpScale);
 }
 
 // --- round-trip: defaults ---
@@ -191,11 +198,12 @@ void test_fromJson_missingFieldsUseDefaults(void) {
   int rc = FacePreset::facePresetFromJson(json, g, name, sizeof(name));
   TEST_ASSERT_EQUAL(0, rc);
   TEST_ASSERT_EQUAL_STRING("partial", g.name);
-  TEST_ASSERT_EQUAL(44, g.eyeR);
-  TEST_ASSERT_EQUAL(0.24f, g.softRim);
+  TEST_ASSERT_EQUAL(kDefaultSettings.eyeR, g.eyeR);
+  TEST_ASSERT_EQUAL(kDefaultSettings.softRim, g.softRim);
   TEST_ASSERT_EQUAL(3500u, g.happyHoldMs);
-  TEST_ASSERT_EQUAL(38, g.calmW);   // v1.30.0: smaller cuter semi-circle smile (38x20)
-  TEST_ASSERT_EQUAL(18, g.breathSmileScale);
+  TEST_ASSERT_EQUAL(kDefaultSettings.calmW, g.calmW);
+  TEST_ASSERT_EQUAL(kDefaultSettings.breathSmileScale, g.breathSmileScale);
+  TEST_ASSERT_EQUAL(kDefaultSettings.eyeSep, g.eyeSep);   // (v1.38.0) layout too
 }
 
 // --- fromJson: empty object -> all defaults ---
@@ -207,8 +215,8 @@ void test_fromJson_emptyObject(void) {
   int rc = FacePreset::facePresetFromJson(json, g, name, sizeof(name));
   TEST_ASSERT_EQUAL(0, rc);
   TEST_ASSERT_EQUAL_STRING("kawaii", name);
-  TEST_ASSERT_EQUAL(44, g.eyeR);
-  TEST_ASSERT_EQUAL(0.24f, g.softRim);
+  TEST_ASSERT_EQUAL(kDefaultSettings.eyeR, g.eyeR);
+  TEST_ASSERT_EQUAL(kDefaultSettings.softRim, g.softRim);
   TEST_ASSERT_EQUAL(3500u, g.happyHoldMs);
 }
 
@@ -294,6 +302,22 @@ void test_mergeJson_aliasAndMalformed(void) {
   TEST_ASSERT_EQUAL(-1, facePresetMergeJson(nullptr, s, s));
 }
 
+// (v1.38.0) the new bg + layout keys round-trip and parse
+void test_bg_layout_json(void) {
+  Settings s = kDefaultSettings;
+  s.bgR = 1; s.bgG = 2; s.bgB = 3; s.eyeSep = 180; s.eyeCy = 70; s.mouthThick = 8;
+  TEST_ASSERT_TRUE(facePresetRoundTripOk(s));
+  char buf[1024];
+  TEST_ASSERT(facePresetToJson(kDefaultSettings, buf, sizeof(buf)) > 0);
+  TEST_ASSERT(strstr(buf, "\"bg\":[27,37,89]") != nullptr);
+  TEST_ASSERT(strstr(buf, "\"layout\":[200,64,10]") != nullptr);
+  Settings out = kDefaultSettings;
+  TEST_ASSERT_EQUAL(0, facePresetMergeJson("{\"layout\":[150]}", kDefaultSettings, out));
+  TEST_ASSERT_EQUAL(150, out.eyeSep);
+  TEST_ASSERT_EQUAL(64, out.eyeCy);                 // partial layout keeps the rest
+  TEST_ASSERT_EQUAL(-1, facePresetMergeJson("{\"bg\":[1,2]}", kDefaultSettings, out));
+}
+
 int main(void) {
   UNITY_BEGIN();
   RUN_TEST(test_defaults_kawaii);
@@ -308,6 +332,7 @@ int main(void) {
   RUN_TEST(test_toJson_noOverflow);
   RUN_TEST(test_mergeJson_keepsBaseForMissing);
   RUN_TEST(test_mergeJson_aliasAndMalformed);
+  RUN_TEST(test_bg_layout_json);
   return UNITY_END();
 }
 

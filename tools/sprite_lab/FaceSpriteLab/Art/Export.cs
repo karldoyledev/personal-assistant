@@ -123,6 +123,9 @@ public static class Export
         sb.Append($",\"brow\":[{a.BrowLift},{a.BrowSlant},{a.BrowCurve},{a.BrowThick},{(a.BrowEnable ? 1 : 0)}]");
         sb.Append($",\"mouth\":[{a.MouthCol.R},{a.MouthCol.G},{a.MouthCol.B}]");
         sb.Append($",\"blush\":[{a.BlushCol.R},{a.BlushCol.G},{a.BlushCol.B},{(a.Blush ? a.BlushOpa : 0)},{a.BlushSize}]");
+        // (v1.38.0) background + layout [eyeSep, eyeCy, mouthThick]
+        sb.Append($",\"bg\":[{a.Background.R},{a.Background.G},{a.Background.B}]");
+        sb.Append($",\"layout\":[{a.EyeSep},{a.EyeY},{a.MouthThick}]");
         sb.Append('}');
         return sb.ToString();
     }

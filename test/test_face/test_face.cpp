@@ -264,6 +264,35 @@ void test_mood_override_pins_mood(void) {
   TEST_ASSERT_EQUAL_INT(before.mouthOpenPct, p.mouthOpenPct);
 }
 
+// (v1.38.0) kawaii mouth arc geometry
+void test_mouth_arc_smile_geometry(void) {
+  // chord 104, depth 22 -> R = (52^2 + 22^2) / 44 = 72.45 -> 72
+  FaceArcGeom g = faceMouthArc(160, 182, 104, 22, 10, false);
+  TEST_ASSERT_EQUAL_INT(72, g.radius);
+  TEST_ASSERT_EQUAL_INT(2 * 72 + 10, g.size);
+  TEST_ASSERT_EQUAL_INT(160, g.ccx);
+  TEST_ASSERT_EQUAL_INT(182 + 22 - 72, g.ccy);       // bottom of the U at y=204
+  TEST_ASSERT_EQUAL_INT(160 - g.size / 2, g.x);
+  TEST_ASSERT_EQUAL_INT(g.ccy - g.size / 2, g.y);
+  TEST_ASSERT_TRUE(g.a0 < 90 && g.a1 > 90);           // centred on the bottom
+  TEST_ASSERT_EQUAL_INT(180, g.a0 + g.a1);            // symmetric
+  TEST_ASSERT_INT_WITHIN(1, 46, 90 - g.a0);           // asin(52/72.45) = 45.9 deg
+}
+
+void test_mouth_arc_frown_and_clamps(void) {
+  FaceArcGeom f = faceMouthArc(160, 186, 80, 18, 10, true);
+  TEST_ASSERT_EQUAL_INT(540, f.a0 + f.a1);            // centred on 270 (the top)
+  TEST_ASSERT_EQUAL_INT(186 + f.radius, f.ccy);       // crown at the top edge
+  // depth clamps to a semicircle (chord/2) and to >= 2; chord >= 4; thick >= 1
+  FaceArcGeom semi = faceMouthArc(100, 100, 40, 500, 6, false);
+  TEST_ASSERT_EQUAL_INT(20, semi.radius);
+  TEST_ASSERT_EQUAL_INT(0, semi.a0);
+  TEST_ASSERT_EQUAL_INT(180, semi.a1);
+  FaceArcGeom tiny = faceMouthArc(100, 100, 0, 0, 0, false);
+  TEST_ASSERT(tiny.radius >= 2 && tiny.size >= 1);
+  TEST_ASSERT(tiny.a0 >= 0 && tiny.a1 <= 180);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_accent_tiers);
@@ -293,5 +322,7 @@ int main(int, char**) {
   RUN_TEST(test_skin_count);
   RUN_TEST(test_mood_names_round_trip);
   RUN_TEST(test_mood_override_pins_mood);
+  RUN_TEST(test_mouth_arc_smile_geometry);
+  RUN_TEST(test_mouth_arc_frown_and_clamps);
   return UNITY_END();
 }

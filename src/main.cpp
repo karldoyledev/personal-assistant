@@ -331,17 +331,23 @@ static lv_obj_t* warnLabel   = NULL;   // S6: AI-error warning banner (flashes, 
 // (persisted in NVS key "fc"); faceCb (~40 ms) updates the face.
 static int g_faceSkin = FACE_SKIN_EYES;  // default: the face (user's pick)
 // --- EYES: the flat glow-disc sprite canvas (v1.26.0) ---
-#define FACE_CANVAS_W 240
-#define FACE_CANVAS_H 176
-#define FACE_CANVAS_X 40
-#define FACE_CANVAS_Y 32
+// (v1.38.0) the canvas is now the FULL screen: the wide-set eyes of
+// docs/face_and_mouth.png sit near the screen edges, outside the old
+// 240x176 box. Canvas px == screen px. 320*240*2 = 150 KB in PSRAM.
+#define FACE_CANVAS_W 320
+#define FACE_CANVAS_H 240
+#define FACE_CANVAS_X 0
+#define FACE_CANVAS_Y 0
+// (v1.38.0) the LISTEN orbit dots + THINK ring (tier accent) overlap the new
+// wide-set eyes and clutter the minimal kawaii look, so they are off.
+#define FACE_ACCENT_WIDGETS 0
 #define EYE_IRIS_R    36
 // Mouth / shared-widget colour (v1.26.0): the SAME flat cyan as the eye
 // discs — the reference look of docs/face.png (a little cyan bar under the
 // eyes). NOT the tier accent (v1.24's complaint). The tier accent still
 // tints the LISTEN orbit dots + THINK ring.
 // v1.28.0: runtime value from the loaded face preset (default kMouthColDef).
-static lv_color_t kMouthCol = lv_color_make(44, 236, 250);
+static lv_color_t kMouthCol = lv_color_make(166, 221, 211);
 // (v1.27.0) kawaii blush: a soft warm pink cheek glow, shown in the
 // contented moods (CALM / HAPPY / SURPRISED / ALERT).
 // v1.28.0: runtime value from the loaded face preset (default kBlushColDef).
@@ -1819,7 +1825,13 @@ static void applyPresetSettings(void) {
   // (v1.29.0) eyebrows — base brow design from the loaded preset.
   d.browLift = s.browLift;  d.browSlant = s.browSlant;  d.browCurve = s.browCurve;
   d.browThick = s.browThick;  d.browEnable = s.browEnable;
+  d.bgR = s.bgR;  d.bgG = s.bgG;  d.bgB = s.bgB;   // (v1.38.0) navy background
   FaceSprite::setDesign(d);
+  {
+    const lv_color_t bg = lv_color_make(s.bgR, s.bgG, s.bgB);
+    if (scr) lv_obj_set_style_bg_color(scr, bg, 0);   // shows at the bob's edge
+    if (faceSprite) lv_obj_set_style_bg_color(faceSprite, bg, 0);
+  }
 
   // Mood timings.
   Face::kHappyHoldMs   = s.happyHoldMs;
@@ -1834,6 +1846,8 @@ static void applyPresetSettings(void) {
 
   // Restyle existing LVGL widgets (if createFace has already run).
   if (faceMouthArc) {
+    lv_obj_set_style_arc_width(faceMouthArc, s.mouthThick, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(faceMouthArc, s.mouthThick, LV_PART_INDICATOR);
     lv_obj_set_style_arc_color(faceMouthArc, kMouthCol, LV_PART_MAIN);
     lv_obj_set_style_arc_color(faceMouthArc, kMouthCol, LV_PART_INDICATOR);
   }
@@ -1948,8 +1962,10 @@ void createFace(void) {
   // them: it paints its full 240x176 area, and siblings created earlier sit
   // underneath it.)
   faceSprite = lv_canvas_create(scr);
+  lv_obj_move_background(faceSprite);   // (v1.38.0) full-screen: keep it UNDER the warn banner
   lv_obj_set_pos(faceSprite, FACE_CANVAS_X, FACE_CANVAS_Y);
-  lv_obj_set_style_bg_color(faceSprite, lv_color_black(), 0);
+  lv_obj_set_style_bg_color(faceSprite,
+      lv_color_make(g_faceSettings.bgR, g_faceSettings.bgG, g_faceSettings.bgB), 0);
   lv_obj_set_style_border_width(faceSprite, 0, 0);
   lv_obj_set_style_pad_all(faceSprite, 0, 0);
   lv_obj_set_style_radius(faceSprite, 0, 0);
@@ -1978,9 +1994,15 @@ void createFace(void) {
   lv_obj_set_size(faceMouthArc, 64, 64);
   lv_arc_set_bg_angles(faceMouthArc, 180, 360);  // frown = the top half (v1.27.0)
   lv_arc_set_value(faceMouthArc, 100);
-  // Thin stroke to match the studio's small cuter semi-circle smile (thick:3).
-  lv_obj_set_style_arc_width(faceMouthArc, 3, 0);
-  lv_obj_set_style_arc_rounded(faceMouthArc, true, 0);
+  // (v1.38.0) ONE thick round-capped stroke, like docs/face_and_mouth.png.
+  lv_obj_set_style_pad_all(faceMouthArc, 0, LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(faceMouthArc, LV_OPA_TRANSP, LV_PART_MAIN);
+  lv_obj_set_style_border_width(faceMouthArc, 0, LV_PART_MAIN);
+  lv_obj_set_style_arc_width(faceMouthArc, g_faceSettings.mouthThick, LV_PART_MAIN);
+  lv_obj_set_style_arc_width(faceMouthArc, g_faceSettings.mouthThick, LV_PART_INDICATOR);
+  lv_obj_set_style_arc_rounded(faceMouthArc, true, LV_PART_MAIN);
+  lv_obj_set_style_arc_rounded(faceMouthArc, true, LV_PART_INDICATOR);
+  lv_obj_clear_flag(faceMouthArc, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_style_arc_color(faceMouthArc, kMouthCol, LV_PART_MAIN);
   lv_obj_set_style_arc_color(faceMouthArc, kMouthCol, LV_PART_INDICATOR);
   lv_obj_set_style_bg_opa(faceMouthArc, LV_OPA_TRANSP, LV_PART_KNOB);        // no blue dot
@@ -2124,20 +2146,27 @@ static void faceMoodCommon(const FaceParams& p) {
   // LVGL arcs sweep their bg angles clockwise from 0° (3 o'clock, 90° =
   // bottom), so a bottom arc / smile = (0,180) and a top arc / frown =
   // (180,360).
-  auto smileArc = [](lv_coord_t w, lv_coord_t h, lv_coord_t y) {
+  // (v1.38.0) smile / frown = one round-capped stroke: chord w, depth h,
+  // top edge y. faceMouthArc() (pure, shared with the studio) finds the circle.
+  auto strokeArc = [&s](lv_coord_t w, lv_coord_t h, lv_coord_t y, bool frown) {
     faceSetHidden(faceMouthArc, false);
     faceSetHidden(faceMouthBar, true);
-    lv_arc_set_bg_angles(faceMouthArc, 0, 180);   // smile = bottom half
-    lv_arc_set_value(faceMouthArc, 100);
-    lv_obj_set_size(faceMouthArc, w, h);
-    lv_obj_set_pos(faceMouthArc, FACE_CX - w / 2, y);
+    const FaceArcGeom g = faceMouthArc(FACE_CX, y, w, h, s.mouthThick, frown);
+    lv_arc_set_bg_angles(faceMouthArc, (uint16_t)g.a0, (uint16_t)g.a1);
+    lv_arc_set_angles(faceMouthArc, (uint16_t)g.a0, (uint16_t)g.a1);
+    lv_obj_set_size(faceMouthArc, g.size, g.size);
+    lv_obj_set_pos(faceMouthArc, g.x, g.y);
+  };
+  auto smileArc = [&strokeArc](lv_coord_t w, lv_coord_t h, lv_coord_t y) {
+    strokeArc(w, h, y, false);
   };
   auto mouthBar = [](lv_coord_t w, lv_coord_t h, lv_coord_t y, int radius) {
     faceSetHidden(faceMouthArc, true);
     faceSetHidden(faceMouthBar, false);
     lv_obj_set_size(faceMouthBar, w, h);
     lv_obj_set_pos(faceMouthBar, FACE_CX - w / 2, y);
-    lv_obj_set_style_radius(faceMouthBar, radius, 0);
+    // (v1.38.0) radius >= 99 = a full pill / circle (the soft kawaii shapes).
+    lv_obj_set_style_radius(faceMouthBar, radius >= 99 ? LV_RADIUS_CIRCLE : radius, 0);
   };
 
   switch (p.mood) {
@@ -2165,21 +2194,11 @@ static void faceMoodCommon(const FaceParams& p) {
     case FACE_SLEEPY:                     // dozing: a thin relaxed line
       mouthBar(s.sleepyW, s.sleepyH, FACE_CY + s.sleepyY, s.sleepyR);
       break;
-    case FACE_ANGRY:                      // intense: frown top-half arc (brows slant
-      faceSetHidden(faceMouthArc, false); // down inward on the sprite canvas)
-      faceSetHidden(faceMouthBar, true);
-      lv_arc_set_bg_angles(faceMouthArc, 180, 360);  // frown = top half
-      lv_arc_set_value(faceMouthArc, 100);
-      lv_obj_set_size(faceMouthArc, s.sadW, s.sadH);
-      lv_obj_set_pos(faceMouthArc, FACE_CX - s.sadW / 2, FACE_CY + s.sadY);
+    case FACE_ANGRY:                      // intense: a tighter frown (brows on the canvas)
+      strokeArc(s.sadW * 3 / 4, s.sadH, FACE_CY + s.sadY, true);
       break;
-    default:                              // FACE_SAD: a true frown arc
-      faceSetHidden(faceMouthArc, false);
-      faceSetHidden(faceMouthBar, true);
-      lv_arc_set_bg_angles(faceMouthArc, 180, 360);  // frown = top half
-      lv_arc_set_value(faceMouthArc, 100);
-      lv_obj_set_size(faceMouthArc, s.sadW, s.sadH);
-      lv_obj_set_pos(faceMouthArc, FACE_CX - s.sadW / 2, FACE_CY + s.sadY);
+    default:                              // FACE_SAD: a shallow frown stroke
+      strokeArc(s.sadW, s.sadH, FACE_CY + s.sadY, true);
       break;
   }
 
@@ -2199,12 +2218,12 @@ static void faceMoodCommon(const FaceParams& p) {
   }
 
   // LISTEN: orbit dots appear (accent). THINK: the sweeping ring.
-  const bool listen = (p.mood == FACE_ALERT);
+  const bool listen = FACE_ACCENT_WIDGETS && (p.mood == FACE_ALERT);
   for (int i = 0; i < 6; i++) {
     faceSetHidden(faceEarDots[i], !listen);
     if (listen) faceSetColor(faceEarDots[i], c);
   }
-  if (p.mood == FACE_THINK) {
+  if (FACE_ACCENT_WIDGETS && p.mood == FACE_THINK) {
     faceSetHidden(faceThink, false);
     lv_arc_set_value(faceThink, (int16_t)p.thinkPct);
     lv_obj_set_style_arc_color(faceThink, lv_color_make(c.r, c.g, c.b), LV_PART_INDICATOR);
@@ -2226,8 +2245,9 @@ static void faceEyesUpdate(const FaceParams& p) {
 
   const FaceSprite::Params pose = FaceSprite::poseFor(
       p,
-      FACE_CANVAS_W / 4,            FACE_CANVAS_H / 2,
-      (3 * FACE_CANVAS_W) / 4,      FACE_CANVAS_H / 2,
+      // (v1.38.0) wide-set eyes high on the screen (preset eyeSep / eyeCy).
+      FACE_CX - g_faceSettings.eyeSep / 2 - FACE_CANVAS_X, g_faceSettings.eyeCy - FACE_CANVAS_Y,
+      FACE_CX + g_faceSettings.eyeSep / 2 - FACE_CANVAS_X, g_faceSettings.eyeCy - FACE_CANVAS_Y,
       g_faceSettings.irisR);
 
   // Quantized pose key — collapse continuous params to a bounded bucket set

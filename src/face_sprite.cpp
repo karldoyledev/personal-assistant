@@ -28,15 +28,17 @@ int clamp(int v, int lo, int hi) {
 
 // Runtime design overrides — defaults match the shipped v1.27.1 kawaii look.
 // A loaded face preset can retune these via setDesign().
-Design g_design = { 44, 236, 250,   // eyeR, eyeG, eyeB
-                    0.24f,          // softRim
-                    0.80f,          // archPeak
-                    0.55f,          // archThick
+// (v1.38.0) kawaii redesign after docs/face_and_mouth.png: mint eyes on navy.
+Design g_design = { 166, 221, 211,  // eyeR, eyeG, eyeB — mint
+                    0.10f,          // softRim — crisp flat edge, light AA only
+                    0.70f,          // archPeak
+                    0.42f,          // archThick
                     8,              // browLift   — px the brow sits above the eye
                     0,              // browSlant  — 0 neutral, + = inner lower (angry)
                     12,             // browCurve  — + = arch up at the middle
                     6,              // browThick  — px
-                    true };         // browEnable
+                    false,          // browEnable
+                    27, 37, 89 };   // bgR, bgG, bgB — deep navy
 }  // namespace
 
 void setDesign(const Design& d) { g_design = d; }
@@ -65,13 +67,15 @@ Params poseFor(const FaceParams& p,
   int gx = p.gazeDx, gy = p.gazeDy;
 
   switch (p.mood) {
-    case FACE_ALERT:                     // listening: wide eyes, big pupil, centred
-      g.squash = 125;  g.pupilPct = 50;  gx = 0;  gy = 0;
+    // (v1.38.0) kawaii proportions after docs/face_and_mouth.png: every open
+    // eye is a TALL oval (~5:8, squash ~160); moods change height + lids.
+    case FACE_ALERT:                     // listening: a touch taller, attentive
+      g.squash = 168;  g.pupilPct = 50;  gx = 0;  gy = 0;
       g.browLift = 6;  g.browCurve = 18;  // attentive, slightly raised arches
       break;
     case FACE_THINK:                     // thinking: look up, tiny bottom sliver removed
       g.openPct = 98;                    // tiny sliver covered (2%)
-      g.squash = 98;                     // barely narrowed
+      g.squash = 150;                    // slightly shorter than calm
       g.pupilPct = 30;
       g.lidDir = 1;                      // cover from the BOTTOM, not the top
       g.browLift = 10; g.browCurve = 6;  // lowered, concentrating
@@ -81,37 +85,40 @@ Params poseFor(const FaceParams& p,
       const int mo = clamp(p.mouthOpenPct, 0, 100);
       int o = 72 + mo * 28 / 100;  if (o > 100) o = 100;
       g.openPct = o;
-      g.squash = 104;  g.pupilPct = 40;
+      g.squash = 160;  g.pupilPct = 40;
       g.browLift = 8;  g.browCurve = 10;
       break;
     }
     case FACE_SAD:                       // sad: heavy lids, drooped, pupil down
-      g.openPct = g.openPct * 55 / 100;
-      g.squash = 70;   g.pupilPct = 34;
+      g.openPct = g.openPct * 60 / 100;  // upper lid drops: droopy, downcast
+      g.squash = 130;  g.pupilPct = 34;
       g.browLift = 12; g.browSlant = -25; g.browCurve = -8;  // inner brow up
       break;
     case FACE_ANGRY:                     // (v1.29.0) angry: brows slant down inward
-      g.openPct = 100;  g.squash = 100;  g.pupilPct = 45;  gx = 0;  gy = 0;
-      g.browLift = 10; g.browSlant = 35; g.browCurve = -10; g.browThick = 8;
+      g.openPct = 100;  g.squash = 140;  g.pupilPct = 45;  gx = 0;  gy = 0;
+      g.browEnable = true;               // angry is the one mood that needs brows
+      // (v1.38.0) the tall eyes sit high, so the brows hug them: less lift and
+      // slant (slant scales with ky, which is now ~45 px).
+      g.browLift = 4;  g.browSlant = 20; g.browCurve = -6;  g.browThick = 8;
       break;
     case FACE_HAPPY:                     // (v1.27.0) delighted "^^" closed eyes
       g.eyeStyle = 1;                    // the painter draws an upward-curving arch
-      g.openPct = 100;  g.squash = 45;  g.pupilPct = 0;
+      g.openPct = 100;  g.squash = 100; g.pupilPct = 0;   // ky = irisR: chunky "^^"
       g.browLift = 4;  g.browCurve = 35;  // raised cheerful arches
       gx = 0;  gy = 0;
       break;
     case FACE_SURPRISED:                 // (v1.27.0) "whoa!" - extra wide + tall
-      g.openPct = 100;  g.squash = 128;  g.pupilPct = 55;
+      g.openPct = 100;  g.squash = 145;  g.pupilPct = 55;   // rounder, "o" mouth
       g.browLift = 2;  g.browCurve = 28;  // brows pulled high
       gx = 0;  gy = 0;
       break;
     case FACE_SLEEPY:                    // (v1.27.0) napping: heavy droopy lids
-      if (g.openPct > 32) g.openPct = 32;
-      g.squash = 96;   g.pupilPct = 36;
+      if (g.openPct > 22) g.openPct = 22; // only the bottom cap shows: dozing
+      g.squash = 150;  g.pupilPct = 36;
       g.browLift = 14; g.browCurve = 0;   // heavy, flat, tired
       break;
     default:                             // CALM: round + pleasant, slight tall
-      g.squash = 120;  g.pupilPct = 38;   // elongated oval like docs/face.png
+      g.squash = 160;  g.pupilPct = 38;   // tall mint oval, docs/face_and_mouth.png
       g.browLift = 8;  g.browCurve = 12;  // neutral soft arch
       break;
   }
@@ -157,15 +164,20 @@ static void drawEye(uint16_t* buf, int W, int H, int cx, int cy, int eyeIndex,
   // photo's eye (~46,241,250, measured). `pupilPct` / `gazeX` / `gazeY`
   // stay in the pose API for the frame picker but are not drawn.
   const int er = design().eyeR, eg = design().eyeG, eb = design().eyeB;
+  const int br = design().bgR,  bgc = design().bgG, bb = design().bgB;
 
   // Eyelid: the `coveredFrom`-fraction of the eye is painted black.
   // lidDir == 0 (default): cover from the TOP  (sleepy / blink).
   // lidDir == 1:         cover from the BOTTOM (thinking / looking up).
   // Skipped for the HAPPY arch (it is a *closed* eye expression).
   const float coveredFrom = (100 - g.openPct) / 100.0f;
-  const float lidY = cy - ky + 2.0f * (float)ky * coveredFrom;
   const bool happyArch = (g.eyeStyle == 1);
   const bool lidFromBottom = (g.lidDir == 1);
+  // (v1.38.0 fix) a BOTTOM lid rises from the bottom edge. It used the top-lid
+  // formula, so THINK's "2% from the bottom" hid ~98% of the eye.
+  const float lidY = lidFromBottom
+      ? cy + ky - 2.0f * (float)ky * coveredFrom
+      : cy - ky + 2.0f * (float)ky * coveredFrom;
 
   for (int py = y0; py <= y1; ++py) {
     const float ny = (py - cy) * invY;
@@ -194,8 +206,10 @@ static void drawEye(uint16_t* buf, int W, int H, int cx, int cy, int eyeIndex,
 
       if (lidFromBottom ? ((float)py > lidY) : ((float)py < lidY)) continue;  // covered by the eyelid
 
-      // Flat fill; only the soft rim fades toward the black screen.
-      float r = er * covIris, g2 = eg * covIris, b = eb * covIris;
+      // Flat fill; only the soft rim fades into the background colour.
+      float r  = br  + (er - br)  * covIris;
+      float g2 = bgc + (eg - bgc) * covIris;
+      float b  = bb  + (eb - bb)  * covIris;
       buf[row + (uint32_t)px] = rgb565((int)r, (int)g2, (int)b);
     }
   }
@@ -226,8 +240,9 @@ static void drawEye(uint16_t* buf, int W, int H, int cx, int cy, int eyeIndex,
 
 void render(uint16_t* buf, int bufW, int bufH, const Params& pose) {
   if (!buf || bufW <= 0 || bufH <= 0) return;
-  // Clear the whole buffer black (flat glow discs on a black canvas).
-  for (int i = 0; i < bufW * bufH; ++i) buf[i] = 0;
+  // Clear the whole buffer to the background (v1.38.0: navy, was black).
+  const uint16_t bg = rgb565(design().bgR, design().bgG, design().bgB);
+  for (int i = 0; i < bufW * bufH; ++i) buf[i] = bg;
   drawEye(buf, bufW, bufH, pose.cxL, pose.cyL, 0, pose);  // left eye
   drawEye(buf, bufW, bufH, pose.cxR, pose.cyR, 1, pose);  // right eye
 }
