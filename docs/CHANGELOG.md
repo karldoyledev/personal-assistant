@@ -9,6 +9,18 @@
 
 
 
+## 2026-12-07 - fix: Groq TTS "deep and distorted" = 24 kHz audio played as 16 kHz (v1.39.2)
+
+Source change -> version PATCH **1.39.1 -> 1.39.2**.
+
+Symptom: Groq (Orpheus `troy`) speech sounded deep and distorted, while Azure and GCP sounded fine. Earlier entries (v1.11.1, v1.13.0) blamed it on the voice's "slow, breathy texture" and added the `[fast]` cadence hint.
+
+Cause, measured 2026-12-07 against the live API with the firmware's exact body: Groq does NOT resample when asked for `"sample_rate":16000`. It returns its native 24 kHz samples with a WAV header that SAYS 16000 Hz. The same text came back as the same 184,312 data bytes with and without the field: headers 16000 Hz (5.76 s) vs 24000 Hz (3.84 s). The board trusted the header and played every reply at 2/3 speed, roughly 7 semitones low.
+
+Change: `apiBuildTts` no longer sends `sample_rate`. The header is now truthful (24 kHz) and `audio_io` resamples to the 16 kHz I2S rate (existing `resample.cpp` path). test_api / test_ai_client now assert the field is absent.
+
+Side effects: a 24 kHz reply is 1.5x the bytes, so the 2 MB `AI_TTS_WAV_CAP` now holds ~43 s of Groq speech (was ~64 s nominal). The `[fast]` hint was added to compensate for the slowdown. Speech now plays at its true speed, so if it sounds rushed, use `ttshint none` (live, persists; no reflash needed).
+
 ## 2026-12-07 - fix: real cause of the AI-question crash, uninitialised TTS config (v1.39.1)
 
 Source change -> version PATCH **1.39.0 -> 1.39.1** (crash fix).

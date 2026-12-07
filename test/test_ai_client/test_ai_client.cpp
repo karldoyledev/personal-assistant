@@ -136,7 +136,7 @@ void test_tts_body_delegates_to_api_builder(void) {
   TEST_ASSERT_TRUE(apiBuildTts(direct, sizeof(direct), b, echo.tts, echo.voice, "Hello there"));
   TEST_ASSERT_EQUAL(a, b);
   TEST_ASSERT_EQUAL_STRING(via, direct);
-  TEST_ASSERT_TRUE(contains(via, "\"sample_rate\":16000"));
+  TEST_ASSERT_FALSE(contains(via, "sample_rate"));   // (v1.40.0) Groq only relabels the header
 }
 
 void test_stt_layout_delegates_to_api_builder(void) {
