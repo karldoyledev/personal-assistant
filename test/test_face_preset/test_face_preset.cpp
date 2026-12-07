@@ -268,7 +268,7 @@ void test_toJson_noOverflow(void) {
 void setUp(void)  { resetSettings(); }
 void tearDown(void) {}
 
-// (v1.36.0) live tuning: partial JSON merges onto the CURRENT settings
+// (v1.37.0) live tuning: partial JSON merges onto the CURRENT settings
 void test_mergeJson_keepsBaseForMissing(void) {
   Settings base = kDefaultSettings;
   base.calmW = 77; base.blinkPeriodMs = 1234; base.irisR = 30;

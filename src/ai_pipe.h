@@ -34,6 +34,12 @@ struct AiPipeCfg {
   const char* chatKey;
   const char* ttsKey;
   const char* aiKey;        // global Bearer key
+  // (v1.35.0) TTS provider chain: \"\"/auto = Azure -> GCP -> Groq | \"azure\" |
+  // \"gcp\" | \"groq\" (force a single provider). Azure/GCP use their local proxy
+  // base URLs (cfg.apiTtsAzure / cfg.apiTtsGcp); Groq uses cfg.apiTts/cfg.apiBase.
+  const char* ttsProv;
+  const char* apiTtsAzure;  // Azure TTS proxy base (\"\" = skip Azure in the chain)
+  const char* apiTtsGcp;    // GCP TTS proxy base (\"\" = skip GCP in the chain)
   const char* sttModel;
   const char* chatModel;
   const char* ttsModel;
@@ -67,7 +73,7 @@ struct AiPipeCfg {
   //     one and recovers without waiting out a stale window.
   uint32_t budgetMs;
   struct AiCooldowns*    llmCds;     // full defs in ai_client.h (pointer kept
-  struct AiCooldowns*    ttsCds;     //   opaque here to avoid pulling api.h into
+  struct AiTtsCooldowns* ttsCds;     //   opaque here to avoid pulling api.h into
   struct AiSttCooldowns* sttCds;     //   every ai_pipe.h consumer)
 };
 

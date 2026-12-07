@@ -88,7 +88,7 @@ int faceSkinIndexForName(const char* name);
 // Next skin, wrapping 0..(count-1); out-of-range input wraps from 0.
 int faceSkinNextIndex(int skin);
 
-// --- (v1.36.0) live mood preview ---
+// --- (v1.37.0) live mood preview ---
 // "calm|alert|think|talk|sad|happy|surprised|sleepy|angry" -> FaceMood;
 // anything else (incl. NULL) -> -1. Case-sensitive (the CLI lowercases).
 int faceMoodFromName(const char* name);

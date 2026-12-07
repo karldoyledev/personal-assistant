@@ -223,7 +223,7 @@ static volatile uint32_t g_jobStackHw = 0;  // worker stack high-water mark (las
 // skipped by the NEXT one within the 10 s backoff, and is cleared the moment it
 // answers OK (aiPipeRun mutates these through the cfg pointers below).
 static AiCooldowns    g_llmCds = {};
-static AiCooldowns    g_ttsCds = {};
+static AiTtsCooldowns g_ttsCds = {};
 static AiSttCooldowns g_sttCds = {};
 
 // Crash sentinel in RTC backup RAM: it SURVIVES a panic/reboot (the log ring does
@@ -350,7 +350,7 @@ static lv_color_t kBlushCol = lv_color_make(255, 138, 160);
 // Defaults match the shipped v1.27.1 kawaii look.
 static FacePreset::Settings g_faceSettings = FacePreset::kDefaultSettings;
 static char g_facePresetName[32] = "kawaii";   // current preset name
-// (v1.36.0) `face mood <name>` preview pin; -1 = follow the state machine.
+// (v1.37.0) `face mood <name>` preview pin; -1 = follow the state machine.
 static int g_faceMoodPin = -1;
 static lv_obj_t*  faceSprite     = NULL;        // the LVGL canvas showing the eyes
 static uint16_t*  faceSpriteBuf  = NULL;        // its pixel buffer (PSRAM)
@@ -1895,7 +1895,7 @@ void runFaceCmd(const char* v) {
     Serial.printf("face skin: %s (eyes)\n", faceSkinName(g_faceSkin));
     return;
   }
-  // (v1.36.0) `face mood <calm|alert|think|talk|sad|happy|surprised|sleepy|angry|auto>`
+  // (v1.37.0) `face mood <calm|alert|think|talk|sad|happy|surprised|sleepy|angry|auto>`
   // pins a mood on the TFT so a design can be checked without driving the
   // state machine there. Not persisted: a reboot or `face mood auto` clears it.
   if (strncmp(v, "mood", 4) == 0 && (v[4] == '\0' || v[4] == ' ')) {
@@ -2272,7 +2272,7 @@ void faceCb(lv_timer_t* t) {
   // (v1.27.0) delighted "^^" for ~3.5 s after a spoken reply finishes.
   const bool happy = (now < g_faceHappyUntil);
   FaceParams p = faceParamsFor(g_sm.state, now, sinceMs, amp, sad, happy);
-  // (v1.36.0) `face mood <name>` pins a mood for live design preview.
+  // (v1.37.0) `face mood <name>` pins a mood for live design preview.
   if (g_faceMoodPin >= 0) faceApplyMoodOverride(p, g_faceMoodPin);
 
   faceEyesUpdate(p);   // the single EYES skin (flat glow discs)
@@ -2369,7 +2369,7 @@ void runFacePresetCmd(const char* v) {
     return;
   }
 
-  // (v1.36.0) `facepreset set <json>` — LIVE tuning from the Face Sprite Studio
+  // (v1.37.0) `facepreset set <json>` — LIVE tuning from the Face Sprite Studio
   // ("Send to device"): merge a (partial) preset JSON onto the current look and
   // apply it immediately. RAM only, so experiments never touch NVS; keep a look
   // with `facepreset save <name>`.
@@ -2925,7 +2925,7 @@ static void armNetWorker() {
 }
 
 void setup() {
-  // (v1.36.0) room for a whole `face facepreset set {json}` line from the studio
+  // (v1.37.0) room for a whole `face facepreset set {json}` line from the studio
   // (the default 256-byte RX buffer could drop the tail of a ~700-byte preset).
   Serial.setRxBufferSize(2048);
   Serial.begin(921600);

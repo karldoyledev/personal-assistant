@@ -154,7 +154,7 @@ FaceParams faceParamsFor(AssistantState s, uint32_t nowMs, uint32_t sinceMs, int
   return p;
 }
 // ---------------------------------------------------------------------------
-// (v1.36.0) live mood preview — `face mood <name>` pins a mood on the board.
+// (v1.37.0) live mood preview — `face mood <name>` pins a mood on the board.
 // ---------------------------------------------------------------------------
 namespace {
 const char* const kMoodNames[] = { "calm", "alert", "think", "talk", "sad",

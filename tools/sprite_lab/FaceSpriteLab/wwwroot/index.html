@@ -376,7 +376,7 @@ function onSlider(kind){
 }
 function refresh(){ artFromUi(); renderCurrent(); maybeAutoPush(); }
 
-// ---------------- live push to the ESP32 (v1.36.0) ----------------
+// ---------------- live push to the ESP32 (v1.37.0) ----------------
 async function pushToDevice(){
   try{
     const d = await postJson('/api/push', { art: state.art, mood: state.mood, pinMood: $('chkPinMood').checked });

@@ -87,7 +87,7 @@ int facePresetToJson(const Settings& s, char* buf, size_t size);
 int facePresetFromJson(const char* json, Settings& s, char* name_out,
                        size_t name_size);
 
-// (v1.36.0) Live tuning: parse a PARTIAL JSON on top of `base` — every field
+// (v1.37.0) Live tuning: parse a PARTIAL JSON on top of `base` — every field
 // the JSON leaves out keeps base's value (facePresetFromJson falls back to
 // kDefaultSettings instead). `s` may alias `base`. Returns 0 on success, -1
 // on a parse error (s is then left untouched).

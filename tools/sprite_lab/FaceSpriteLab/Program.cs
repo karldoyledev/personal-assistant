@@ -130,7 +130,7 @@ app.MapGet("/api/reference", (string? file) =>
         : Results.NotFound(new { error = $"no {file} in docs/ (git-ignored reference)" });
 });
 
-// == live push to the board (v1.36.0) ===============================
+// == live push to the board (v1.37.0) ===============================
 // Appends `face facepreset set {json}` (+ optionally `face mood <name>`) to the
 // repo-root cmd.in that tools/serial_relay.py forwards to the ESP32 (the relay
 // stays the ONE serial-port owner, AGENTS.md rule 5). The TFT updates in about a

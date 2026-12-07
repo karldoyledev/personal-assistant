@@ -9,9 +9,9 @@
 
 
 
-## 2026-12-07 - feat: live face tuning from the studio, no reflash (v1.36.0)
+## 2026-12-07 - feat: live face tuning from the studio, no reflash (v1.37.0)
 
-Source change -> version MINOR **1.35.0 -> 1.36.0** (new serial commands + studio feature).
+Source change -> version MINOR **1.36.0 -> 1.37.0** (new serial commands + studio feature).
 
 Context: the Face Sprite Studio and the firmware were disconnected. Every look had to be exported, pasted, rebuilt and flashed before it could be seen on the TFT, which made iterating on the kawaii face slow.
 
@@ -25,6 +25,25 @@ Change:
 Verification: host suites `test_face` (27/27) + `test_face_preset` + `test_face_sprite` pass under g++ with `-fsanitize=address,undefined` in the cloud session. **Not yet done:** `pio run` (the PlatformIO registry was unreachable from the cloud session) and the hardware check.
 
 ---
+## 2026-12-07 - feat: Azure → GCP → Groq TTS provider chain (v1.36.0)
+
+Source change -> version MINOR **1.35.0 -> 1.36.0** (new feature: TTS provider chain with failover).
+
+Symptom / context: TTS was Groq-only (cfg.apiTts). No failover when Groq 429s/refuses; no Azure/GCP TTS path even though local proxies exist.
+
+Root cause: ai_pipe.cpp TTS hop hard-coded Groq via cfg.apiTts/cfg.apiBase with no provider selection, cooldown, or anomaly retry.
+
+Fix / change:
+- **`src/ai_pipe.cpp`** — TTS hop rewritten: provider chain Azure → GCP → Groq (auto, or forced via cfg.ttsProv), per-provider key/cooldown eligibility (aiNextTtsEligible), content-anomaly retry per provider (wavAnomalous), THINK budget guard before each attempt, cooldown clear on success.
+- **`src/ai_client.{h,cpp}`** — AiTtsKind enum, aiTtsModelFor/aiTtsVoiceFor, aiNextTtsEligible, aiNoteTtsFailure/aiClearTtsCooldown, AiTtsCooldowns.
+- **`src/ai_pipe.h`** — cfg.ttsProv, cfg.apiTtsAzure, cfg.apiTtsGcp, ttsCds type changed to AiTtsCooldowns*.
+- **`src/main.cpp`** — g_ttsCds type changed AiCooldowns -> AiTtsCooldowns.
+- **`src/version.h`**: 1.35.0 -> 1.36.0 (MINOR). docs/CHANGELOG.md + STATUS.md updated.
+
+Verification: `pio test -e native` (299/299 pass); `pio run -e freenove_esp32_s3_wroom` SUCCESS; `tools/test_native_san.ps1` (ASan+UBSan).
+
+---
+
 ## 2026-12-06 - fix: THINK eyes tiny bottom sliver + idle mouth aligned with Think (v1.35.0)
 
 Source change -> version MINOR **1.34.0 -> 1.35.0** (user-visible behaviour change: THINK mood removes a much smaller bottom sliver; idle mouth aligned vertically with Think mouth).

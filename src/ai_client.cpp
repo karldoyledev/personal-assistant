@@ -185,6 +185,64 @@ void aiClearSttCooldown(AiSttCooldowns& c, AiSttKind k) {
 }
 
 // ---------------------------------------------------------------------------
+// TTS provider chain (Azure -> GCP -> Groq)
+// ---------------------------------------------------------------------------
+
+const char* aiTtsKindName(AiTtsKind k) {
+  switch (k) {
+    case AI_TTS_GROQ:  return "groq";
+    case AI_TTS_AZURE: return "azure";
+    case AI_TTS_GCP:   return "gcp";
+  }
+  return "?";
+}
+
+const char* aiTtsModelFor(AiTtsKind k) {
+  switch (k) {
+    case AI_TTS_GROQ:  return "canopylabs/orpheus-v1-english";
+    case AI_TTS_AZURE: return "emma";
+    case AI_TTS_GCP:   return "en-US-Neural2-F";
+  }
+  return "";
+}
+
+const char* aiTtsVoiceFor(AiTtsKind k) {
+  switch (k) {
+    case AI_TTS_GROQ:  return "troy";
+    case AI_TTS_AZURE: return "emma";
+    case AI_TTS_GCP:   return "Neural2-F";
+  }
+  return "";
+}
+
+int aiNextTtsEligible(const AiTtsCandidate* cand, int n, bool allowPaid, int after) {
+  if (!cand || n <= 0) return -1;
+  for (int i = after + 1; i < n; i++) {
+    if (!cand[i].hasKey || cand[i].inCooldown) continue;
+    if (cand[i].paid && !allowPaid) continue;
+    return i;
+  }
+  return -1;
+}
+
+void aiNoteTtsFailure(AiTtsCooldowns& c, AiTtsKind k, uint32_t nowMs, uint32_t backoffMs) {
+  const size_t i = (size_t)k;
+  if (i >= sizeof(c.until) / sizeof(c.until[0])) return;
+  c.until[i] = nowMs + backoffMs;
+}
+
+bool aiInTtsCooldown(const AiTtsCooldowns& c, AiTtsKind k, uint32_t nowMs) {
+  const size_t i = (size_t)k;
+  if (i >= sizeof(c.until) / sizeof(c.until[0])) return false;
+  return c.until[i] > nowMs;
+}
+
+void aiClearTtsCooldown(AiTtsCooldowns& c, AiTtsKind k) {
+  const size_t i = (size_t)k;
+  if (i < sizeof(c.until) / sizeof(c.until[0])) c.until[i] = 0;
+}
+
+// ---------------------------------------------------------------------------
 // paid policy (ROADMAP-voice §5): GROQ/GEMINI free, OPENROUTER per-use paid
 // ---------------------------------------------------------------------------
 

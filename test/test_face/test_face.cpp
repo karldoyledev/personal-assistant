@@ -233,7 +233,7 @@ void test_skin_next_wraps(void) {
   TEST_ASSERT_EQUAL(FACE_SKIN_EYES, faceSkinNextIndex(99));   // (100)%1 = 0
 }
 
-// (v1.36.0) live mood preview
+// (v1.37.0) live mood preview
 void test_mood_names_round_trip(void) {
   const char* names[] = { "calm","alert","think","talk","sad","happy","surprised","sleepy","angry" };
   for (int i = 0; i < 9; ++i) {

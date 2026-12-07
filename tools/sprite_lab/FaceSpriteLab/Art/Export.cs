@@ -104,7 +104,7 @@ public static class Export
     }
 
     /// <summary>
-    ///  (v1.36.0) The PARTIAL face-preset JSON the firmware merges live with
+    ///  (v1.37.0) The PARTIAL face-preset JSON the firmware merges live with
     ///  <c>face facepreset set {json}</c> (src/face_preset.cpp keys). Only the
     ///  knobs the studio owns are sent; everything else on the board (mood
     ///  timings, per-mood mouth geometry) keeps its current value. One line,
