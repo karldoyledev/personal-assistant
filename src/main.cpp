@@ -223,7 +223,7 @@ static volatile uint32_t g_jobStackHw = 0;  // worker stack high-water mark (las
 // skipped by the NEXT one within the 10 s backoff, and is cleared the moment it
 // answers OK (aiPipeRun mutates these through the cfg pointers below).
 static AiCooldowns    g_llmCds = {};
-static AiCooldowns    g_ttsCds = {};
+static AiTtsCooldowns g_ttsCds = {};
 static AiSttCooldowns g_sttCds = {};
 
 // Crash sentinel in RTC backup RAM: it SURVIVES a panic/reboot (the log ring does

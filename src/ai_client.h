@@ -112,6 +112,32 @@ void aiNoteSttFailure(AiSttCooldowns& c, AiSttKind k, uint32_t nowMs, uint32_t b
 bool aiInSttCooldown(const AiSttCooldowns& c, AiSttKind k, uint32_t nowMs);
 void aiClearSttCooldown(AiSttCooldowns& c, AiSttKind k);   // C3: success resets the window
 
+// ---- TTS provider chain (Azure -> GCP -> Groq) -------------------------------
+// Azure Speech TTS and Google Cloud TTS are NOT OpenAI-shaped natively, but the
+// local proxies (tools/azure_tts_proxy.py / tools/gcp_tts_proxy.py) expose an
+// OpenAI-shaped POST /v1/audio/speech, so all three TTS providers can be tried
+// as OpenAI-compatible endpoints. Only the base URL, model id and voice differ
+// per provider. Groq's Orpheus needs the ttsHint bracket tag; Azure/GCP do not.
+enum AiTtsKind { AI_TTS_GROQ = 0, AI_TTS_AZURE, AI_TTS_GCP };
+const char* aiTtsKindName(AiTtsKind k);
+
+// Model id / voice a TTS attempt uses for each provider.
+const char* aiTtsModelFor(AiTtsKind k);
+const char* aiTtsVoiceFor(AiTtsKind k);
+
+struct AiTtsCandidate {
+  AiTtsKind kind;
+  bool hasKey;
+  bool inCooldown;
+  bool paid;
+};
+int aiNextTtsEligible(const AiTtsCandidate* cand, int n, bool allowPaid, int after);
+
+struct AiTtsCooldowns { uint32_t until[3]; };   // one window per AiTtsKind
+void aiNoteTtsFailure(AiTtsCooldowns& c, AiTtsKind k, uint32_t nowMs, uint32_t backoffMs);
+bool aiInTtsCooldown(const AiTtsCooldowns& c, AiTtsKind k, uint32_t nowMs);
+void aiClearTtsCooldown(AiTtsCooldowns& c, AiTtsKind k);   // C3: success resets the window
+
 // ---- provider-level paid policy (ROADMAP-voice §5, `allowPaid=false`) ----
 // GROQ + GEMINI are free tiers. OPENROUTER is "per-use paid" in general — EXCEPT
 // its `:free` model rotation (the oracle tier's primary), which aiModelFree()
