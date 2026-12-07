@@ -9,6 +9,12 @@
 
 
 
+## 2026-12-07 - fix: second part of a long answer was thrown away (v1.40.1)
+
+Source change -> version PATCH **1.40.0 -> 1.40.1**.
+
+Found on the board by the `say` long-answer test: part 2 arrived 5 s before part 1 ended, but it never played. SPEAK then waited out the 20 s gap and stopped. `pollNetJobs()` discards any finished job that no serial command is waiting for (outside THINK), so it ate the prefetched part. It now leaves the result alone while `g_speakPending`. This is exactly the class of bug the new smoke step (`say` + `speak: part 3`) exists to catch.
+
 ## 2026-12-07 - feat: long answers play in full, spoken in parts (v1.40.0)
 
 Source change -> version MINOR **1.39.2 -> 1.40.0**.

@@ -1428,6 +1428,9 @@ static void pollNetJobs() {
   const int code = g_jobCode;
   // The THINK phase claims the result itself (S5: machineStep does it).
   if (g_sm.state == ST_THINK && g_sm.phase == PH_THINK_NET) return;
+  // (v1.40.0) a prefetched answer part belongs to the speak logic: leave it.
+  // (This discard swallowed part 2 on the first board test -> 20 s gap timeout.)
+  if (g_speakPending) return;
   if (g_netWaitCmd) {
     g_netWaitCmd = false;
     uint32_t len = 0;
