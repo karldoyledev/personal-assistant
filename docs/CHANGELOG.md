@@ -9,6 +9,18 @@
 
 
 
+## 2026-12-12 - feat: lowest-ever free memory in `info` and the boot banner (v1.42.0)
+
+Source change -> version MINOR **1.41.2 -> 1.42.0** (ROADMAP-hardening A8).
+
+Reason: free heap/PSRAM were only shown as they are right now, so a slow leak or a brief dip during an AI question could only be found by comparing many logs.
+
+Change:
+- `printBootInfo()` (boot banner and `info`) prints `Min heap` and `Min PSRAM`: the lowest free amount since boot, from `ESP.getMinFreeHeap()` / `ESP.getMinFreePsram()`. They cover the same memory pools as `Free heap` / `Free PSRAM`, so the numbers compare directly.
+- The marks only fall and reset on reboot. The A5 leak check must therefore compare the *free* values before and after; the low marks show the peak use.
+
+Verification: 326/326 under `native` and the ASan/UBSan gate; `pio run` SUCCESS v1.42.0 build 100 (RAM 55.8 %, Flash 44.2 %). **Not flashed yet**, so the two lines are not confirmed on the board.
+
 ## 2026-12-12 - fix: the THINK face actually looks like thinking (v1.41.1, v1.41.2)
 
 Source change -> version PATCH **1.41.0 -> 1.41.1 -> 1.41.2**.

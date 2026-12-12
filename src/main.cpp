@@ -2768,6 +2768,11 @@ void printBootInfo() {
   Serial.printf("Chip       : ESP32-S3 (FNK0104A board)\n");
   Serial.printf("Free heap  : %lu bytes\n", ESP.getFreeHeap());
   Serial.printf("Free PSRAM : %lu bytes\n", ESP.getFreePsram());
+  // A8 low-water marks since boot. Same memory pools as the two lines above, so
+  // the numbers compare directly. A low mark that keeps falling over repeated
+  // question/answer cycles points to a leak; one that settles is the normal peak.
+  Serial.printf("Min heap   : %lu bytes (lowest since boot)\n", (unsigned long)ESP.getMinFreeHeap());
+  Serial.printf("Min PSRAM  : %lu bytes (lowest since boot)\n", (unsigned long)ESP.getMinFreePsram());
   Serial.printf("Button     : GPIO%d (BOOT), INPUT_PULLUP, press=LOW\n", BTN_PIN);
   Serial.printf("LED        : WS2812 x1 on GPIO%d (L4 state colours)\n", LED_PIN);
   Serial.printf("Battery    : ADC GPIO%d, Vbatt = ADC-mV x2 (Ch.5)\n", BAT_ADC_PIN);
