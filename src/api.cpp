@@ -199,8 +199,13 @@ bool apiBuildTts(char* out, size_t cap, size_t& outLen,
   // grows with the text, so the caller can synthesize long replies up to its
   // own buffer cap (ai_pipe.cpp builds the TTS body in PSRAM). The old fixed
   // txtEsc[1024] capped the spoken text at ~900 chars and returned -941 above.
-  // sample_rate:16000 keeps the TTS WAV at the board's 16 kHz I2S rate. Groq's
-  // Orpheus defaults to 24 kHz, which would play 1.5x too fast on the device.
+  // (v1.40.0) NO sample_rate. Groq's Orpheus ignores it for the audio and only
+  // RELABELS its native 24 kHz samples with whatever rate was asked for: with
+  // "sample_rate":16000 the WAV header said 16 kHz over 24 kHz data, so the
+  // board played every reply at 2/3 speed - the long-standing "deep, slow,
+  // distorted" troy voice. Measured 2026-12-07: the same text came back as the
+  // same 184312 data bytes with and without the field, headers 16000 vs 24000.
+  // Without it the header is truthful (24 kHz) and audio_io resamples to 16 kHz.
   int n = snprintf(out, cap, "{\"model\":\"%s\",\"input\":\"", model);
   if (n < 0 || (size_t)n >= cap) return false;
   size_t o = (size_t)n;
@@ -209,7 +214,7 @@ bool apiBuildTts(char* out, size_t cap, size_t& outLen,
   if (escLen >= escCap) return false;             // escaped text (or its NUL) didn't fit
   o += escLen;                                    // apiJsonEscape NUL-terminates inside
   n = snprintf(out + o, cap - o,
-               "\",\"voice\":\"%s\",\"response_format\":\"wav\",\"sample_rate\":16000}",
+               "\",\"voice\":\"%s\",\"response_format\":\"wav\"}",
                voice);
   if (n < 0 || (size_t)n >= cap - o) return false;
   o += (size_t)n;

@@ -40,3 +40,8 @@ tools/sprite_lab/publish/
 # memory-bank/progress.md "Known issues / notes".
 # reference photos of the face/eye look - proprietary, local only (served by tools/sprite_lab)
 docs/*.png
+
+# Local scratch output + one-off fix scripts in the project root (never commit).
+/build_output.txt
+/test_output*.txt
+/fix*.ps1

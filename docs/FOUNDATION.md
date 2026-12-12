@@ -202,7 +202,8 @@ Source: Freenove tutorial sketches (FNK0104AB branch) & schematics.
   (the COM number drifts: COM4 ↔ COM5 in practice; omit `--upload-port` to let PlatformIO auto-detect).
 - Serial console in the IDE: **PlatformIO serial monitor** (standard, dev rule §1.6) — VS Code status-bar
   serial-monitor button, or `pio device monitor` (uses `monitor_speed = 921600`). Type `info` / any line to
-  exercise the parser.
+  exercise the parser. `info` also prints `Min heap` / `Min PSRAM`, the lowest free memory since boot
+  (they only fall, and reset on reboot).
 - Scripted console capture (automation only): `python tools/serial_capture.py --send info`
   — auto-detects the board by Espressif USB VID `0x303A`; also `--port COMx --read <secs> --send <line>`.
   **Do not run while the serial monitor is open** — the COM port has one owner.

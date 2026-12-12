@@ -197,10 +197,11 @@ public static class FaceRenderer
     // Per-mood mouth table — mirrors src/face_preset.cpp kDefaultSettings
     // (v1.38.0). Stroke moods: (chord, depth, top-offset-from-FACE_CY);
     // pill moods: (w, h, y-offset) drawn as a full-radius pill.
-    static readonly (int W, int H, int Y) CalmM = (104, 22, 62), HappyM = (112, 34, 56), SadM = (80, 18, 66);
-    static readonly (int W, int H, int Y) SurpM = (26, 26, 62), AlertM = (40, 12, 68), ThinkM = (36, 10, 70),
-                                          SleepyM = (30, 8, 72);
-    const int TalkW = 46, TalkHBase = 12, TalkY = 64, TalkHAmp = 36;
+    // (v1.39.0) compact centred face: smaller mouths just under the eyes.
+    static readonly (int W, int H, int Y) CalmM = (60, 14, 32), HappyM = (66, 22, 30), SadM = (50, 12, 38);
+    static readonly (int W, int H, int Y) SurpM = (20, 20, 36), AlertM = (28, 9, 40), ThinkM = (26, 8, 42),
+                                          SleepyM = (22, 6, 42);
+    const int TalkW = 34, TalkHBase = 9, TalkY = 36, TalkHAmp = 26;
 
     static void Plot(byte[] px, int x, int y, ArtColor c, float cov)
     {

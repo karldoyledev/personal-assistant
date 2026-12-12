@@ -84,7 +84,7 @@ const Settings kDefaultSettings = {
   0,              // eyeStyle
   0.70f,          // archPeak
   0.42f,          // archThick
-  32,             // irisR — eye half-width; calm ky = 32*160% = 51 (64x102 oval)
+  24,             // irisR — eye half-width; calm ky = 24*160% = 38 (48x77 oval) (v1.39.0)
   8, 0, 12, 6, 0, // browLift, browSlant, browCurve, browThick, browEnable (off; ANGRY forces on)
   166, 221, 211,  // mouthR, mouthG, mouthB — same mint as the eyes
   255, 138, 160,  // blushR, blushG, blushB
@@ -94,25 +94,26 @@ const Settings kDefaultSettings = {
   42,             // blushDy
   3500u,          // happyHoldMs
   600u,           // surpriseMs
-  60000u,         // sleepyIdleMs
+  20000u,         // sleepyIdleMs (v1.41.0: was 60 s)
   2800u,          // blinkPeriodMs
   180u,           // blinkClosedMs
-  // mouths: y = offset from FACE_CY (120); the calm smile is centred ~80%
-  // down the screen like the reference (tips y=182, bottom y=204).
-  104, 22, 62,         // calm   (stroke chord, depth, top) — shallow wide "U"
-  112, 34, 56,         // happy  (stroke chord, depth, top) — deeper delighted "U"
-  26, 26, 62, 99,      // surprised (bar w,h,y,r) — round "o"
-  40, 12, 68, 99,      // alert  (bar w,h,y,r) — small parted pill
-  36, 10, 70, 99,      // think  (bar w,h,y,r) — pressed pill
-  46, 12, 64, 99, 36,  // talk   (bar w,hBase,y,r,hAmp) — pill opens with the voice
-  30, 8, 72, 99,       // sleepy (bar w,h,y,r) — tiny relaxed pill
-  80, 18, 66,          // sad    (stroke chord, depth, top) — shallow frown
+  // mouths: y = offset from FACE_CY (120). (v1.39.0) the face is pulled into
+  // a compact centred square: the calm smile sits just under the eyes
+  // (tips y=152, bottom y=166) instead of ~80% down the screen.
+  60, 14, 32,          // calm   (stroke chord, depth, top) — small "U"
+  66, 22, 30,          // happy  (stroke chord, depth, top) — deeper delighted "U"
+  20, 20, 36, 99,      // surprised (bar w,h,y,r) — round "o"
+  28, 9, 40, 99,       // alert  (bar w,h,y,r) — small parted pill
+  26, 8, 42, 99,       // think  (bar w,h,y,r) — pressed pill
+  34, 9, 36, 99, 26,   // talk   (bar w,hBase,y,r,hAmp) — pill opens with the voice
+  22, 6, 42, 99,       // sleepy (bar w,h,y,r) — tiny relaxed pill
+  50, 12, 38,          // sad    (stroke chord, depth, top) — shallow frown
   12,                  // breathSmileScale
   36,                  // talkAmpScale
   27, 37, 89,          // bgR, bgG, bgB — deep navy (#1B2559)
-  200,                 // eyeSep — centres x=60 / x=260: wide-set
-  64,                  // eyeCy  — eyes high, ~27% down
-  10,                  // mouthThick
+  116,                 // eyeSep — centres x=102 / x=218 (v1.39.0: closer together)
+  100,                 // eyeCy  — eyes y=62..138, face centred on the screen
+  8,                   // mouthThick
 };
 
 // =====================================================================

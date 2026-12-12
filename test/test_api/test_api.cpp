@@ -121,7 +121,7 @@ void test_tts_body(void) {
   TEST_ASSERT_TRUE(contains(body, "\"input\":\"Hello there\""));
   TEST_ASSERT_TRUE(contains(body, "\"voice\":\"alloy\""));
   TEST_ASSERT_TRUE(contains(body, "\"response_format\":\"wav\""));
-  TEST_ASSERT_TRUE(contains(body, "\"sample_rate\":16000"));   // 16 kHz = board I2S rate
+  TEST_ASSERT_FALSE(contains(body, "sample_rate"));   // (v1.40.0) Groq relabels 24 kHz data as 16 kHz -> deep/slow
 }
 
 // ---------------------------------------------------------------------------
@@ -229,7 +229,7 @@ void test_tts_body_long_input(void) {
   for (size_t i = cap; i < cap + 32; i++)
     TEST_ASSERT_EQUAL_UINT8(0xA5, buf[i]);                // canary untouched
   TEST_ASSERT_TRUE(contains((const char*)buf, "\"input\":\""));
-  TEST_ASSERT_TRUE(contains((const char*)buf, "\"sample_rate\":16000"));
+  TEST_ASSERT_FALSE(contains((const char*)buf, "sample_rate"));
   delete[] buf;
 }
 

@@ -7,64 +7,20 @@
 > Keep this file a **lean pointer**. On handoff: refresh "Current focus", add a one-liner per version to
 > "Recent changes", leave "Immediate next steps" as the payload for the next task.
 
-## Current focus (2026-12-06, UPDATED — v1.29.0 expressive eyebrows shipped)
+## Current focus (2026-12-12, v1.42.0 build 100)
 
-**v1.29.0 (b72):** feat — expressive eyebrows + elongated eyes + semi-circle smile, blush off by default.
-- `src/face_sprite.{h,cpp}`: new `FACE_ANGRY` mood + per-mood eyebrow configs in `poseFor()`; `drawEye()` paints an eyebrow above each eye driven by `browLift`/`browSlant`/`browCurve`/`browThick`/`browEnable` (inner brows slant down for angry). `FaceSprite::Design` + `Settings` gained brow fields. Calm squash `102→120` (elongated oval like `docs/face.png`).
-- `src/face.h`: added `FACE_ANGRY` to `FaceMood`. `src/main.cpp`: `applyPresetSettings()` applies brow design; `faceMoodCommon()` renders `FACE_ANGRY` as a frown arc (no blush).
-- `src/face_preset.{h,cpp}`: `Settings` gained brow fields + JSON round-trip; `kDefaultSettings` ships `blushOpa=0` (no blush), calm mouth `46×24`, happy mouth `70×35` (semi-circles).
-- `tools/sprite_lab/`: Studio gained Brow height/slant/thickness/curve/enable knobs + Angry mood; default preset blush-off; Export tab emits a paste-ready `FacePreset::kDefaultSettings` patch so the baked-in flashed default can be set from the studio.
-- `src/version.h`: bumped `1.28.0 → 1.29.0` (MINOR). `docs/CHANGELOG.md` + `docs/STATUS.md` updated.
-Firmware `pio run` SUCCESS v1.29.0 build 72 (RAM 55.8%, Flash 42.2%). `pio test -e native` 299/299; sanitizer gate `native_san` 299/299.
-
--- Previous focus below --
-  **v1.28.0 (b71):** feat — face preset JSON save/load with multiple named types + `facepreset` serial command.
-  New pure module `src/face_preset.{h,cpp}` with `Settings` struct, hand-rolled JSON (de)serialization,
-  round-trip validation, built-in defaults. Face timings + sprite design + mouth/blush geometry now runtime-
-  overridable. NVS namespace "face" stores presets as JSON. `facepreset <list|load|save|current|delete|apply>`.
-  Tests added: `test/test_face_preset/` (10 tests: defaults, round-trip, malformed JSON, missing fields, overflow).
-  Firmware builds successfully (RAM 55.8%, Flash 42.2%).
-
--- Previous focus below --
-  expression lets stop the loop of talking to you, I cant see and we flash and
-  loop again because its wrong. I want you to come up with examples and then
-  to use the studio to validate before it makes over to the studio
-  application." → **Face Sprite Studio is now the decision screen**; firmware
-  flashes once at the end. The studio was upgraded to the v1.27 Kawaii face
-  (9 moods incl. HAPPY "^^" arch + blush + per-mood mouths + expression knobs
-  `soft`/blush/arch/smile + example presets "soft glow"/"cheeky blush"/"robot
-  minimal"), pixel-verified, and seeded with the current look. Firmware got a
-  REAL pre-flash layering fix (v1.27.1, build 65): the opaque eyes canvas was
-  created AFTER the mouth/blush/orbit widgets and would have hidden them —
-  the canvas is now created first (base layer).
-- **Avatar = ONE skin: EYES, now KAWAII + 8 EXPRESSIVE MOODS (v1.27.1,
-  not flashed).** User ask was "Better_cuter_view_with_expressions"; they
-  picked **"Make it cuter with kawaii touches and add the other moods to
-  it too."** The flat glow-disc robot look they chose (v1.26.0, no
-  pupil/gradient/glint) is KEPT, and layered on top:
-  - **3 NEW moods** (pure `face.{h,cpp}`): **HAPPY** ("^^" closed-arch eyes
-    drawn by the pure `FaceSprite` painter via new `Params.eyeStyle=1` +
-    a big smile + blush, held `kHappyHoldMs`=3.5 s after a reply — glue
-    sets `g_faceHappyUntil` at both EF_PLAYBACK_DONE spots), **SURPRISED**
-    (first `kSurpriseMs`=600 ms of LISTEN: extra-wide discs squash 128 +
-    round "o" mouth), **SLEEPY** (IDLE after `kSleepyIdleMs`=60 s: heavy
-    lids, openPct<=32). `sad` still wins over all.
-  - **KAWAII touches** (main.cpp glue): soft pink **blush cheeks**
-    (`kBlushCol` 255,138,160 @ opa110) on CALM/HAPPY/SURPRISED/ALERT,
-    pulsing with breath; the mouth morphs per mood — idle small **smile
-    arc**, delighted big smile, "o", thin line (SLEEPY), bar (ALERT/THINK/
-    TALK), and the SAD mouth is now a **true frown** `bg_angles(180,360)`
-    (LVGL sweeps clockwise, 0°=3 o'clock/90°=bottom; the old "frown"
-    (25,155) was actually a belly arc; smile = (0,180)).
-  - Discs got a softer AA rim (`soft` 0.24) = gentle glow edge.
-  History: v1.24 flat (frozen) → v1.25 glossy (too polished) → v1.26 flat +
-  animated (keep) → v1.27.0 kawaii + expressive.
-- **Voice A/B = CONCLUSION (prior):** Azure `emma` + GCP `Neural2-F` sound **natural**; every
-  Groq Orpheus variant is robotic/slow. Root cause = source voice render, NOT the chain →
-  `docs/ROADMAP-voice.md` §3.3. **Groq PARKED; priority Azure → GCP → Groq.** Board on Azure `emma`
-  (:8001 proxy). **User wants NO more TTS changes for now** — native-Azure default (ask #3) paused.
+- **Hardening track.** A8 (lowest-ever free heap/PSRAM in `info` + boot banner) is built in
+  `src/main.cpp` `printBootInfo()`; host + sanitizer 326/326, `pio run` SUCCESS, **not flashed yet**.
+- **Face is DONE**, hardware-verified 2026-12-12 (v1.41.2 build 99). Live tuning from the Face Sprite
+  Studio (`tools/sprite_lab/`) needs no reflash.
+- **Voice:** native TTS provider chain Azure → GCP → Groq (v1.36.0); long answers are spoken in parts (v1.40.0).
 
 ## Recent changes (one line per item; detail → CHANGELOG.md)
+- **v1.42.0 (b100, not flashed):** `info`/boot banner show `Min heap` + `Min PSRAM` since boot (A8).
+- **v1.41.0–v1.41.2 (b99, hw-verified):** idle face sleeps with floating Zs, no bobbing; THINK glances + quizzical brows.
+- **v1.40.0–v1.40.1:** long answers play in full, spoken in parts (`tts_chunk`).
+- **v1.36.0–v1.39.2:** TTS provider chain, live face tuning, kawaii redesign, TTS crash + 24 kHz fixes.
+- **v1.28.0–v1.35.0:** face presets (JSON/NVS), brows, mouth and THINK pose tuning.
 - **v1.27.1 (b65, not flashed):** fix — the EYES avatar **layering bug** (the
   opaque eyes canvas was created after the mouth/blush/orbit widgets and was
   going to hide them; canvas is now the base layer, created first). Found
@@ -114,37 +70,15 @@ Firmware `pio run` SUCCESS v1.29.0 build 72 (RAM 55.8%, Flash 42.2%). `pio test 
 - **Earlier:** v1.18 (`retro`) · v1.17 (DOT family) · v1.16 (full-screen face) · v1.15 (procedural avatar).
 
 ## Immediate next steps (handoff payload)
-0. **DESIGN FIRST, FLASH ONCE (studio is the decision screen).** Ask the user
-   to open `tools/sprite_lab/run_sprite_lab.cmd` → http://localhost:5180 and
-   review the contact sheet under "v1.27 Kawaii (current)" (now blush-off) +
-   the **new Expression knobs: Brow height / Brow slant (angry) / Brow
-   thickness / Brow curve + Eyebrows on/off**, plus the "^^" arch peak/thick.
-   They answer in normal words ("make the brows angry", "no blush"), we change
-   the shared numbers (studio presets AND the firmware constants — 1:1), they
-   re-look in the browser. ONLY when they say "that's the one" do we flash.
-1. **HANDOFF — flash + hardware-verify v1.29.0 (build 72)** after the studio
-   look is locked: idle (FLAT cyan discs, soft rim, **no blush**, neutral
-   brows, elongated oval eyes + small semi-circle smile), `listen` (SURPRISED
-   "o" + wide eyes + high brows), `think` (squint), `speak` (voice mouth), a
-   REAL reply ending ~3.5 s of "^^" + smile (+blush only if re-enabled),
-   ~60 s quiet IDLE = dozing eyes, AI error = droop + true frown + **angry
-   brows available via the ANGRY mood / preset**. To change the baked-in
-   flashed default: Studio **Export** tab → paste the `kDefaultSettings`
-   patch into `src/face_preset.cpp` → bump version → `pio run` → flash.
-   Or switch looks at runtime without rebuilding: `facepreset save <name>` /
-   `facepreset current <name>` / `facepreset apply <name>` (NVS).
-2. **User taste note:** the reference `docs/face.png` = flat glowing circles
-   + a small cyan bar mouth, NO pupils/glint — animation + expressions MUST
-   stay. Tune in the STUDIO first (knobs), then port: `er/eg/eb` + `soft` +
-   arch peak/thick in `src/face_sprite.cpp`, `kMouthCol`/`kBlushCol`/blush
-   opa+size/smile scale in `main.cpp`, timings
-   `Face::kHappyHoldMs/kSurpriseMs/kSleepyIdleMs` in `src/face.h`.
-3. **A5/B5 (hardening):** leak tripwire + live regression gate together (then **B3** canary audit; A6/A7/A8 as effort allows).
-4. **Voice:** per-tier TTS voices; expose mic amplitude for the face (playback amplitude already exposed).
+1. **Flash v1.42.0 and check A8:** `info` shows `Min heap` / `Min PSRAM`, each <= the matching `Free` line.
+2. **A5 + B5 together:** live gate script (extend `tools/smoke_test.ps1` or new `tools/live_gate.ps1`).
+   Compare `Free heap` / `Free PSRAM` before and after 3 full cycles (within ~2 KB). Do NOT use the `Min`
+   lines for that: they only fall. Include a multi-part answer (v1.40.0 allocates per part).
+3. **B3** canary audit, then A4 / A6 / A7 → `docs/ROADMAP-hardening.md`.
+4. **Voice:** per-tier TTS voices; mic amplitude for the face.
 5. **Local AI tier** (once a Raspberry Pi is available).
 
 ## Open decisions
 - Azure/GCP native STT need adapters (not OpenAI-compatible) — deferred to Voice element.
 - OpenRouter `:free` LLM rotation + paid backup stay Persona-Lab/Voice scope (C3 deferral).
 - Local AI tier (Pi) **not started** — no Raspberry Pi yet.
-- Avatar polish (S7): hardware-verify the single EYES skin; optionally strip the surrounding mouth/orbit/ring so the screen is only the two eyes.

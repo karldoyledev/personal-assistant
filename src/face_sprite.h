@@ -37,7 +37,7 @@ struct Params {
   int   pupilPct;      // pupil radius as % of irisR
   int   squash;        // vertical iris squash %  (100 = round, 70 squint, 125 wide)
   int   gazeX, gazeY;  // pupil centre offset (px), clamped inside the iris
-  int   eyeStyle;      // (v1.27.0) 0 = flat glow disc  ·  1 = happy "^^" arch
+  int   eyeStyle;      // 0 = flat glow disc · 1 = happy "^^" arch · 2 = asleep "‿" (v1.41.0)
   // (v1.29.0) eyebrows — drawn above each eye so expressions (angry / sad /
   // surprised / happy) are driven by brow height, slant and curve.
   int   browLift;      // px the brow sits above the eye top (0 = on the eye)
@@ -48,6 +48,10 @@ struct Params {
   // (v1.33.0) eyelid direction — 0 = cover from the top (default, sleepy),
   // 1 = cover from the bottom (thinking / looking up).
   int   lidDir = 0;
+  // (v1.41.1) quizzical brows: px the brow on the side the eyes look toward
+  // rises (and arches more); the other brow drops by half and flattens.
+  // 0 = symmetric brows (every mood except THINK).
+  int   browAsym = 0;
 };
 
 // The frame picker: turn the pure face state into a concrete pose. Pure +

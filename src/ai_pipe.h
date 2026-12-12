@@ -24,41 +24,47 @@
 #define AI_TTS_PATH   "/audio/speech"
 
 struct AiPipeCfg {
-  const char* apiBase;      // OpenAI-compatible default base
-  const char* apiStt;       // per-step overrides ("" = use apiBase)
-  const char* apiChat;
-  const char* apiTts;
-  const char* sttProv;      // ""/auto = OpenAI multipart | "azure" | "gcp" (forced FIRST in the STT chain)
-  const char* sttRegion;    // Azure region (used only with the azure STT adapter)
-  const char* sttKey;       // per-step keys ("" = fall back to aiKey / azure baked)
-  const char* chatKey;
-  const char* ttsKey;
-  const char* aiKey;        // global Bearer key
+  // (v1.39.0) EVERY field has a safe default. main.cpp used to build this as
+  // `AiPipeCfg cfg;` (default-init = stack garbage) and never set the v1.36.0
+  // ttsProv / apiTtsAzure / apiTtsGcp fields, so the TTS hop strcmp()'d a
+  // garbage pointer and PANIC-reset the board after "LLM ok". Host tests used
+  // `AiPipeCfg c{}` (zeroed) and never saw it. test_cfg_default_init_is_safe
+  // pins this: a forgotten field is now nullptr ("unset"), never garbage.
+  const char* apiBase = nullptr;      // OpenAI-compatible default base
+  const char* apiStt = nullptr;       // per-step overrides ("" = use apiBase)
+  const char* apiChat = nullptr;
+  const char* apiTts = nullptr;
+  const char* sttProv = nullptr;      // ""/auto = OpenAI multipart | "azure" | "gcp" (forced FIRST in the STT chain)
+  const char* sttRegion = nullptr;    // Azure region (used only with the azure STT adapter)
+  const char* sttKey = nullptr;       // per-step keys ("" = fall back to aiKey / azure baked)
+  const char* chatKey = nullptr;
+  const char* ttsKey = nullptr;
+  const char* aiKey = nullptr;        // global Bearer key
   // (v1.35.0) TTS provider chain: \"\"/auto = Azure -> GCP -> Groq | \"azure\" |
   // \"gcp\" | \"groq\" (force a single provider). Azure/GCP use their local proxy
   // base URLs (cfg.apiTtsAzure / cfg.apiTtsGcp); Groq uses cfg.apiTts/cfg.apiBase.
-  const char* ttsProv;
-  const char* apiTtsAzure;  // Azure TTS proxy base (\"\" = skip Azure in the chain)
-  const char* apiTtsGcp;    // GCP TTS proxy base (\"\" = skip GCP in the chain)
-  const char* sttModel;
-  const char* chatModel;
-  const char* ttsModel;
-  const char* ttsVoice;
-  const char* sysPrompt;    // LLM system prompt
+  const char* ttsProv = nullptr;
+  const char* apiTtsAzure = nullptr;  // Azure TTS proxy base (\"\" = skip Azure in the chain)
+  const char* apiTtsGcp = nullptr;    // GCP TTS proxy base (\"\" = skip GCP in the chain)
+  const char* sttModel = nullptr;
+  const char* chatModel = nullptr;
+  const char* ttsModel = nullptr;
+  const char* ttsVoice = nullptr;
+  const char* sysPrompt = nullptr;    // LLM system prompt
   // (v1.14.0) Orpheus cadence/delivery direction for this job's TTS hop.
   // NULL -> module default (TTS_SPEED_HINT "[fast] "); "" -> no direction;
   // otherwise the provider's documented bracket tag text (e.g. "[fast] ",
   // "[cheerful] "). main owns the live string (g_ttsHint, `ttshint` command,
   // NVS-persisted) and passes it here; the hop still gates on the Orpheus
   // model id so a future non-Orpheus provider never speaks the tag literally.
-  const char* ttsHint;
-  const char* azureKey;     // baked Azure fallback key (azure STT and no sttKey)
+  const char* ttsHint = nullptr;
+  const char* azureKey = nullptr;     // baked Azure fallback key (azure STT and no sttKey)
   // C1 failover wiring (ROADMAP-hardening Track C): the registry tier selected
   // for THIS job (null = default LOW / echo) drives per-step endpoints via
   // aiEndpointFor; allowPaid gates paid fallbacks (ROADMAP-voice §5, default
   // false = never auto-spend).
-  const ModelEntry* entry;
-  bool allowPaid;
+  const ModelEntry* entry = nullptr;
+  bool allowPaid = false;
   // C3 mid-pipeline failover policy (ROADMAP-hardening Track C, STT-TTS-PIPELINE
   // §6/§7) — the THINK budget + the cooldown windows:
   //   budgetMs — wall-clock THINK budget the pipeline enforces ITSELF (main passes
@@ -71,10 +77,10 @@ struct AiPipeCfg {
   //     (10 s backoff) and CLEARED the moment that provider answers OK, so a
   //     provider that 429'd/refused on the last question is skipped by the next
   //     one and recovers without waiting out a stale window.
-  uint32_t budgetMs;
-  struct AiCooldowns*    llmCds;     // full defs in ai_client.h (pointer kept
-  struct AiTtsCooldowns* ttsCds;     //   opaque here to avoid pulling api.h into
-  struct AiSttCooldowns* sttCds;     //   every ai_pipe.h consumer)
+  uint32_t budgetMs = 0;
+  struct AiCooldowns*    llmCds = nullptr;     // full defs in ai_client.h (pointer kept
+  struct AiTtsCooldowns* ttsCds = nullptr;     //   opaque here to avoid pulling api.h into
+  struct AiSttCooldowns* sttCds = nullptr;     //   every ai_pipe.h consumer)
 };
 
 using AiLogFn = void (*)(const char* tag, const char* msg);
@@ -120,3 +126,14 @@ int aiPipeRun(const AiPipeCfg& cfg,
               char* replyText, size_t replyCap,
               uint8_t** ttsOut, uint32_t& ttsLen,
               char* tierUsed, size_t tierCap);
+
+// (v1.40.0) TTS-only continuation: speak `textLen` bytes of `text` through the
+// same provider chain as the pipeline's TTS hop (cfg supplies the keys/models
+// and the tier via cfg.entry). Same return contract as aiPipeRun: [200,400)
+// with the WAV in *ttsOut (caller frees), else a negative / HTTP error code.
+int aiTtsRun(const AiPipeCfg& cfg,
+             volatile const char*& hopName, char* rtcHope,
+             AiLogFn log,
+             const AiPlat& plat, const AiHttp& http,
+             const char* text, size_t textLen,
+             uint8_t** ttsOut, uint32_t& ttsLen);

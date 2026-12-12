@@ -81,6 +81,12 @@
 //    3072 KB = 96 s    (max recommended - peak ~5.6 MB)
 // A bigger download simply plays longer; playback streams from this one buffer,
 // so there is NO extra memory cost while playing.
+// (v1.40.0) Characters of reply text per TTS request. Groq Orpheus allows 200
+// per request (incl. the "[fast] " cadence tag) and silently drops the end of a
+// longer input, so long answers are spoken as chunks of up to this many chars,
+// cut at sentence / clause breaks (src/tts_chunk.h).
+#define AI_TTS_CHUNK  180
+
 #define AI_TTS_WAV_CAP (2UL * 1024UL * 1024UL)
 
 // ====== PART 2 FOLLOWS (JSON body cap + compile-time safety checks) ======
@@ -105,6 +111,8 @@ static_assert(AI_REPLY_LEN >= AI_TEXT_LEN,
     "AI_REPLY_LEN: must be at least AI_TEXT_LEN "
     "(the answer can't be shorter than the question you asked).");
 
+static_assert(AI_TTS_CHUNK > 0 && AI_TTS_CHUNK <= AI_TTS_CHARS,
+              "AI_TTS_CHUNK must be positive and no larger than AI_TTS_CHARS.");
 static_assert(AI_TTS_CHARS > 0 && AI_TTS_CHARS <= AI_REPLY_LEN,
     "AI_TTS_CHARS: must be between 1 and AI_REPLY_LEN "
     "(you can't speak more than has been written).");

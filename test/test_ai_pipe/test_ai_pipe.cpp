@@ -9,6 +9,7 @@
 #include <cstring>
 #include <cstdio>
 #include <cstdlib>
+#include <new>
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -18,6 +19,7 @@
 #include "../../src/model_registry.cpp"
 #include "../../src/name_extractor.cpp"
 #include "../../src/ai_client.cpp"
+#include "../../src/tts_chunk.cpp"
 #include "../../src/ai_pipe.cpp"
 
 // ===========================================================================
@@ -54,6 +56,9 @@ enum MockMode {
   // pipeline must play the second draw rather than fail the whole job).
   M_TTS_ANOMALY_THEN_OK,   // draw 1 = pause-packed, draw 2+ = normal
   M_TTS_ANOMALY_ALWAYS,    // every draw = pause-packed
+  // v1.39.0 crash regressions: a TTS POST that fails leaves the body NULL.
+  M_TTS_TRANSPORT,         // TTS -> -1, body NULL (was a NULL deref -> board reset)
+  M_TTS_429,               // TTS -> 429, body NULL (was a double free of the request body)
   // C1 failover trigger modes: the PRIMARY STT adapter fails retryable and the
   // fallback adapters answer normally (or all fail) — proves the wiring drives
   // aiClassify + aiNextSttEligible from device code.
@@ -184,6 +189,8 @@ static int mockRequest(const char* url, const uint8_t* body, uint32_t bodyLen, u
       lenOut = kWavHeaderSize + n * 2;
       return w;
     };
+    if (gMode == M_TTS_TRANSPORT) { *out = nullptr; outLen = 0; return -1; }
+    if (gMode == M_TTS_429)       { *out = nullptr; outLen = 0; return 429; }
     if (gMode == M_TTS_ANOMALY_ALWAYS) { *out = makePausePacked(n); outLen = n; return 200; }
     if (gMode == M_TTS_ANOMALY_THEN_OK) {
       // Draw counter: gCalls already holds THIS call, so the first TTS draw is
@@ -474,6 +481,100 @@ void test_llm_429_surfaces_code_and_body(void) {
   TEST_ASSERT_TRUE(logHas("rate limited"));          // LLM failures DO print the body now
 }
 
+// v1.39.0 ON-DEVICE CRASH: main.cpp declared `AiPipeCfg cfg;` (default-init)
+// and never set ttsProv / apiTtsAzure / apiTtsGcp, so on the board they were
+// stack garbage and the TTS hop crashed. Every other test here uses
+// `AiPipeCfg c{}` (zeroed), which is why the suite stayed green. This test
+// default-inits a cfg on top of POISONED memory, exactly like the device
+// stack, and requires every field to come out safe.
+void test_cfg_default_init_is_safe(void) {
+  alignas(AiPipeCfg) unsigned char raw[sizeof(AiPipeCfg)];
+  memset(raw, 0xA5, sizeof(raw));
+  AiPipeCfg* c = new (raw) AiPipeCfg;          // default-init, NOT value-init
+  TEST_ASSERT_NULL(c->apiBase);   TEST_ASSERT_NULL(c->apiStt);
+  TEST_ASSERT_NULL(c->apiChat);   TEST_ASSERT_NULL(c->apiTts);
+  TEST_ASSERT_NULL(c->sttProv);   TEST_ASSERT_NULL(c->sttRegion);
+  TEST_ASSERT_NULL(c->sttKey);    TEST_ASSERT_NULL(c->chatKey);
+  TEST_ASSERT_NULL(c->ttsKey);    TEST_ASSERT_NULL(c->aiKey);
+  TEST_ASSERT_NULL(c->ttsProv);   TEST_ASSERT_NULL(c->apiTtsAzure);
+  TEST_ASSERT_NULL(c->apiTtsGcp); TEST_ASSERT_NULL(c->sttModel);
+  TEST_ASSERT_NULL(c->chatModel); TEST_ASSERT_NULL(c->ttsModel);
+  TEST_ASSERT_NULL(c->ttsVoice);  TEST_ASSERT_NULL(c->sysPrompt);
+  TEST_ASSERT_NULL(c->ttsHint);   TEST_ASSERT_NULL(c->azureKey);
+  TEST_ASSERT_NULL(c->entry);     TEST_ASSERT_FALSE(c->allowPaid);
+  TEST_ASSERT_EQUAL_UINT32(0, c->budgetMs);
+  TEST_ASSERT_NULL(c->llmCds); TEST_ASSERT_NULL(c->ttsCds); TEST_ASSERT_NULL(c->sttCds);
+  c->~AiPipeCfg();
+}
+
+// v1.39.0: the full pipeline with the TTS provider fields left UNSET (nullptr,
+// what a caller that forgets them now gets) must still speak via Groq.
+void test_tts_provider_fields_unset_still_speaks(void) {
+  AiPipeCfg cfg = baseCfg();
+  cfg.ttsProv = nullptr; cfg.apiTtsAzure = nullptr; cfg.apiTtsGcp = nullptr;
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_OK, cfg, u, sizeof(u), r, sizeof(r), &wo, wl);
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);
+  TEST_ASSERT_NOT_NULL(wo);
+  free(wo);
+}
+
+// v1.39.0: a failed TTS POST (no body) must fail the job cleanly - it used to
+// dereference a NULL local and reset the board right after "LLM ok".
+void test_tts_transport_failure_no_crash(void) {
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_TTS_TRANSPORT, baseCfg(), u, sizeof(u), r, sizeof(r), &wo, wl);
+  TEST_ASSERT_TRUE(code < 0);
+  TEST_ASSERT_NULL(wo);
+  TEST_ASSERT_TRUE(logHas("TTS failed: code -1"));
+}
+
+// v1.39.0: a retryable TTS failure (429) freed the request body twice.
+void test_tts_429_no_double_free(void) {
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_TTS_429, baseCfg(), u, sizeof(u), r, sizeof(r), &wo, wl);
+  TEST_ASSERT_EQUAL_INT(429, code);
+  TEST_ASSERT_NULL(wo);
+  TEST_ASSERT_TRUE(logHas("TTS failed: code 429"));
+}
+
+// (v1.40.0) TTS-only continuation: one more chunk through the same chain.
+void test_ai_tts_run_speaks_a_chunk(void) {
+  gMode = M_OK; gCalls.clear(); gLogs.clear(); gNow = 100000;
+  AiPlat plat = { mockNowMs, mockAlloc, mockRand };
+  AiHttp http = { mockPost, mockPostHdr };
+  AiPipeCfg cfg = baseCfg();
+  volatile const char* hop = "";
+  char rtc[4] = "-";
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const char* text = "This is the second part of a long answer.";
+  const int code = aiTtsRun(cfg, hop, rtc, mockLog, plat, http,
+                            text, strlen(text), &wo, wl);
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);
+  TEST_ASSERT_NOT_NULL(wo);
+  TEST_ASSERT_TRUE(wl > kWavHeaderSize);
+  TEST_ASSERT_EQUAL_UINT32(1, (uint32_t)gCalls.size());          // TTS only: no STT/LLM
+  TEST_ASSERT_TRUE(gCalls[0].url.find("/audio/speech") != std::string::npos);
+  TEST_ASSERT_EQUAL_STRING("TTS", (const char*)hop);
+  free(wo);
+}
+
+void test_ai_tts_run_rejects_empty_text(void) {
+  gMode = M_OK; gCalls.clear(); gLogs.clear(); gNow = 100000;
+  AiPlat plat = { mockNowMs, mockAlloc, mockRand };
+  AiHttp http = { mockPost, mockPostHdr };
+  AiPipeCfg cfg = baseCfg();
+  volatile const char* hop = "";
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  TEST_ASSERT_EQUAL_INT(-943, aiTtsRun(cfg, hop, nullptr, mockLog, plat, http,
+                                       "", 0, &wo, wl));
+  TEST_ASSERT_NULL(wo);
+  TEST_ASSERT_EQUAL_UINT32(0, (uint32_t)gCalls.size());
+}
+
 void test_tts_short_body_rejected(void) {
   char u[AI_TEXT_LEN], r[AI_TEXT_LEN];
   uint8_t* wo = nullptr; uint32_t wl = 0;
@@ -497,9 +598,10 @@ void test_llm_long_reply_survives_pipeline(void) {
   TEST_ASSERT_TRUE(wo != nullptr);                      // TTS still produced audio
   TEST_ASSERT_TRUE(wl > kWavHeaderSize);
   // the TTS hop received a body capped at the provider-safe spoken length
-  TEST_ASSERT_TRUE(gCalls[2].bodyLen < AI_TTS_CHARS * 2 + 256);
+  // (v1.40.0) the pipeline speaks only the FIRST chunk (<= AI_TTS_CHUNK chars)
+  TEST_ASSERT_TRUE(gCalls[2].bodyLen < AI_TTS_CHUNK * 2 + 256);
   TEST_ASSERT_TRUE(logHas("LLM reply clipped"));
-  TEST_ASSERT_TRUE(logHas("speak text clipped"));
+  TEST_ASSERT_TRUE(logHas("speaking in parts: first"));
   free(wo);
 }
 
@@ -992,6 +1094,12 @@ int main(int argc, char** argv) {
   RUN_TEST(test_llm_long_reply_survives_pipeline);
   RUN_TEST(test_llm_body_truncated_fails_with_sentinel);
   RUN_TEST(test_llm_reply_exact_fill);
+  RUN_TEST(test_cfg_default_init_is_safe);
+  RUN_TEST(test_tts_provider_fields_unset_still_speaks);
+  RUN_TEST(test_tts_transport_failure_no_crash);
+  RUN_TEST(test_tts_429_no_double_free);
+  RUN_TEST(test_ai_tts_run_speaks_a_chunk);
+  RUN_TEST(test_ai_tts_run_rejects_empty_text);
   RUN_TEST(test_tts_short_body_rejected);
   RUN_TEST(test_tts_min_playable_boundary);
   RUN_TEST(test_tts_wav_at_max_cap_accepted);

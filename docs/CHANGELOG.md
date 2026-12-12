@@ -9,6 +9,117 @@
 
 
 
+## 2026-12-12 - feat: lowest-ever free memory in `info` and the boot banner (v1.42.0)
+
+Source change -> version MINOR **1.41.2 -> 1.42.0** (ROADMAP-hardening A8).
+
+Reason: free heap/PSRAM were only shown as they are right now, so a slow leak or a brief dip during an AI question could only be found by comparing many logs.
+
+Change:
+- `printBootInfo()` (boot banner and `info`) prints `Min heap` and `Min PSRAM`: the lowest free amount since boot, from `ESP.getMinFreeHeap()` / `ESP.getMinFreePsram()`. They cover the same memory pools as `Free heap` / `Free PSRAM`, so the numbers compare directly.
+- The marks only fall and reset on reboot. The A5 leak check must therefore compare the *free* values before and after; the low marks show the peak use.
+
+Verification: 326/326 under `native` and the ASan/UBSan gate; `pio run` SUCCESS v1.42.0 build 100 (RAM 55.8 %, Flash 44.2 %). **Not flashed yet**, so the two lines are not confirmed on the board.
+
+## 2026-12-12 - fix: the THINK face actually looks like thinking (v1.41.1, v1.41.2)
+
+Source change -> version PATCH **1.41.0 -> 1.41.1 -> 1.41.2**.
+
+User feedback from the hardware check: THINK was "expressionless". Two causes:
+1. The gaze offset (`gazeX/gazeY`) was computed but never drawn. The v1.26.0 flat discs dropped the pupil, so "look up-right" did nothing.
+2. Eyebrows are off by default (`browEnable = 0`; only ANGRY forced them on), so nothing else carried the expression.
+
+Change:
+- v1.41.1: `render()` shifts each whole eye (and its brow) by the gaze. THINK glances up-right, slides to up-left, holds, and slides back on a 4 s cycle (new pure `faceThinkGlanceDx()`). Idle gaze no longer drifts (it would now visibly jump). SAD's downward gaze now really drops the eyes.
+- v1.41.2: THINK turns the brows on and makes them quizzical (new `Params::browAsym`): the brow on the side the eyes look toward rises and arches, the other drops and flattens. The pressed mouth is shorter and pulled toward that side. The glance is wider: step `irisR/4`, max 80 % of `irisR` (was `/5` and 55 %).
+- Tests: new `test_think_glance_cycle`, `test_gaze_idle_rests_centred`; THINK pose asserts brows on + asymmetric. 326/326 under `native` and the ASan/UBSan gate. User confirmed THINK on the board.
+
+## 2026-12-12 - feat: the idle face falls asleep with floating Zs, no more bobbing (v1.41.0)
+
+Source change -> version MINOR **1.40.1 -> 1.41.0**.
+
+User feedback from the hardware check: the idle face "jumping up and down" was annoying, and the sleepy face "looks depressed". They wanted something comical instead, like floating Zs.
+
+Change:
+- The breathing bob that moved the whole face canvas is gone; the face stays still. The idle smile still breathes slightly.
+- SLEEPY is now peacefully asleep instead of heavy drooping half-lids: closed, gently curved "‿ ‿" eyes (new `eyeStyle 2` in `face_sprite`), relaxed brows, centred gaze, and a tiny content smile.
+- New pure `faceZzzAt()` in `face.cpp`: three "Z"s rise from above the right eye, drift right with a slight sway, grow (Montserrat 14 → 20 → 28) and fade out at the top. They are staggered over a 3 s cycle. LVGL labels in `main.cpp` follow it.
+- The face now falls asleep after **20 s** of quiet idle (was 60 s): `Face::kSleepyIdleMs` and the preset default `sleepyIdleMs`. A face preset already saved in NVS still keeps its own value.
+- Tests: updated sleepy pose/mood tests; new `test_zzz_rise_grow_fade`. 325/325 under `native` and the ASan/UBSan gate; device build SUCCESS. User confirmed the Zs on the board.
+
+## 2026-12-07 - fix: second part of a long answer was thrown away (v1.40.1)
+
+Source change -> version PATCH **1.40.0 -> 1.40.1**.
+
+Found on the board by the `say` long-answer test: part 2 arrived 5 s before part 1 ended, but it never played. SPEAK then waited out the 20 s gap and stopped. `pollNetJobs()` discards any finished job that no serial command is waiting for (outside THINK), so it ate the prefetched part. It now leaves the result alone while `g_speakPending`. This is exactly the class of bug the new smoke step (`say` + `speak: part 3`) exists to catch.
+
+## 2026-12-07 - feat: long answers play in full, spoken in parts (v1.40.0)
+
+Source change -> version MINOR **1.39.2 -> 1.40.0**.
+
+Symptom: playback "only lasts a little bit", so long answers were cut off.
+
+Causes (three stacked limits):
+1. Groq Orpheus takes **at most 200 characters per TTS request** (Groq docs), and silently drops the end of a longer input. Measured 2026-12-07: 450 chars came back as 20 s of audio instead of ~30 s.
+2. The board clipped the spoken text to `AI_TTS_CHARS` (600).
+3. The system prompt said "Reply in one or two short sentences."
+
+Change:
+- New pure module `tts_chunk` (`ttsChunkLen` / `ttsSkipSpace`): cuts the reply into pieces of up to `AI_TTS_CHUNK` (180) chars at a sentence end, else a clause break, else a space. It never splits a UTF-8 character and never splits "3.14". Suite `test_tts_chunk` (10).
+- `ai_pipe`: the TTS hop is now `ttsHop()`. `aiPipeRun` speaks only the first chunk, so replies also start sooner. The new `aiTtsRun()` speaks any later chunk through the same provider chain and checks. Tests for both.
+- main.cpp: a new `NJ_TTS` worker job. While chunk N plays, chunk N+1 is fetched, and each chunk hands straight over to the next (log `speak: part N (x.x s)`). If a part is late, SPEAK waits up to 20 s, then stops cleanly. BOOT cancel, errors and a new question all stop the parts. The crash sentinel covers TTS jobs too. Shared `fillPipeCfg()` builds the job config.
+- The system prompt now allows full answers when the user asks for detail, a story or a list, and still keeps everyday answers short (spoken, no markdown).
+- New serial command `say <text>`: speaks any text through the parts path (a bench check that needs no microphone).
+- `tools/smoke_test.ps1`: `say`s a 447-char paragraph and requires `speak: part 3` and a `last part`.
+
+Limits now: an answer can be as long as `AI_REPLY_LEN` (8 KB, several minutes of speech). Each part is small, so `AI_TTS_WAV_CAP` no longer bounds the length.
+
+Verification: ASan+UBSan 324/324, `pio test -e native` 324/324, `pio run` OK.
+
+## 2026-12-07 - fix: Groq TTS "deep and distorted" = 24 kHz audio played as 16 kHz (v1.39.2)
+
+Source change -> version PATCH **1.39.1 -> 1.39.2**.
+
+Symptom: Groq (Orpheus `troy`) speech sounded deep and distorted, while Azure and GCP sounded fine. Earlier entries (v1.11.1, v1.13.0) blamed it on the voice's "slow, breathy texture" and added the `[fast]` cadence hint.
+
+Cause, measured 2026-12-07 against the live API with the firmware's exact body: Groq does NOT resample when asked for `"sample_rate":16000`. It returns its native 24 kHz samples with a WAV header that SAYS 16000 Hz. The same text came back as the same 184,312 data bytes with and without the field: headers 16000 Hz (5.76 s) vs 24000 Hz (3.84 s). The board trusted the header and played every reply at 2/3 speed, roughly 7 semitones low.
+
+Change: `apiBuildTts` no longer sends `sample_rate`. The header is now truthful (24 kHz) and `audio_io` resamples to the 16 kHz I2S rate (existing `resample.cpp` path). test_api / test_ai_client now assert the field is absent.
+
+Side effects: a 24 kHz reply is 1.5x the bytes, so the 2 MB `AI_TTS_WAV_CAP` now holds ~43 s of Groq speech (was ~64 s nominal). The `[fast]` hint was added to compensate for the slowdown. Speech now plays at its true speed, so if it sounds rushed, use `ttshint none` (live, persists; no reflash needed).
+
+## 2026-12-07 - fix: real cause of the AI-question crash, uninitialised TTS config (v1.39.1)
+
+Source change -> version PATCH **1.39.0 -> 1.39.1** (crash fix).
+
+Context: v1.39.0 still reset the board on every voice question, although all 310 host tests passed. Reproduced on the board with `record`, capturing the USB serial directly (the relay does not reattach after a reset, which is why earlier captures came back empty). The next boot logged `prev boot CRASHED in AI job (hop TTS)`.
+
+Cause: the v1.36.0 TTS provider chain added `ttsProv` / `apiTtsAzure` / `apiTtsGcp` to `AiPipeCfg`, but main.cpp builds the config as `AiPipeCfg cfg;` (default-init) and never set them. On the device they were stack garbage, so `strcmp(cfg.ttsProv, "azure")` read a wild pointer, a LoadProhibited PANIC. v1.39.0's shadowing/double-free fix was real, but it was on a later path.
+
+Why the tests missed it: every host test builds the config with `AiPipeCfg c{}` (value-init zeroes every field), so the TTS fields were always NULL there. The on-device smoke test only ran `chat`, which is text-only and never reaches the TTS hop.
+
+Change:
+- `AiPipeCfg`: every field now has a default member initializer (nullptr / false / 0), so a forgotten field is "unset", never garbage.
+- main.cpp: `AiPipeCfg cfg{};`, and it sets `ttsProv` / `apiTtsAzure` / `apiTtsGcp` to "" (auto chain; no Azure/GCP proxy on the device, so it lands on Groq as before v1.36.0).
+- Tests: `test_cfg_default_init_is_safe` default-inits a cfg on 0xA5-poisoned memory, like the device stack, and requires every field to be safe (verified: it FAILS against the v1.39.0 header). `test_tts_provider_fields_unset_still_speaks`.
+- `tools/smoke_test.ps1`: a full voice pipeline step (`record` -> STT -> LLM -> TTS) with asserts on `STT ok`, `speech ok`, `job done: code 2xx`, and a hard fail on `CRASHED in AI job`.
+
+Verification: ASan+UBSan 312/312, `pio test -e native` 312/312, `pio run` OK.
+
+## 2026-12-07 - fix: TTS-failover crash reset + feat: compact centred kawaii face + no scrollbar flash (v1.39.0)
+
+Source change -> version MINOR **1.38.0 -> 1.39.0** (the face layout changes).
+
+Context: on the device, v1.38.0 looked better but not kawaii enough. The eyes sat far apart and far from the mouth, and a line flashed down the right-hand edge.
+
+Change:
+- **CRASH FIX (board reset after a BOOT-press question):** the log stopped right after `LLM ok`. In `aiPipeRun`'s TTS failover loop (v1.36.0), locals named `ttsOut` / `ttsLen` shadowed the out-params, so the failure check `!*ttsOut` dereferenced a NULL local whenever a provider's POST failed. That is a LoadProhibited reset, and it also wiped the live-pushed face. A retryable failure (429/5xx/-1) also freed the request body twice. The locals are renamed `wav` / `wavLen`, the check is `!wav`, `tts` is nulled after its free, and `ttsCode` now records the failure code. New tests `test_tts_transport_failure_no_crash` and `test_tts_429_no_double_free`.
+- **Right-edge line:** this was LVGL's scrollbar. The full-screen face canvas bobs +/-2 px, so it stuck out past the screen edge and made the screen scrollable. The screen is now non-scrollable with the scrollbar off (`main.cpp`, after `lv_obj_create`).
+- **Layout:** the face is pulled into a compact centred block, about 164x110 px. `irisR` 32 -> 24 (calm oval 48x77), `eyeSep` 200 -> 116 (centres x=102/218), `eyeCy` 64 -> 100, `mouthThick` 10 -> 8. Every mouth is smaller and moved up to sit just under the eyes (calm: chord 60, depth 14, tips at y=152).
+- **Studio:** the defaults, sliders and mouth table mirror the new values.
+
+Verification: ASan+UBSan `tools\test_native_san.ps1` 310/310 and `pio test -e native` 310/310 (face default-value asserts updated). `pio run` OK. The layout was first pushed live to the board with `face facepreset set`.
+
 ## 2026-12-07 - feat: kawaii face redesign after docs/face_and_mouth.png (v1.38.0)
 
 Source change -> version MINOR **1.37.0 -> 1.38.0** (the whole face looks different).
@@ -26,6 +137,8 @@ Change:
 - Screenshots: `docs/screenshots/face-v1.37-before.png`, `face-v1.38-kawaii-after.png` (studio contact sheets).
 
 Verification: host suites `test_face` (29), `test_face_preset` (13), `test_face_sprite` (15) pass under g++ ASan+UBSan. The other standalone suites still pass. **Not yet done:** `pio run` (no PlatformIO registry access from the cloud session) and the hardware check (watch for full-screen repaint speed during the breathing bob). If an older preset was saved as current, run `face facepreset current kawaii` to see the new default.
+
+Build fix (on the PC, same version): the first `pio run` failed because the new pure function `faceMouthArc()` clashed with main.cpp's LVGL object of the same name (`static lv_obj_t* faceMouthArc`). The object is renamed `faceMouthArcObj`. v1.38.0 (build 88) then built, flashed and passed the live smoke test, and `face facepreset current kawaii` applied. The breathing-bob smoothness still needs checking by eye on the device.
 
 ---
 ## 2026-12-07 - feat: live face tuning from the studio, no reflash (v1.37.0)

@@ -42,7 +42,8 @@
 #include "wav.h"
 #include "audio_io.h"          // audio hardware glue (capture/playback/VU)
 #include "net_http.h"          // low-level HTTP(S) transport
-#include "ai_pipe.h"           // S6 STT->LLM->TTS pipeline (config snapshot)
+#include "ai_pipe.h"
+#include "tts_chunk.h"           // S6 STT->LLM->TTS pipeline (config snapshot)
 #include "ai_transport.h"      // device plat+http wiring for aiPipeRun
 #include "version.h"           // dev rule 4: semantic version (single source of truth)
 #include "version_build.h"     // dev rule 4: auto-generated build #/time (tools/version_gate.py)
@@ -151,7 +152,7 @@ TFT_eSPI tft = TFT_eSPI();
 #ifndef AI_STT_AZURE_KEY
 #define AI_STT_AZURE_KEY MODEL_KEY_AZURE
 #endif
-#define AI_SYS_PROMPT "You are a friendly assistant on a small embedded device. Reply in one or two short sentences."
+#define AI_SYS_PROMPT "You are a friendly voice assistant on a small device; your replies are spoken aloud. Keep everyday answers short, but when the user asks for detail, an explanation, a story or a list, give the full answer. Use plain sentences, no markdown."
 // C1 failover policy (ROADMAP-voice §5, `allowPaid=false`): never auto-spend.
 // The failover loops skip PAID fallbacks when false. Today's three tier
 // primaries are all free (groq + the openrouter `:free` rotation), so this is
@@ -194,6 +195,20 @@ static char   g_apiBase[AI_BASE_LEN] = AI_API_BASE;   // pipeline endpoint (http
 static char   g_apiKey[AI_KEY_LEN]   = AI_API_KEY;    // Bearer token ("" = no auth header)
 static char   g_jobUserText[AI_TEXT_LEN]  = "";       // STT output (worker -> loop)
 static char   g_jobReplyText[AI_REPLY_LEN] = "";       // LLM output (worker -> loop)
+// (v1.40.0) Long answers are spoken in chunks (Groq TTS takes <= 200 chars per
+// request). The pipeline speaks chunk 1; while it plays, an NJ_TTS job fetches
+// the next chunk, and each finished chunk hands straight over to the next.
+static char*    g_speakText    = nullptr;   // the whole reply (PSRAM, AI_REPLY_LEN)
+static uint32_t g_speakLen     = 0;
+static uint32_t g_speakPos     = 0;         // start of the next chunk to fetch
+static uint32_t g_speakNextLen = 0;         // length of the chunk being fetched
+static bool     g_speakMore    = false;     // chunks left to play
+static bool     g_speakPending = false;     // an NJ_TTS job owns the worker slot
+static bool     g_speakWaiting = false;     // a chunk ended, next not ready yet
+static uint16_t g_speakPart    = 0;         // 1-based part number now playing
+static char     g_speakTier[16] = "";       // tier that answered (C2 spoken tier)
+#define SPEAK_GAP_MAX_MS  20000             // give up if a chunk takes longer than this
+static void speakStop();                    // defined with the speak logic below
 
 // S6 provider-flex: per-step base overrides ("" = use g_apiBase) + model names.
 static char   g_apiStt[AI_BASE_LEN]  = "";            // e.g. Groq (free whisper)
@@ -362,11 +377,12 @@ static lv_obj_t*  faceSprite     = NULL;        // the LVGL canvas showing the e
 static uint16_t*  faceSpriteBuf  = NULL;        // its pixel buffer (PSRAM)
 static uint32_t   faceSpriteKey  = 0xFFFFFFFFu; // last-painted pose key (forces first paint)
 // --- SHARED widgets (every skin) ---
-static lv_obj_t* faceMouthArc   = NULL;    // smile / frown arc
+static lv_obj_t* faceMouthArcObj   = NULL;    // smile / frown arc
 static lv_obj_t* faceMouthBar   = NULL;    // flat / open mouth bar (TALK)
 static lv_obj_t* faceEarDots[6] = { NULL };// LISTEN orbit dots
 static lv_obj_t* faceThink      = NULL;    // THINK: sweeping ring (lv_arc spinner)
 static lv_obj_t* faceBlush[2]   = { NULL, NULL };  // (v1.27.0) kawaii cheek blush
+static lv_obj_t* faceZzz[kFaceZzzCount] = { NULL };  // (v1.41.0) floating Zs while asleep
 static FaceColor g_faceAccent  = { 90, 220, 120 };  // last-applied accent (for blending)
 static uint32_t  g_faceStateAt = 0;    // millis() when the current state began (sinceMs)
 static AssistantState g_facePrev = ST_IDLE;
@@ -561,7 +577,7 @@ SmEffect finishRecordingFromMachine(const char* why, uint32_t now);  // S5 machi
 //  layout) - both host-tested. Everything here is hardware/OS glue.
 // =================================================================
 
-enum NetJobKind { NJ_NONE, NJ_GET, NJ_POST_WAV, NJ_PIPELINE };
+enum NetJobKind { NJ_NONE, NJ_GET, NJ_POST_WAV, NJ_PIPELINE, NJ_TTS };  // (v1.40.0) NJ_TTS = speak the next chunk
 
 // Why the board is booting right now — printed on every boot so a crash-reboot
 // (auto-restart after a panic) is self-evident instead of just a "USB reset"
@@ -787,6 +803,8 @@ struct NetJobIn {
   char       url[256];
   uint8_t*   wav;        // owned: copy of the recording for NJ_POST_WAV
   uint32_t   wavLen;
+  const char* text;      // (v1.40.0) NJ_TTS: chunk of g_speakText (not owned)
+  uint32_t   textLen;
 };
 
 // HTTP transport (readReply + GET/POST implementation) moved to the net_http
@@ -812,6 +830,48 @@ static uint8_t*          g_netStack    = nullptr;   // NET_JOB_STACK bytes, rese
 static SemaphoreHandle_t g_jobReady    = nullptr;
 static NetJobIn          g_netJob;                  // shared one-job-at-a-time slot
 static bool              g_netWorkerUp = false;
+
+// (v1.40.0) The live AI config for one network job, shared by the pipeline
+// and the TTS continuation jobs. `sel` must outlive the job (caller's frame).
+static void fillPipeCfg(AiPipeCfg& cfg, ModelEntry& sel, const char* tierName) {
+  sel = modelByName(tierName ? tierName : "");
+  cfg = AiPipeCfg{};
+  // C1: resolve the registry tier for this job ("" -> default LOW / echo)
+  // and pass the allowPaid policy. `sel` lives on this stack frame and is
+  // only dereferenced inside aiPipeRun below, which runs synchronously.
+  cfg.entry    = &sel;
+  cfg.allowPaid = (AI_ALLOW_PAID != 0);
+  cfg.apiBase   = g_apiBase;
+  cfg.apiStt    = g_apiStt;
+  cfg.apiChat   = g_apiChat;
+  cfg.apiTts    = g_apiTts;
+  cfg.sttProv   = g_sttProv;
+  cfg.sttRegion = g_sttRegion;
+  cfg.sttKey    = g_sttKey;
+  cfg.chatKey   = g_chatKey;
+  cfg.ttsKey    = g_ttsKey;
+  cfg.aiKey     = g_apiKey;
+  cfg.sttModel  = g_sttModel;
+  cfg.chatModel = g_chatModel;
+  cfg.ttsModel  = g_ttsModel;
+  cfg.ttsVoice  = g_ttsVoice;
+  cfg.ttsHint   = g_ttsHint;
+  // (v1.39.0) the v1.36.0 TTS provider chain was never wired here, so these
+  // were uninitialised -> PANIC in the TTS hop. "" = auto chain; Azure/GCP
+  // have no proxy base on the device yet, so the chain lands on Groq.
+  cfg.ttsProv     = "";
+  cfg.apiTtsAzure = "";
+  cfg.apiTtsGcp   = "";
+  cfg.sysPrompt = AI_SYS_PROMPT;
+  cfg.azureKey  = AI_STT_AZURE_KEY;
+  // C3: the pipeline enforces the SAME wall-clock THINK budget the machine
+  // uses (40 s), and the cooldown windows are session-owned (survive this
+  // job — PTT and `chat` share them).
+  cfg.budgetMs  = THINK_TIMEOUT_MS;
+  cfg.sttCds    = &g_sttCds;
+  cfg.llmCds    = &g_llmCds;
+  cfg.ttsCds    = &g_ttsCds;
+}
 
 static void netWorker(void* param) {
   for (;;) {
@@ -840,37 +900,9 @@ static void netWorker(void* param) {
     } else if (in->kind == NJ_PIPELINE) {
       // Snapshot the live AI config for THIS job so the pipeline never races the
       // serial commands (single job at a time means this is a plain copy).
-      AiPipeCfg cfg;
-      // C1: resolve the registry tier for this job ("" -> default LOW / echo)
-      // and pass the allowPaid policy. `sel` lives on this stack frame and is
-      // only dereferenced inside aiPipeRun below, which runs synchronously.
-      ModelEntry sel = modelByName(g_modelName);
-      cfg.entry    = &sel;
-      cfg.allowPaid = (AI_ALLOW_PAID != 0);
-      cfg.apiBase   = g_apiBase;
-      cfg.apiStt    = g_apiStt;
-      cfg.apiChat   = g_apiChat;
-      cfg.apiTts    = g_apiTts;
-      cfg.sttProv   = g_sttProv;
-      cfg.sttRegion = g_sttRegion;
-      cfg.sttKey    = g_sttKey;
-      cfg.chatKey   = g_chatKey;
-      cfg.ttsKey    = g_ttsKey;
-      cfg.aiKey     = g_apiKey;
-      cfg.sttModel  = g_sttModel;
-      cfg.chatModel = g_chatModel;
-      cfg.ttsModel  = g_ttsModel;
-      cfg.ttsVoice  = g_ttsVoice;
-      cfg.ttsHint   = g_ttsHint;
-      cfg.sysPrompt = AI_SYS_PROMPT;
-      cfg.azureKey  = AI_STT_AZURE_KEY;
-      // C3: the pipeline enforces the SAME wall-clock THINK budget the machine
-      // uses (40 s), and the cooldown windows are session-owned (survive this
-      // job — PTT and `chat` share them).
-      cfg.budgetMs  = THINK_TIMEOUT_MS;
-      cfg.sttCds    = &g_sttCds;
-      cfg.llmCds    = &g_llmCds;
-      cfg.ttsCds    = &g_ttsCds;
+      AiPipeCfg cfg{};   // (v1.39.1) value-init: no field is ever stack garbage
+      ModelEntry sel;
+      fillPipeCfg(cfg, sel, g_modelName);
       char tierUsed[16];               // C2: receives the per-question spoken tier (if any)
       code = aiPipeRun(cfg, g_aiHop, g_rtcHope, logLine,
                        aiPlatDevice(), aiHttpDevice(),
@@ -880,6 +912,15 @@ static void netWorker(void* param) {
                        &reply, replyLen,
                        tierUsed, sizeof(tierUsed));   // C2: per-question spoken tier
       strlcpy(g_jobModel, tierUsed, sizeof(g_jobModel)); // C2: -> A: (tier) transcript label
+    } else if (in->kind == NJ_TTS) {
+      // (v1.40.0) speak the next chunk of the reply that is already playing.
+      // Same tier as the answer (g_speakTier), same provider chain.
+      AiPipeCfg cfg{};
+      ModelEntry sel;
+      fillPipeCfg(cfg, sel, g_speakTier[0] ? g_speakTier : g_modelName);
+      code = aiTtsRun(cfg, g_aiHop, g_rtcHope, logLine,
+                      aiPlatDevice(), aiHttpDevice(),
+                      in->text, in->textLen, &reply, replyLen);
     }
     if (in->wav) free(in->wav);
     g_jobCode = code;
@@ -932,7 +973,8 @@ static uint8_t* netJobTakeReply(uint32_t& len) {
 
 // Snapshot + spawn one job. Only returns true when it actually started.
 static bool netJobStart(NetJobKind kind, const char* url,
-                        const uint8_t* wav, uint32_t wavLen) {
+                        const uint8_t* wav, uint32_t wavLen,
+                        const char* text = nullptr, uint32_t textLen = 0) {
   // Diagnostic: every earlier failure path returned false SILENTLY, which made a
   // non-starting job (e.g. the `ping`/`http` GET after a chat) indistinguishable
   // from "just didn't run". Log the actual reason so a live capture pins it.
@@ -945,6 +987,8 @@ static bool netJobStart(NetJobKind kind, const char* url,
   strlcpy(g_jobUrl, url, sizeof(g_jobUrl));
   in->wav = nullptr;
   in->wavLen = wavLen;
+  in->text = text;          // (v1.40.0) NJ_TTS chunk (points into g_speakText)
+  in->textLen = textLen;
   if (wav && wavLen) {
     in->wav = (uint8_t*)heap_caps_malloc(wavLen, MALLOC_CAP_SPIRAM);
     if (!in->wav) in->wav = (uint8_t*)malloc(wavLen);
@@ -1385,6 +1429,9 @@ static void pollNetJobs() {
   const int code = g_jobCode;
   // The THINK phase claims the result itself (S5: machineStep does it).
   if (g_sm.state == ST_THINK && g_sm.phase == PH_THINK_NET) return;
+  // (v1.40.0) a prefetched answer part belongs to the speak logic: leave it.
+  // (This discard swallowed part 2 on the first board test -> 20 s gap timeout.)
+  if (g_speakPending) return;
   if (g_netWaitCmd) {
     g_netWaitCmd = false;
     uint32_t len = 0;
@@ -1469,6 +1516,8 @@ static bool startThinkJob() {
              (unsigned long)ESP.getFreeHeap());
     logLine("NET", hi);
   }
+  speakStop();                       // (v1.40.0) a new question ends any old answer
+  g_speakPending = false;            //   (netJobStart frees a leftover part)
   return netJobStart(NJ_PIPELINE, g_apiBase, audioWav(), audioWavLen());  // STT->LLM->TTS
 }
 
@@ -1488,6 +1537,7 @@ static void abortSession(const char* reason, uint32_t now) {
   appendTranscript(reason);
   showWarning(reason);
   audioPlayStop();                   // drop the recording; nothing can play it
+  speakStop();                       // (v1.40.0) no more parts
   smForceState(g_sm, ST_IDLE, now);
   applyState("AI failed");
 }
@@ -1525,6 +1575,146 @@ SmEffect finishRecordingFromMachine(const char* why, uint32_t now) {
   return EF_NONE;
 }
 
+// ---- (v1.40.0) long answers: speak the reply chunk by chunk ----
+
+#define SPEAK_SLACK_MS 1500   // playback deadline slack; the data pump ends a chunk
+
+static void speakStop() {            // session over: no more chunks
+  g_speakMore = false;
+  g_speakWaiting = false;
+}
+
+// Remember the whole reply and where chunk 2 starts. The pipeline spoke chunk 1
+// with ttsChunkLen(reply, AI_TTS_CHUNK) - the same call here, so they agree.
+static void speakBegin() {
+  speakStop();
+  g_speakPart = 1;
+  strlcpy(g_speakTier, g_jobModel, sizeof(g_speakTier));
+  if (!g_speakText) {
+    g_speakText = (char*)heap_caps_malloc(AI_REPLY_LEN, MALLOC_CAP_SPIRAM);
+    if (!g_speakText) g_speakText = (char*)malloc(AI_REPLY_LEN);
+    if (!g_speakText) { logLine("AI", "speak: no buffer - first part only"); return; }
+  }
+  strlcpy(g_speakText, g_jobReplyText, AI_REPLY_LEN);
+  g_speakLen = (uint32_t)strlen(g_speakText);
+  g_speakPos = (uint32_t)ttsChunkLen(g_speakText, AI_TTS_CHUNK);
+  g_speakPos += (uint32_t)ttsSkipSpace(g_speakText + g_speakPos);
+  g_speakMore = g_speakPos < g_speakLen;
+  if (g_speakMore) {
+    char m[80];
+    snprintf(m, sizeof(m), "speak: long answer (%u chars) - playing it in parts",
+             (unsigned)g_speakLen);
+    logLine("AI", m);
+  }
+}
+
+// Start fetching the next chunk if the worker is free (runs during playback).
+static void speakPrefetch() {
+  if (!g_speakMore || g_speakPending || !g_speakText) return;
+  if (netJobBusy()) return;
+  const uint32_t n = (uint32_t)ttsChunkLen(g_speakText + g_speakPos, AI_TTS_CHUNK);
+  if (n == 0) { g_speakMore = false; return; }
+  g_rtcInJob = 1;                              // crash sentinel covers this job too
+  g_rtcHope[0] = '-'; g_rtcHope[1] = '\0';
+  if (netJobStart(NJ_TTS, g_apiBase, nullptr, 0, g_speakText + g_speakPos, n)) {
+    g_speakPending = true;
+    g_speakNextLen = n;
+  } else {
+    g_rtcInJob = 0;
+  }
+}
+
+// A stale continuation result after the session ended (cancel / timeout).
+static void speakReap() {
+  if (g_speakPending && !g_speakMore && g_sm.state != ST_THINK && netJobHasResult()) {
+    netJobDiscardResult();
+    g_speakPending = false;
+  }
+}
+
+static void speakFinished(uint32_t now, const char* why) {
+  speakStop();
+  if (smPlaybackFinished(g_sm, now) == EF_PLAYBACK_DONE) {
+    logLine("AUDIO", why);
+    appendTranscript("playback done");
+    applyState("playback done");
+    g_faceHappyUntil = now + Face::kHappyHoldMs;
+  }
+}
+
+// While waiting between chunks: take the next chunk's WAV when it lands.
+static void speakPoll(uint32_t now) {
+  if (!g_speakPending) { speakPrefetch(); if (!g_speakPending) return; }
+  if (!netJobHasResult()) return;
+  const int code = g_jobCode;
+  uint32_t len = 0;
+  uint8_t* wav = netJobTakeReply(len);
+  g_speakPending = false;
+  WavInfo wi;
+  const bool ok = (code > 0 && code < 400 && wav && len > kWavHeaderSize + 16 &&
+                   wavParse(wav, len, wi) && wi.dataSize > 0);
+  if (!ok) {
+    if (wav) free(wav);
+    char m[80];
+    snprintf(m, sizeof(m), "speak: part %u failed (code %d) - stopping",
+             (unsigned)(g_speakPart + 1), code);
+    logLine("AI", m);
+    speakFinished(now, "playback done (rest of answer unavailable)");
+    return;
+  }
+  audioSetWav(wav, len);                       // TAKES ownership
+  g_speakPos += g_speakNextLen;
+  g_speakPos += (uint32_t)ttsSkipSpace(g_speakText + g_speakPos);
+  g_speakMore = g_speakPos < g_speakLen;
+  g_speakWaiting = false;
+  g_speakPart++;
+  const uint32_t durMs = audioPlayStart();
+  if (durMs == 0) { speakFinished(now, "playback done (empty part)"); return; }
+  smPlaybackStarted(g_sm, durMs + SPEAK_SLACK_MS, now);
+  char m[80];
+  snprintf(m, sizeof(m), "speak: part %u (%.1f s)%s", (unsigned)g_speakPart,
+           durMs / 1000.0, g_speakMore ? "" : " - last part");
+  logLine("AI", m);
+  speakPrefetch();                             // fetch the one after while this plays
+}
+
+// (v1.40.0) `say <text>`: speak arbitrary text through the multi-part TTS path
+// (every part is an NJ_TTS job). A bench/smoke check for long answers that
+// needs no microphone: `say` a 500-char paragraph and watch "speak: part N".
+static void runSayCmd(const char* text) {
+  if (!text || !text[0]) { Serial.println("say <text>"); return; }
+  if (g_sm.state != ST_IDLE || netJobBusy()) { logLine("AI", "say: busy - try again when idle"); return; }
+  if (!g_speakText) {
+    g_speakText = (char*)heap_caps_malloc(AI_REPLY_LEN, MALLOC_CAP_SPIRAM);
+    if (!g_speakText) g_speakText = (char*)malloc(AI_REPLY_LEN);
+    if (!g_speakText) { logLine("AI", "say: no buffer"); return; }
+  }
+  strlcpy(g_speakText, text, AI_REPLY_LEN);
+  g_speakLen = (uint32_t)strlen(g_speakText);
+  g_speakPos = (uint32_t)ttsSkipSpace(g_speakText);
+  g_speakMore = g_speakPos < g_speakLen;
+  g_speakPart = 0;
+  g_speakTier[0] = '\0';
+  g_speakPending = false;
+  char m[64];
+  snprintf(m, sizeof(m), "say: %u chars", (unsigned)g_speakLen);
+  logLine("AI", m);
+  const uint32_t now = millis();
+  g_speakWaiting = true;                       // SPEAK, waiting for part 1
+  smPlaybackStarted(g_sm, SPEAK_GAP_MAX_MS, now);
+  applyState("say");
+  speakPoll(now);
+}
+
+// A chunk finished playing. true = the continuation took over (stay in SPEAK).
+static bool speakChunkEnded(uint32_t now) {
+  if (!g_speakMore) return false;
+  g_speakWaiting = true;
+  smPlaybackStarted(g_sm, SPEAK_GAP_MAX_MS, now);   // bounded wait for the next chunk
+  speakPoll(now);
+  return true;
+}
+
 // SPEAK the currently-buffered WAV (AI TTS reply, or the last WAV for `play`)
 // and arm the machine's playback deadline.
 static void playFromMachine(uint32_t now) {
@@ -1535,8 +1725,9 @@ static void playFromMachine(uint32_t now) {
     applyState("nothing to play");
     return;
   }
-  smPlaybackStarted(g_sm, durMs, now);
+  smPlaybackStarted(g_sm, durMs + SPEAK_SLACK_MS, now);   // (v1.40.0) slack: the pump ends it
   applyState("playback start");
+  speakPrefetch();                       // (v1.40.0) long answer: fetch part 2 now
 }
 
 // THINK on the network job: when it finishes, swap in the server WAV (ok) or
@@ -1573,6 +1764,7 @@ static void pollThinkNetResult() {
       snprintf(a, sizeof(a), "A: %s", g_jobReplyText);
     appendTranscript(u);
     appendTranscript(a);
+    speakBegin();                       // (v1.40.0) long answers continue in parts
   } else {
     if (reply && replyLen > 0) {
       // v1.5.2 diagnostic: dump the returned WAV header as hex so a parse
@@ -1646,11 +1838,17 @@ void machineStep() {
       }
     }
   } else if (eff == EF_PLAYBACK_DONE) {
-    logLine("AUDIO", "playback done");
-    appendTranscript("playback done");
-    applyState("playback done");
-    // (v1.27.0) a spoken reply completed -> the face reacts delighted "^^".
-    g_faceHappyUntil = now + Face::kHappyHoldMs;
+    if (g_speakWaiting) {
+      logLine("AI", "speak: next part did not arrive in time - stopping");
+      speakStop();
+    }
+    if (!speakChunkEnded(now)) {          // (v1.40.0) more parts -> keep speaking
+      logLine("AUDIO", "playback done");
+      appendTranscript("playback done");
+      applyState("playback done");
+      // (v1.27.0) a spoken reply completed -> the face reacts delighted "^^".
+      g_faceHappyUntil = now + Face::kHappyHoldMs;
+    }
   } else if (eff == EF_START_LISTEN) {
     if (!g_audioOk) {                       // can't record -> recover to IDLE
       appendTranscript("audio unavailable");
@@ -1664,8 +1862,10 @@ void machineStep() {
   }
 
   // 3) Playback pump: stream bytes while SPEAK; end SPEAK by data progress.
-  if (g_sm.state == ST_SPEAK && audioWav()) {
-    if (audioPlayPump()) {
+  if (g_sm.state == ST_SPEAK && g_speakWaiting) {
+    speakPoll(now);                       // (v1.40.0) next part landed yet?
+  } else if (g_sm.state == ST_SPEAK && audioWav()) {
+    if (audioPlayPump() && !speakChunkEnded(millis())) {
       if (smPlaybackFinished(g_sm, millis()) == EF_PLAYBACK_DONE) {
         logLine("AUDIO", "playback done");
         appendTranscript("playback done");
@@ -1676,6 +1876,7 @@ void machineStep() {
     }
   }
 
+  speakReap();                            // (v1.40.0) drop a stale part after cancel
   // 4) Catch silent machine drops (e.g. a forced `speak` with no audio).
   applyStateIfChanged("no audio");
 }
@@ -1688,6 +1889,7 @@ void onButtonPress() {
   const uint32_t now = millis();
   if (smPress(g_sm, now) == EF_CANCEL) {
     audioPlayStop();
+    speakStop();             // (v1.40.0) cancel stops a multi-part answer too
     netJobDiscardResult();   // free a finished-but-unclaimed reply now (in-flight worker busy -> no-op)
     appendTranscript("cancelled");
     applyState("PTT cancel");
@@ -1728,6 +1930,11 @@ void pollButton() {
 
 void createUi(void) {
   scr = lv_obj_create(NULL);
+  // (v1.39.0) the full-screen face canvas bobs +/-2 px, which pushed it past
+  // the screen edge, made the screen scrollable and flashed LVGL's scrollbar
+  // as a line down the right-hand side. The screen itself never scrolls.
+  lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollbar_mode(scr, LV_SCROLLBAR_MODE_OFF);
   lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
 
   // (v1.16.0) FULL-SCREEN FACE MODE — the black background + the face is the
@@ -1845,11 +2052,11 @@ static void applyPresetSettings(void) {
   kBlushCol = lv_color_make(s.blushR, s.blushG, s.blushB);
 
   // Restyle existing LVGL widgets (if createFace has already run).
-  if (faceMouthArc) {
-    lv_obj_set_style_arc_width(faceMouthArc, s.mouthThick, LV_PART_MAIN);
-    lv_obj_set_style_arc_width(faceMouthArc, s.mouthThick, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_color(faceMouthArc, kMouthCol, LV_PART_MAIN);
-    lv_obj_set_style_arc_color(faceMouthArc, kMouthCol, LV_PART_INDICATOR);
+  if (faceMouthArcObj) {
+    lv_obj_set_style_arc_width(faceMouthArcObj, s.mouthThick, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(faceMouthArcObj, s.mouthThick, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(faceMouthArcObj, kMouthCol, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(faceMouthArcObj, kMouthCol, LV_PART_INDICATOR);
   }
   if (faceMouthBar) {
     lv_obj_set_style_bg_color(faceMouthBar, kMouthCol, 0);
@@ -1887,7 +2094,7 @@ static void faceApplySkin(int skin) {
   g_faceSkin = skin;
   // the glossy sprite canvas is always visible; only the shared mood widgets
   // reset (the updater hides them per mood)
-  faceSetHidden(faceMouthArc, false);
+  faceSetHidden(faceMouthArcObj, false);
   faceSetHidden(faceMouthBar, false);
   for (int i = 0; i < 6; i++) faceSetHidden(faceEarDots[i], false);
   faceSetHidden(faceThink, false);
@@ -1989,26 +2196,26 @@ void createFace(void) {
   // LVGL draws at the arc's value end in its default (blue) theme colour —
   // was the "blue dot at the mouth" the user saw; it is hidden here by
   // making the LV_PART_KNOB fully transparent + zero size.
-  faceMouthArc = lv_arc_create(scr);
-  lv_obj_set_pos(faceMouthArc, FACE_CX - 32, FACE_CY + 12);
-  lv_obj_set_size(faceMouthArc, 64, 64);
-  lv_arc_set_bg_angles(faceMouthArc, 180, 360);  // frown = the top half (v1.27.0)
-  lv_arc_set_value(faceMouthArc, 100);
+  faceMouthArcObj = lv_arc_create(scr);
+  lv_obj_set_pos(faceMouthArcObj, FACE_CX - 32, FACE_CY + 12);
+  lv_obj_set_size(faceMouthArcObj, 64, 64);
+  lv_arc_set_bg_angles(faceMouthArcObj, 180, 360);  // frown = the top half (v1.27.0)
+  lv_arc_set_value(faceMouthArcObj, 100);
   // (v1.38.0) ONE thick round-capped stroke, like docs/face_and_mouth.png.
-  lv_obj_set_style_pad_all(faceMouthArc, 0, LV_PART_MAIN);
-  lv_obj_set_style_bg_opa(faceMouthArc, LV_OPA_TRANSP, LV_PART_MAIN);
-  lv_obj_set_style_border_width(faceMouthArc, 0, LV_PART_MAIN);
-  lv_obj_set_style_arc_width(faceMouthArc, g_faceSettings.mouthThick, LV_PART_MAIN);
-  lv_obj_set_style_arc_width(faceMouthArc, g_faceSettings.mouthThick, LV_PART_INDICATOR);
-  lv_obj_set_style_arc_rounded(faceMouthArc, true, LV_PART_MAIN);
-  lv_obj_set_style_arc_rounded(faceMouthArc, true, LV_PART_INDICATOR);
-  lv_obj_clear_flag(faceMouthArc, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_style_arc_color(faceMouthArc, kMouthCol, LV_PART_MAIN);
-  lv_obj_set_style_arc_color(faceMouthArc, kMouthCol, LV_PART_INDICATOR);
-  lv_obj_set_style_bg_opa(faceMouthArc, LV_OPA_TRANSP, LV_PART_KNOB);        // no blue dot
-  lv_obj_set_style_border_opa(faceMouthArc, 0, LV_PART_KNOB);
-  lv_obj_set_style_transform_width(faceMouthArc, 0, LV_PART_KNOB);
-  lv_obj_set_style_transform_height(faceMouthArc, 0, LV_PART_KNOB);
+  lv_obj_set_style_pad_all(faceMouthArcObj, 0, LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(faceMouthArcObj, LV_OPA_TRANSP, LV_PART_MAIN);
+  lv_obj_set_style_border_width(faceMouthArcObj, 0, LV_PART_MAIN);
+  lv_obj_set_style_arc_width(faceMouthArcObj, g_faceSettings.mouthThick, LV_PART_MAIN);
+  lv_obj_set_style_arc_width(faceMouthArcObj, g_faceSettings.mouthThick, LV_PART_INDICATOR);
+  lv_obj_set_style_arc_rounded(faceMouthArcObj, true, LV_PART_MAIN);
+  lv_obj_set_style_arc_rounded(faceMouthArcObj, true, LV_PART_INDICATOR);
+  lv_obj_clear_flag(faceMouthArcObj, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_style_arc_color(faceMouthArcObj, kMouthCol, LV_PART_MAIN);
+  lv_obj_set_style_arc_color(faceMouthArcObj, kMouthCol, LV_PART_INDICATOR);
+  lv_obj_set_style_bg_opa(faceMouthArcObj, LV_OPA_TRANSP, LV_PART_KNOB);        // no blue dot
+  lv_obj_set_style_border_opa(faceMouthArcObj, 0, LV_PART_KNOB);
+  lv_obj_set_style_transform_width(faceMouthArcObj, 0, LV_PART_KNOB);
+  lv_obj_set_style_transform_height(faceMouthArcObj, 0, LV_PART_KNOB);
   // The everyday mouth: a small rounded bar that animates per mood (see
   // faceMoodCommon) — soft white, not green.
   faceMouthBar = lv_obj_create(scr);
@@ -2031,8 +2238,17 @@ void createFace(void) {
       faceSetHidden(faceBlush[i], true);
     }
   }
-  faceSetHidden(faceMouthArc, true);
+  faceSetHidden(faceMouthArcObj, true);
   faceSetHidden(faceMouthBar, false);
+
+  // (v1.41.0) sleeping Zs: three labels animated in faceMoodCommon.
+  for (int i = 0; i < kFaceZzzCount; i++) {
+    faceZzz[i] = lv_label_create(scr);
+    lv_label_set_text(faceZzz[i], "Z");
+    lv_obj_set_style_text_color(faceZzz[i], kMouthCol, 0);
+    lv_obj_clear_flag(faceZzz[i], LV_OBJ_FLAG_CLICKABLE);
+    faceSetHidden(faceZzz[i], true);
+  }
 
   // LISTEN: six small orbit dots (a soft listening halo, tier accent).
   for (int i = 0; i < 6; i++) {
@@ -2149,22 +2365,23 @@ static void faceMoodCommon(const FaceParams& p) {
   // (v1.38.0) smile / frown = one round-capped stroke: chord w, depth h,
   // top edge y. faceMouthArc() (pure, shared with the studio) finds the circle.
   auto strokeArc = [&s](lv_coord_t w, lv_coord_t h, lv_coord_t y, bool frown) {
-    faceSetHidden(faceMouthArc, false);
+    faceSetHidden(faceMouthArcObj, false);
     faceSetHidden(faceMouthBar, true);
     const FaceArcGeom g = faceMouthArc(FACE_CX, y, w, h, s.mouthThick, frown);
-    lv_arc_set_bg_angles(faceMouthArc, (uint16_t)g.a0, (uint16_t)g.a1);
-    lv_arc_set_angles(faceMouthArc, (uint16_t)g.a0, (uint16_t)g.a1);
-    lv_obj_set_size(faceMouthArc, g.size, g.size);
-    lv_obj_set_pos(faceMouthArc, g.x, g.y);
+    lv_arc_set_bg_angles(faceMouthArcObj, (uint16_t)g.a0, (uint16_t)g.a1);
+    lv_arc_set_angles(faceMouthArcObj, (uint16_t)g.a0, (uint16_t)g.a1);
+    lv_obj_set_size(faceMouthArcObj, g.size, g.size);
+    lv_obj_set_pos(faceMouthArcObj, g.x, g.y);
   };
   auto smileArc = [&strokeArc](lv_coord_t w, lv_coord_t h, lv_coord_t y) {
     strokeArc(w, h, y, false);
   };
-  auto mouthBar = [](lv_coord_t w, lv_coord_t h, lv_coord_t y, int radius) {
-    faceSetHidden(faceMouthArc, true);
+  auto mouthBar = [](lv_coord_t w, lv_coord_t h, lv_coord_t y, int radius,
+                     lv_coord_t dx = 0) {
+    faceSetHidden(faceMouthArcObj, true);
     faceSetHidden(faceMouthBar, false);
     lv_obj_set_size(faceMouthBar, w, h);
-    lv_obj_set_pos(faceMouthBar, FACE_CX - w / 2, y);
+    lv_obj_set_pos(faceMouthBar, FACE_CX - w / 2 + dx, y);
     // (v1.38.0) radius >= 99 = a full pill / circle (the soft kawaii shapes).
     lv_obj_set_style_radius(faceMouthBar, radius >= 99 ? LV_RADIUS_CIRCLE : radius, 0);
   };
@@ -2184,15 +2401,15 @@ static void faceMoodCommon(const FaceParams& p) {
     case FACE_ALERT:                      // slightly parted, ready to reply
       mouthBar(s.alertW, s.alertH, FACE_CY + s.alertY, s.alertR);
       break;
-    case FACE_THINK:                      // lips pressed while thinking
-      mouthBar(s.thinkW, s.thinkH, FACE_CY + s.thinkY, s.thinkR);
+    case FACE_THINK:                      // (v1.41.1) lopsided "hmm": short, pulled to the gaze side
+      mouthBar(s.thinkW * 2 / 3, s.thinkH, FACE_CY + s.thinkY, s.thinkR, p.gazeDx * 5);
       break;
     case FACE_TALK:                       // opens wide with the playback amplitude
       mouthBar(s.talkW, s.talkHBase + (p.mouthOpenPct * s.talkHAmp) / 100,
                FACE_CY + s.talkY, s.talkR);
       break;
-    case FACE_SLEEPY:                     // dozing: a thin relaxed line
-      mouthBar(s.sleepyW, s.sleepyH, FACE_CY + s.sleepyY, s.sleepyR);
+    case FACE_SLEEPY:                     // (v1.41.0) asleep: a tiny content smile
+      smileArc(s.calmW * 2 / 3, s.calmH * 2 / 3, FACE_CY + s.calmY);
       break;
     case FACE_ANGRY:                      // intense: a tighter frown (brows on the canvas)
       strokeArc(s.sadW * 3 / 4, s.sadH, FACE_CY + s.sadY, true);
@@ -2223,6 +2440,24 @@ static void faceMoodCommon(const FaceParams& p) {
     faceSetHidden(faceEarDots[i], !listen);
     if (listen) faceSetColor(faceEarDots[i], c);
   }
+  // (v1.41.0) asleep: "Z z Z" float up from above the right eye, growing as
+  // they rise and fading out at the top (pure path: faceZzzAt in face.cpp).
+  static const lv_font_t* const kZzzFont[3] = {
+      &lv_font_montserrat_14, &lv_font_montserrat_20, &lv_font_montserrat_28 };
+  const bool asleep = (p.mood == FACE_SLEEPY);
+  const uint32_t nowMs = millis();
+  const lv_coord_t zx = FACE_CX + g_faceSettings.eyeSep / 2 + g_faceSettings.irisR - 6;
+  const lv_coord_t zy = g_faceSettings.eyeCy - 40;
+  for (int i = 0; i < kFaceZzzCount; i++) {
+    if (!faceZzz[i]) continue;
+    faceSetHidden(faceZzz[i], !asleep);
+    if (!asleep) continue;
+    const FaceZzz z = faceZzzAt(nowMs, i);
+    lv_obj_set_style_text_font(faceZzz[i], kZzzFont[z.sizeIdx], 0);
+    lv_obj_set_style_text_opa(faceZzz[i], (lv_opa_t)z.opa, 0);
+    lv_obj_set_pos(faceZzz[i], zx + z.dx, zy + z.dy);
+  }
+
   if (FACE_ACCENT_WIDGETS && p.mood == FACE_THINK) {
     faceSetHidden(faceThink, false);
     lv_arc_set_value(faceThink, (int16_t)p.thinkPct);
@@ -2245,7 +2480,7 @@ static void faceEyesUpdate(const FaceParams& p) {
 
   const FaceSprite::Params pose = FaceSprite::poseFor(
       p,
-      // (v1.38.0) wide-set eyes high on the screen (preset eyeSep / eyeCy).
+      // (v1.39.0) compact centred face (preset eyeSep / eyeCy).
       FACE_CX - g_faceSettings.eyeSep / 2 - FACE_CANVAS_X, g_faceSettings.eyeCy - FACE_CANVAS_Y,
       FACE_CX + g_faceSettings.eyeSep / 2 - FACE_CANVAS_X, g_faceSettings.eyeCy - FACE_CANVAS_Y,
       g_faceSettings.irisR);
@@ -2268,8 +2503,9 @@ static void faceEyesUpdate(const FaceParams& p) {
     lv_obj_invalidate(faceSprite);
   }
 
-  // Gentle breathing bob (peaks ~20..32 -> shift -2..+2 px).
-  lv_obj_set_pos(faceSprite, FACE_CANVAS_X, FACE_CANVAS_Y + (p.breathePct - 26) / 3);
+  // (v1.41.0) no more breathing bob: the user found the face "jumping up and
+  // down". The canvas stays put; the idle smile still breathes subtly.
+  lv_obj_set_pos(faceSprite, FACE_CANVAS_X, FACE_CANVAS_Y);
 
   faceMoodCommon(p);
 }
@@ -2532,6 +2768,11 @@ void printBootInfo() {
   Serial.printf("Chip       : ESP32-S3 (FNK0104A board)\n");
   Serial.printf("Free heap  : %lu bytes\n", ESP.getFreeHeap());
   Serial.printf("Free PSRAM : %lu bytes\n", ESP.getFreePsram());
+  // A8 low-water marks since boot. Same memory pools as the two lines above, so
+  // the numbers compare directly. A low mark that keeps falling over repeated
+  // question/answer cycles points to a leak; one that settles is the normal peak.
+  Serial.printf("Min heap   : %lu bytes (lowest since boot)\n", (unsigned long)ESP.getMinFreeHeap());
+  Serial.printf("Min PSRAM  : %lu bytes (lowest since boot)\n", (unsigned long)ESP.getMinFreePsram());
   Serial.printf("Button     : GPIO%d (BOOT), INPUT_PULLUP, press=LOW\n", BTN_PIN);
   Serial.printf("LED        : WS2812 x1 on GPIO%d (L4 state colours)\n", LED_PIN);
   Serial.printf("Battery    : ADC GPIO%d, Vbatt = ADC-mV x2 (Ch.5)\n", BAT_ADC_PIN);
@@ -2599,6 +2840,7 @@ void printHelp() {
   Serial.println("  facepreset <list|load|save|current|delete|apply> [name]  - face+mood design presets (JSON in NVS)");
   Serial.println("  key <k>   - set the AI API key (persists in NVS; empty clears)");
   Serial.println("  record   - record 3 s, then put it through the pipeline");
+  Serial.println("  say <t>  - speak text (long text plays in parts, like a long answer)");
   Serial.println("  play     - replay the last WAV (recording or last reply)");
   Serial.println("  vu       - mic level meter for 1 s");
   Serial.println("  audio    - audio status");
@@ -2889,6 +3131,10 @@ void handleSerial() {
             break;
           }
           case CMD_UNKNOWN:
+            if (line.startsWith("say ")) {        // (v1.40.0) speak text via the parts path
+              runSayCmd(raw.substring(4).c_str());
+              break;
+            }
             Serial.printf("> unknown: %s (try 'help')\n", line.c_str());
             break;
           default: break;

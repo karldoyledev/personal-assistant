@@ -8,7 +8,7 @@ namespace Face {
   uint32_t kBlinkClosedMs = 180u;
   uint32_t kHappyHoldMs   = 3500u;
   uint32_t kSurpriseMs    = 600u;
-  uint32_t kSleepyIdleMs  = 60000u;
+  uint32_t kSleepyIdleMs  = 20000u;
 }
 
 // =====================================================================
@@ -37,6 +37,16 @@ FaceColor faceAccentBlend(FaceColor a, FaceColor b, uint8_t blend) {
   r.g = (uint8_t)((a.g * inv + b.g * w) / 100u);
   r.b = (uint8_t)((a.b * inv + b.b * w) / 100u);
   return r;
+}
+
+// (v1.41.0) THINK glance: hold up-right, slide to up-left, hold, slide back.
+int faceThinkGlanceDx(uint32_t sinceMs) {
+  const uint32_t c = sinceMs % kFaceThinkGlanceMs;          // 4 s cycle
+  const uint32_t hold = 1600u, move = 400u;
+  if (c < hold)                 return 3;                                   // up-right
+  if (c < hold + move)          return 3 - (int)(((c - hold) * 6u) / move);  // slide left
+  if (c < 2u * hold + move)     return -3;                                  // up-left
+  return -3 + (int)(((c - 2u * hold - move) * 6u) / move);                  // slide back
 }
 
 // A symmetric triangle wave 0..span with period span*2 (ms). Pure.
@@ -102,12 +112,12 @@ FaceParams faceParamsFor(AssistantState s, uint32_t nowMs, uint32_t sinceMs, int
       break;
     case ST_THINK:
       p.mood = FACE_THINK;
-      p.gazeDx = 2; p.gazeDy = -2;               // eyes up-right (thinking)
+      p.gazeDx = faceThinkGlanceDx(sinceMs);     // (v1.41.0) up-right <-> up-left
+      p.gazeDy = -2;
       break;
     default:                                     // ST_IDLE
-      // Pupils drift lazily: x steps -3..3 every 800 ms, y -1..1 every 2.4 s.
-      p.gazeDx = (int)((nowMs / 800u) % 7u) - 3;
-      p.gazeDy = (int)((nowMs / 2400u) % 3u) - 1;
+      // (v1.41.0) eyes rest centred: since gaze now really moves the eyes, the
+      // old 800 ms drift would make the idle face jump around.
       break;
   }
 
@@ -119,8 +129,8 @@ FaceParams faceParamsFor(AssistantState s, uint32_t nowMs, uint32_t sinceMs, int
   if (s == ST_IDLE) {
     if (happy)       p.mood = FACE_HAPPY;        // reply just finished: "^^"
     else if (sinceMs >= Face::kSleepyIdleMs) {
-      p.mood = FACE_SLEEPY;                      // dozing off after a quiet minute
-      p.gazeDx = 0; p.gazeDy = 1;                // lids droop down
+      p.mood = FACE_SLEEPY;                      // (v1.41.0) asleep: closed eyes + Zs
+      p.gazeDx = 0; p.gazeDy = 0;
     }
   }
 
@@ -184,11 +194,33 @@ void faceApplyMoodOverride(FaceParams& p, int mood) {
     case FACE_SURPRISED: p.mouthOpenPct = 45; break;
     case FACE_ALERT:     p.mouthOpenPct = 16; break;
     case FACE_HAPPY:     p.mouthOpenPct = 20; break;
-    case FACE_SLEEPY:    p.mouthOpenPct = 6;  p.gazeDy = 1; break;
+    case FACE_SLEEPY:    p.mouthOpenPct = 6;  break;
     case FACE_SAD:       p.mouthOpenPct = 8;  p.gazeDy = 2; break;
     case FACE_THINK:     p.mouthOpenPct = 8;  p.gazeDx = 2; p.gazeDy = -2; break;
     default:             p.mouthOpenPct = 8 + (p.breathePct / 8); break;
   }
+}
+
+// ---------------------------------------------------------------------------
+// (v1.41.0) floating Zs while asleep.
+// ---------------------------------------------------------------------------
+FaceZzz faceZzzAt(uint32_t nowMs, int i) {
+  if (i < 0) i = 0;
+  if (i >= kFaceZzzCount) i = kFaceZzzCount - 1;
+  const uint32_t stagger = kFaceZzzPeriodMs / (uint32_t)kFaceZzzCount;
+  const uint32_t t = (nowMs + (uint32_t)i * stagger) % kFaceZzzPeriodMs;
+  const int prog = (int)((t * 100u) / kFaceZzzPeriodMs);       // 0..99
+
+  FaceZzz z;
+  // Rise ~70 px, drift ~36 px right, with a gentle sideways sway.
+  z.dy = -(prog * 70) / 100;
+  z.dx = (prog * 36) / 100 + (triangle(t, 500) * 8) / 500 - 4;
+  z.sizeIdx = (prog < 34) ? 0 : (prog < 67 ? 1 : 2);
+  // Fade in over the first 10 %, out over the last 30 %.
+  if (prog < 10)      z.opa = (255 * prog) / 10;
+  else if (prog > 70) z.opa = (255 * (100 - prog)) / 30;
+  else                z.opa = 255;
+  return z;
 }
 
 // ---------------------------------------------------------------------------

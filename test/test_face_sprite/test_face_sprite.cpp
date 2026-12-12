@@ -51,6 +51,8 @@ void test_pose_think_squints(void) {
   TEST_ASSERT_EQUAL_INT(98, g.openPct);       // tiny sliver covered (2%)
   TEST_ASSERT_EQUAL_INT(1, g.lidDir);         // cover from the BOTTOM (thinking)
   TEST_ASSERT(g.gazeX > 0 && g.gazeY < 0);    // looks up-right
+  TEST_ASSERT_TRUE(g.browEnable);             // (v1.41.1) quizzical brows on
+  TEST_ASSERT(g.browAsym > 0);                // one brow raised
 }
 
 void test_pose_talk_opens_with_amp(void) {
@@ -70,7 +72,7 @@ void test_pose_sad_droops(void) {
 
 void test_pose_gaze_clamped_inside_iris(void) {
   FaceSprite::Params g = FaceSprite::poseFor(mk(FACE_CALM, 100, 3, 3, 8), 30, 30, 70, 30, 16);
-  const int maxOff = (16 * 55) / 100;         // 8
+  const int maxOff = (16 * 80) / 100;         // 12 (v1.41.1)
   TEST_ASSERT(g.gazeX >= -maxOff && g.gazeX <= maxOff);
   TEST_ASSERT(g.gazeY >= -maxOff && g.gazeY <= maxOff);
 }
@@ -103,10 +105,12 @@ void test_pose_surprised_wide_and_centred(void) {
 }
 
 void test_pose_sleepy_heavy_lids(void) {
+  // (v1.41.0) asleep = closed, gently curved "‿" eyes, centred — not droopy.
   FaceSprite::Params g = FaceSprite::poseFor(mk(FACE_SLEEPY, 100, 0, 1, 6), 10, 20, 50, 20, 16);
-  TEST_ASSERT(g.openPct <= 22);               // only the bottom cap shows
-  TEST_ASSERT_EQUAL_INT(150, g.squash);
-  TEST_ASSERT(g.gazeY >= 0);                  // lids droop down
+  TEST_ASSERT_EQUAL_INT(2, g.eyeStyle);
+  TEST_ASSERT_EQUAL_INT(0, g.gazeX);
+  TEST_ASSERT_EQUAL_INT(0, g.gazeY);
+  TEST_ASSERT(g.browCurve > 0);               // relaxed arch, not flat + heavy
 }
 
 // --- render() painter + buffer-boundary canary ---------------------------
