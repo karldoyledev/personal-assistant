@@ -82,9 +82,9 @@
 
 |---|---|---|
 
-| **A — Memory & heap** | buffer-boundary fixes (A1/A2 ✅ v1.5.3), heap-integrity gates at every hand-off (A3 ✅ v1.5.4), leak tripwire, allocator consolidation, low-water telemetry | ACTIVE — A8 ✅ v1.42.0 · A5 next |
+| **A — Memory & heap** | buffer-boundary fixes (A1/A2 ✅ v1.5.3), heap-integrity gates at every hand-off (A3 ✅ v1.5.4), leak tripwire, allocator consolidation, low-water telemetry | ACTIVE — A5 ✅ · A8 ✅ v1.42.0 · A4/A6/A7 left |
 
-| **B — Test coverage** | host-test the chunked de-chunker (B1 ✅ v1.5.4 — 18 tests), **ASan/UBSan gate (B2 ✅ v1.5.4 — 215/215 under clang)**, canary audit, pipeline boundary mocks (**B4 ✅ v1.8.1 — 215/215 with the 2 MB full-cap WAV + per-hop sentinels**), live regression gate | ACTIVE — B3 next |
+| **B — Test coverage** | host-test the chunked de-chunker (B1 ✅ v1.5.4 — 18 tests), **ASan/UBSan gate (B2 ✅ v1.5.4 — 215/215 under clang)**, canary audit, pipeline boundary mocks (**B4 ✅ v1.8.1 — 215/215 with the 2 MB full-cap WAV + per-hop sentinels**), live regression gate (B5 ✅ `tools/live_gate.py`) | ACTIVE — B3 next |
 
 | **C — Functional wiring** | **C1 ✅ v1.9.0** — `ai_client` failover wired (STT groq→azure→gcp + LLM/TTS classify + `allowPaid=false` gate) · **C2 ✅ v1.10.0** — `name_extractor` spoken-name routing wired (one-shot tier per question, transcript `A: (atlas) …`) · **C3 ✅ v1.11.0** — mid-pipeline failover policy decided + implemented (per-hop failover/abort policy table, `-929` THINK budget guard, session-scoped cooldowns) | **✅ DONE — Track C COMPLETE** · the motivating Groq `HTTP -1` (Models §5.9 #1) now fails over instead of surfacing as `AI error` |
 
@@ -133,6 +133,8 @@
 | `tools/test_native_san.ps1` | tools/ | **ASan + UBSan host-suite gate** → `pio test -e native_san` (llvm-mingw clang; dev rule §1.6 / ROADMAP-hardening B2) |
 | `tools/sprite_lab/` | tools/sprite_lab/ | **Face Sprite Studio** — zero-firmware face-art iteration: renders the EYES face's **9 moods** (incl. HAPPY "^^" arch, SURPRISED, SLEEPY), blush + per-mood mouths + expression knobs (glow/rim softness, blush colour/opa/size, smile scale, arch peak/thickness), A/B presets vs `docs/face*.png`, **exports the C++ constants** 1:1. Run `tools/sprite_lab/run_sprite_lab.cmd` → http://localhost:5180 |
 
+| `tools/live_gate.py` | tools/ | **live leak + regression gate** (hardening A5 + B5): warm-up + 3 full voice cycles on the board, ~5 min, uses real AI requests; `--selftest` / `--analyze <log>` need no board |
+
 | `tools/azure_tts_proxy.py` | tools/ | OpenAI-shaped `/v1/audio/speech` → **Azure Speech SSML** (16 kHz board-ready out); lets the board use Azure neural TTS with no firmware change (`apitts http://<pc>:8001/v1`, `voice emma`) |
 
 | `tools/gcp_tts_proxy.py` | tools/ | same proxy trick for **Google Cloud TTS** (`text:synthesize`, LINEAR16 16 kHz board-ready out; voice aliases + WAV passthrough/wrap); `apitts http://<pc>:8002/v1`, `voice en-US-Neural2-F` (or `neural2f`). Mirror of the Azure proxy |
@@ -157,7 +159,7 @@
 
    (mid-pipeline failover policy, v1.11.0) all done — Track C COMPLETE** — **251/251** under native +
 
-   the sanitizer gate. **A8** (low-water memory in `info`) done v1.42.0. Next: **A5/B5** (leak tripwire + live regression gate), then **B3** (canary audit).
+   the sanitizer gate. **A8** (low-water memory in `info`) done v1.42.0. **A5/B5** (live leak + regression gate, `tools/live_gate.py`) done, PASS on v1.42.0. Next: **B3** (canary audit).
 
 1. **Models hw-verify — ✅ DONE (2026-11-29, v1.10.4 build 37).** §5.7 complete: tier selection +
 

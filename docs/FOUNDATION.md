@@ -228,6 +228,8 @@ Source: Freenove tutorial sketches (FNK0104AB branch) & schematics.
 - Serial on USB is enabled by `build_flags = -DARDUINO_USB_CDC_ON_BOOT=1` in `platformio.ini`.
 - Libraries vendored in `lib/`: `TFT_eSPI` (Freenove fork, default FNK0104AB) + `TFT_eSPI_Setups`
 - Add later (from `Freenove_ESP32_S3_Display-main/Libraries/FNK0104AB/`): `Freenove_WS2812_Lib_for_ESP32` ✅ (L4), `lvgl` ✅ (L8, vendored into `lib/lvgl` v8.4.0, pruned + custom `lv_conf.h`), `ESP32-audioI2S` ✅ (L5/L6), `TJpg_Decoder`
+- Live leak + regression gate (hardening A5 + B5): `python tools/live_gate.py` — full voice cycles on the
+  board, fails on a leak, freeze, reboot, heap corruption or rejected WAV. Close the serial monitor first.
 - Host unit tests (dev rule §1.6): `pio test -e native` — Unity, one suite per
   module under `test/<module>/`. Needs a host C++ compiler (e.g. WinLibs
   MinGW-w64 or LLVM) on `PATH`.

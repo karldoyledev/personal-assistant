@@ -11,6 +11,8 @@
 
 - **Hardening track.** A8 (lowest-ever free heap/PSRAM in `info` + boot banner) is DONE in
   `src/main.cpp` `printBootInfo()`; host + sanitizer 326/326, flashed + hw-verified 2026-12-12.
+- **A5 + B5 DONE:** `tools/live_gate.py` PASS on v1.42.0 (no leak over 3 cycles). Run it after any change
+  to the AI/audio/network path. Lowest internal heap seen: ~18 KB.
 - **Face is DONE**, hardware-verified 2026-12-12 (v1.41.2 build 99). Live tuning from the Face Sprite
   Studio (`tools/sprite_lab/`) needs no reflash.
 - **Voice:** native TTS provider chain Azure → GCP → Groq (v1.36.0); long answers are spoken in parts (v1.40.0).
@@ -70,13 +72,9 @@
 - **Earlier:** v1.18 (`retro`) · v1.17 (DOT family) · v1.16 (full-screen face) · v1.15 (procedural avatar).
 
 ## Immediate next steps (handoff payload)
-1. **A5 + B5 together:** live gate script (extend `tools/smoke_test.ps1` or new `tools/live_gate.ps1`).
-   Compare `Free heap` / `Free PSRAM` before and after 3 full cycles (within ~2 KB). Do NOT use the `Min`
-   lines for that: they only fall. Take the baseline AFTER the first full cycle: ~290 KB PSRAM stays in
-   use after a smoke run (cause unchecked; numbers → CHANGELOG v1.42.0). Include a multi-part answer (v1.40.0 allocates per part).
-2. **B3** canary audit, then A4 / A6 / A7 → `docs/ROADMAP-hardening.md`.
-3. **Voice:** per-tier TTS voices; mic amplitude for the face.
-4. **Local AI tier** (once a Raspberry Pi is available).
+1. **B3** canary audit, then A4 / A6 / A7 → `docs/ROADMAP-hardening.md`.
+2. **Voice:** per-tier TTS voices; mic amplitude for the face.
+3. **Local AI tier** (once a Raspberry Pi is available).
 
 ## Open decisions
 - Azure/GCP native STT need adapters (not OpenAI-compatible) — deferred to Voice element.

@@ -9,7 +9,7 @@
 - **Build:** `pio run` SUCCESS (RAM 55.8%, Flash 44.2%). Flashed + hardware-verified 2026-12-12.
 - **Face:** done and hardware-verified. Design changes go through the Face Sprite Studio first, then firmware.
 - **Voice:** native TTS chain Azure → GCP → Groq; long answers spoken in parts.
-- **Hardening:** A8 done (v1.42.0); A5 + B5 next.
+- **Hardening:** A8 (v1.42.0) and A5 + B5 (`tools/live_gate.py`) done; B3 next.
 
 ## What works (verified on hardware)
 - **Phase 1 (archived):** S1–S6 hw-verified (S7 unbuilt) · L1–L9 labs done → `docs/archive/`.
@@ -27,7 +27,7 @@
 - **Hardening — Track C COMPLETE:** A1–A3 + B1/B2 (v1.5.3/v1.5.4) · C1 (v1.9.0) · C2 (v1.10.0) · C3 (v1.11.0). Details → STATUS.md hardening table.
 
 ## What's left
-- **Hardening:** **A5** leak check + **B5** live regression gate (together); **B3** canary audit; A4/A6/A7 as effort allows.
+- **Hardening:** **B3** canary audit; A4/A6/A7 as effort allows.
 - **Voice:** per-tier TTS voices; mic amplitude for the face.
 - **Local AI tier:** NOT STARTED (needs Raspberry Pi).
 

@@ -9,6 +9,20 @@
 
 
 
+## 2026-12-12 - tools: live leak + regression gate (ROADMAP-hardening A5 + B5)
+
+Tooling only, no firmware change and no version bump.
+
+Reason: nothing checked that the board gives its memory back after a voice cycle, and the v1.42.0 check left ~290 KB of PSRAM unexplained.
+
+Change: new `tools/live_gate.py`. It runs a warm-up and 3 measured cycles (`record` -> STT -> LLM -> TTS -> playback, then a two-part `say`). It fails on a leak over 2 KB, a BEAT gap over 10 s, a reboot, heap corruption or a rejected WAV. A run cut short by a provider error is reported as inconclusive (exit 2), not as a pass. `--selftest` proves offline that each check fails when it should; `--analyze <log>` re-checks a saved log.
+
+Result on v1.42.0 build 100: **PASS**. Heap unchanged at 73576 B after all four cycles; PSRAM -1556 B against the warm-up, almost all of it in one step, then flat.
+
+The ~290 KB is not a leak: 271398 B was the last spoken WAV, kept for `play`, and 8192 B is the long-answer text buffer, allocated once. The rest (~10 KB) does not grow. Because the kept WAV differs in size per reply, the gate corrects free PSRAM for it.
+
+Watch: internal heap fell to 17876 B at its lowest.
+
 ## 2026-12-12 - feat: lowest-ever free memory in `info` and the boot banner (v1.42.0)
 
 Source change -> version MINOR **1.41.2 -> 1.42.0** (ROADMAP-hardening A8).
