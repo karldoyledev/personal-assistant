@@ -1,14 +1,17 @@
 # ROADMAP-pi-local — self-hosted TTS & STT on a Raspberry Pi (local AI tier)
 
+> **ARCHIVED 2026-12-12 — reference only, not a plan.** Anything still open below was dropped.
+> Active plan → [`../ROADMAP.md`](../ROADMAP.md).
+
 > **Purpose — a free, unlimited, offline fallback for the AI pipeline.** Run **both TTS and STT** on a
 > Raspberry Pi on your LAN, served to the ESP32 over WiFi — no keys, no rate limits, no cloud, native
 > 16 kHz. It is the "future" tier in the [`ROADMAP-voice`](ROADMAP-voice.md) failover chain (ranks #2), but it
 > is **not set up yet** — this roadmap tracks it as its own deliverable.
 >
 > **Status:** ⏳ **NOT STARTED** — no Raspberry Pi available to build on yet. It is the **Local AI tier** element of **Phase 2** ([`ROADMAP-phase2.md`](ROADMAP-phase2.md)).
-> **Current state:** [`STATUS.md`](STATUS.md) · **History:** [`CHANGELOG.md`](CHANGELOG.md) ·
-> **Pipeline it plugs into:** [`ROADMAP-voice.md`](ROADMAP-voice.md) · **Board build (Phase 1, archived):** [`archive/ROADMAP-MVP.md`](archive/ROADMAP-MVP.md) ·
-> **Rules/hardware:** [`FOUNDATION.md`](FOUNDATION.md).
+> **Current state:** [`STATUS.md`](../STATUS.md) · **History:** [`CHANGELOG.md`](../CHANGELOG.md) ·
+> **Pipeline it plugs into:** [`ROADMAP-voice.md`](ROADMAP-voice.md) · **Board build (Phase 1, archived):** [`archive/ROADMAP-MVP.md`](ROADMAP-MVP.md) ·
+> **Rules/hardware:** [`FOUNDATION.md`](../FOUNDATION.md).
 
 ---
 

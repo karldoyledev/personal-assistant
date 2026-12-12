@@ -6,7 +6,7 @@
 
 ## Current snapshot (2026-12-12, v1.42.1 build 102)
 - **Tests:** `pio test -e native` and the ASan/UBSan gate → **352/352 PASS**.
-- **Build:** `pio run` SUCCESS (RAM 55.8%, Flash 44.2%). Not flashed yet; the board runs v1.42.0 (hw-verified 2026-12-12).
+- **Build:** `pio run` SUCCESS (RAM 55.8%, Flash 44.2%). Flashed 2026-12-12, smoke test 16/16.
 - **Face:** done and hardware-verified. Design changes go through the Face Sprite Studio first, then firmware.
 - **Voice:** native TTS chain Azure → GCP → Groq; long answers spoken in parts.
 - **Hardening:** A8 (v1.42.0) and A5 + B5 (`tools/live_gate.py`) done; B3 (v1.42.1) done, Track B complete.
@@ -23,13 +23,11 @@
   after a reply, SURPRISED wide + "o" at LISTEN start, SLEEPY heavy lids
   after 60 s idle) + **blush cheeks** + a per-mood mouth (idle smile arc /
   true frown on SAD) + the discreet top-left build-version tag; host-verified;
-  all other skins PRUNED) — **superseded by the v1.38–v1.41 redesign, hw-verified 2026-12-12** → `docs/ROADMAP-face.md`.
-- **Hardening — Track C COMPLETE:** A1–A3 + B1/B2 (v1.5.3/v1.5.4) · C1 (v1.9.0) · C2 (v1.10.0) · C3 (v1.11.0). Details → STATUS.md hardening table.
+  all other skins PRUNED) — **superseded by the v1.38–v1.41 redesign, hw-verified 2026-12-12** → `docs/archive/ROADMAP-face.md`.
+- **Hardening — Track C COMPLETE:** A1–A3 + B1/B2 (v1.5.3/v1.5.4) · C1 (v1.9.0) · C2 (v1.10.0) · C3 (v1.11.0). Details → `docs/archive/ROADMAP-hardening.md`.
 
 ## What's left
-- **Hardening:** A4/A6/A7 as effort allows.
-- **Voice:** per-tier TTS voices; mic amplitude for the face.
-- **Local AI tier:** NOT STARTED (needs Raspberry Pi).
+- Only what is in `docs/ROADMAP.md` (new 2026-12-12, empty so far).
 
 ## Known issues / notes
 - **Tooling / git hygiene (2026-12-06):** machine's active AV is **Windows Defender**

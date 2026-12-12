@@ -1,185 +1,68 @@
 # STATUS — where the project is right now
 
-
-
 > **Single source of truth for current state.** The plan files point here instead of repeating
-
 > status. Keep this file current whenever state changes; append the *why/what-happened* to
-
 > [`CHANGELOG.md`](CHANGELOG.md) · project-wide rules/hardware/tooling → [`FOUNDATION.md`](FOUNDATION.md).
-
 >
-
-> **Active plan:** Phase 2 (the elements) → [`ROADMAP-phase2.md`](ROADMAP-phase2.md), plus the
-
-> **cross-cutting hardening track** (memory safety + test gaps) → [`ROADMAP-hardening.md`](ROADMAP-hardening.md).
-
+> **Active plan:** [`ROADMAP.md`](ROADMAP.md) (started fresh 2026-12-12; the older roadmaps are in [`archive/`](archive/README.md)).
+>
 > **Phase 1 is archived** → [`archive/`](archive/README.md).
 
-
-
 ---
-
-
 
 ## Snapshot (2026-12-12)
 
-
-
 | Track | State |
-
 |---|---|
-
-| **Phase 2 — the elements (ACTIVE)** | **Models (routing) = BUILT + HW-VERIFIED** (registry + tier switching + C1 failover proven live on the board; end-to-end provider calls blocked by a network-side port-443 refusal at verify time) · **Avatar** planned · **Voice** researched (Groq primary, free) · **Pi local** not started |
-
-| **Hardening — review follow-ups (ACTIVE)** | **A1–A3 + B1 shipped** (v1.5.3: two memory bugs fixed · v1.5.4: host-tested chunked de-chunker + heap-integrity gates) · **B2 ASan/UBSan gate shipped** (dev-tooling, **222/222**) · **C1 failover wired v1.9.0** (STT groq→azure→gcp + LLM/TTS classify, `allowPaid=false` gate) · **C2 spoken-name routing v1.10.0** (`name_extractor` wired; "atlas, …" routes one question) · **C3 mid-pipeline failover policy v1.11.0** (THINK budget guard −929 + session cooldowns cleared on success) — **Track C COMPLETE** → [`ROADMAP-hardening.md`](ROADMAP-hardening.md) |
-
+| **Plan** | [`ROADMAP.md`](ROADMAP.md) — new, no items yet |
 | **Phase 1 — labs + MVP (ARCHIVED)** | S0–S6 built (S1–S6 hw-verified; S7 unbuilt) · L1–L9 done → [`archive/README.md`](archive/README.md) |
-
 | **Tests** | `pio test -e native` → **352/352 PASS** · **ASan+UBSan gate** (`tools\\test_native_san.ps1`) → **352/352 PASS** |
-
-| **Build** | **Current: v1.42.1 build 102** — `pio run` SUCCESS (RAM 55.8%, Flash 44.2%), **not flashed yet**. On the board: v1.42.0 build 100, **flashed + hardware-verified 2026-12-12** (smoke test 16/16). *Earlier face history:* `pio run` -> **SUCCESS v1.27.1 build 65** (RAM ~55.7%, Flash ~41.7%, **NOT flashed** 2026-12-06). **Avatar = FULL-SCREEN FACE MODE**: black screen + one face + red error banner; dashboard chrome removed; **ONE face - `eyes`** (BOOT tap / NVS `fc`; the only skin): **v1.27.0/1 = the kawaii expressive look** — the two FLAT solid-cyan GLOW DISCS (no pupil / gradient / glint; measured eye ~46,241,250, softer AA glow rim now) with the eyelid for blink/THINK-squint/SAD-droop, per-mood squash, breathing bob, PLUS **three new moods**: **HAPPY** "^^" arch eyes + a big smile + the blush for ~3.5 s after a reply, **SURPRISED** wide discs + a round "o" mouth for the first 0.6 s of LISTEN, **SLEEPY** heavy droopy lids after ~60 s quiet IDLE; **kawaii touches**: soft pink **blush cheeks** (CALM/HAPPY/SURPRISED/ALERT) + the mouth now morphs per mood (small breathing SMILE in idle, parted on LISTEN, "o" on SURPRISE, voice-width on TALK, true FROWN on SAD). v1.27.1 fixed a **layering bug found pre-flash**: the opaque eyes canvas was created AFTER the mouth/blush/orbit widgets and would have hidden them — the canvas is now the base layer. (v1.26.0 flat discs, only 5 moods — superseded. v1.25.0 glossy eyes — "too polished", superseded. v1.24.0 unanimated discs, superseded. Prior v1.14.1 b46 **FLASHED + live-tested**.) **Voice A/B concluded:** Groq Orpheus = robotic/slow; **Azure `emma` + GCP `Neural2-F` = natural** - root cause = source voice render, NOT the chain - [`ROADMAP-voice.md`](ROADMAP-voice.md) 3.3. **Groq PARKED; Azure `emma` (:8001).** Prior flashes: v1.11.2 b42 / v1.13.0 b44 / v1.14.0 b45. **Next (paused):** native Azure default; board on Azure `emma` (:8001 proxy). |
-
+| **Build** | **Current: v1.42.1 build 102** — `pio run` SUCCESS (RAM 55.8%, Flash 44.2%), **flashed 2026-12-12**, smoke test 16/16. Live leak gate still needs a clean run on this version (Groq TTS rate limit, HTTP 429). *Earlier face history:* `pio run` -> **SUCCESS v1.27.1 build 65** (RAM ~55.7%, Flash ~41.7%, **NOT flashed** 2026-12-06). **Avatar = FULL-SCREEN FACE MODE**: black screen + one face + red error banner; dashboard chrome removed; **ONE face - `eyes`** (BOOT tap / NVS `fc`; the only skin): **v1.27.0/1 = the kawaii expressive look** — the two FLAT solid-cyan GLOW DISCS (no pupil / gradient / glint; measured eye ~46,241,250, softer AA glow rim now) with the eyelid for blink/THINK-squint/SAD-droop, per-mood squash, breathing bob, PLUS **three new moods**: **HAPPY** "^^" arch eyes + a big smile + the blush for ~3.5 s after a reply, **SURPRISED** wide discs + a round "o" mouth for the first 0.6 s of LISTEN, **SLEEPY** heavy droopy lids after ~60 s quiet IDLE; **kawaii touches**: soft pink **blush cheeks** (CALM/HAPPY/SURPRISED/ALERT) + the mouth now morphs per mood (small breathing SMILE in idle, parted on LISTEN, "o" on SURPRISE, voice-width on TALK, true FROWN on SAD). v1.27.1 fixed a **layering bug found pre-flash**: the opaque eyes canvas was created AFTER the mouth/blush/orbit widgets and would have hidden them — the canvas is now the base layer. (v1.26.0 flat discs, only 5 moods — superseded. v1.25.0 glossy eyes — "too polished", superseded. v1.24.0 unanimated discs, superseded. Prior v1.14.1 b46 **FLASHED + live-tested**.) **Voice A/B concluded:** Groq Orpheus = robotic/slow; **Azure `emma` + GCP `Neural2-F` = natural** - root cause = source voice render, NOT the chain - [`ROADMAP-voice.md`](archive/ROADMAP-voice.md) 3.3. **Groq PARKED; Azure `emma` (:8001).** Prior flashes: v1.11.2 b42 / v1.13.0 b44 / v1.14.0 b45. **Next (paused):** native Azure default; board on Azure `emma` (:8001 proxy). |
 | **Architecture ref** | [`STT-TTS-PIPELINE.md`](STT-TTS-PIPELINE.md) — STT→LLM→TTS wire-format (chunked-TE, multipart, WAV quirks) |
 
-
-
 ---
 
+## What is built
 
-
-## Phase 2 — element status (the active roadmap)
-
-
-
-| Element | Roadmap | State | Next |
-
-|---|---|---|---|
-
-| **Avatar (face)** | [`ROADMAP-face.md`](ROADMAP-face.md) | **BUILT** (v1.38.0, 2026-12-07) - **kawaii redesign after `docs/face_and_mouth.png`**: full-screen deep-navy face, two tall wide-set mint ovals (no pupils), one thick round-capped smile low on the face; per-mood heights/lids (sad droop, sleepy bottom cap, happy "^^", surprised round + "o", angry brows), soft pill mouths for listen/think/talk/sleepy; LISTEN dots + THINK ring removed. **v1.37.0:** live tuning from the Face Sprite Studio (`face facepreset set <json>`, `face mood <name|auto>`, studio "Send to device" via `cmd.in`). Blush + brows off by default (brows on for ANGRY). | **build + hardware-verify after flash**: navy screen + mint eyes/smile; `face mood <each>` shows every mood; studio auto-send changes the TFT within ~1 s; full-screen repaint is smooth during the breathing bob; if an old preset is current, `face facepreset current kawaii` |
-
-| **Voice** | [`ROADMAP-voice.md`](ROADMAP-voice.md) | Research done — Groq covers STT+LLM+TTS free; `allowPaid=false`; failover decided; Persona Lab built | per-tier TTS voices; mic/playback amplitude for the face |
-
-| **Models (routing)** | [`ROADMAP-models.md`](ROADMAP-models.md) | ✅ **BUILT + HW-VERIFIED (all §5.7 boxes CHECKED, 2026-11-29, v1.10.4 build 37)** — `model`/`model echo|atlas|oracle`/`ask` live; keys armed (Groq + OpenRouter); C1 STT failover chain proven on hardware; **full end-to-end voice + LLM verified live: Groq LOW/MEDIUM `HTTP 200` and OpenRouter HARD `HTTP 200`** (the two earlier blockers — TLS `MBEDTLS_ERR_SSL_ALLOC_FAILED` and a `g_chatModel[32]` truncation that clipped the `:free` model name — are fixed in v1.10.3/v1.10.4) | Done — next: the **Avatar** element (hardening **C3** also shipped v1.11.0) |
-
-| **Local AI tier** | [`ROADMAP-pi-local.md`](ROADMAP-pi-local.md) | NOT STARTED — no Raspberry Pi yet | Pi gateway: Piper/Kokoro TTS + whisper STT |
-
-
-
-## Active cross-cutting track — platform hardening
-
-
-
-> From the 2026-11-29 review of the v1.5.2 PSRAM/heap/Groq-chunking fixes. Memory-safety and test-coverage
-
-> gaps are the priority; `ai_client` failover + `name_extractor` are built+tested but not yet wired into
-
-> the firmware. Itemized action list → [`ROADMAP-hardening.md`](ROADMAP-hardening.md).
-
-
-
-| Track | What it covers | Status |
-
+| Part | State | Reference |
 |---|---|---|
-
-| **A — Memory & heap** | buffer-boundary fixes (A1/A2 ✅ v1.5.3), heap-integrity gates at every hand-off (A3 ✅ v1.5.4), leak tripwire, allocator consolidation, low-water telemetry | ACTIVE — A5 ✅ · A8 ✅ v1.42.0 · A4/A6/A7 left |
-
-| **B — Test coverage** | host-test the chunked de-chunker (B1 ✅ v1.5.4 — 18 tests), **ASan/UBSan gate (B2 ✅ v1.5.4 — 215/215 under clang)**, canary audit (B3 ✅ v1.42.1, checklist in `test/README`), pipeline boundary mocks (**B4 ✅ v1.8.1 — 215/215 with the 2 MB full-cap WAV + per-hop sentinels**), live regression gate (B5 ✅ `tools/live_gate.py`) | ✅ COMPLETE (v1.42.1) |
-
-| **C — Functional wiring** | **C1 ✅ v1.9.0** — `ai_client` failover wired (STT groq→azure→gcp + LLM/TTS classify + `allowPaid=false` gate) · **C2 ✅ v1.10.0** — `name_extractor` spoken-name routing wired (one-shot tier per question, transcript `A: (atlas) …`) · **C3 ✅ v1.11.0** — mid-pipeline failover policy decided + implemented (per-hop failover/abort policy table, `-929` THINK budget guard, session-scoped cooldowns) | **✅ DONE — Track C COMPLETE** · the motivating Groq `HTTP -1` (Models §5.9 #1) now fails over instead of surfacing as `AI error` |
-
-| **D — Docs & housekeeping** | STATUS drift fixed ✅, roadmap links in place, CHANGELOG discipline | DONE / ongoing |
-
-
+| **Avatar (face)** | Hardware-verified 2026-12-12 (v1.41.2): one full-screen face, all moods, live tuning from the Face Sprite Studio | [`archive/ROADMAP-face.md`](archive/ROADMAP-face.md) |
+| **Voice** | Speech-to-text → answer → speech works on the board; TTS chain Azure → GCP → Groq; long answers are spoken in parts | [`STT-TTS-PIPELINE.md`](STT-TTS-PIPELINE.md) · [`archive/ROADMAP-voice.md`](archive/ROADMAP-voice.md) |
+| **Models (routing)** | Hardware-verified 2026-11-29 (v1.10.4): echo / atlas / oracle tiers, by command or spoken name, with failover | [`archive/ROADMAP-models.md`](archive/ROADMAP-models.md) |
+| **Safety nets** | ASan/UBSan gate, canary test for every writer (`test/README`), heap checks, live leak gate (`tools/live_gate.py`) | [`archive/ROADMAP-hardening.md`](archive/ROADMAP-hardening.md) |
 
 ---
-
-
 
 ## Phase 1 (archived) — record only
 
-
-
 > Phase 1 is no longer active. Full history in [`archive/README.md`](archive/README.md).
 
-
-
 | Area | State | Where |
-
 |---|---|---|
-
 | Learning labs | L1–L9 done & approved · L10 (SD/BLE) optional, not started | [`archive/ROADMAP-lessons.md`](archive/ROADMAP-lessons.md) + `archive/lessons/` |
-
 | MVP build | S0–S6 built (S1–S6 hw-verified) · S7 (Polish) unbuilt | [`archive/ROADMAP-MVP.md`](archive/ROADMAP-MVP.md) + `archive/assistant/` |
 
-
-
 ---
-
-
 
 ## Tools
 
-
-
 | Tool | Where | Used for |
-
 |---|---|---|
-
 | `tools/serial_capture.py` | tools/ | scripted/automated serial capture (L1) |
-
 | `tools/echo_server.py` | tools/ | LAN AI server for keyless pipeline testing (STT/LLM/TTS endpoints) |
-
 | `tools/test_native_san.ps1` | tools/ | **ASan + UBSan host-suite gate** → `pio test -e native_san` (llvm-mingw clang; dev rule §1.6 / ROADMAP-hardening B2) |
 | `tools/sprite_lab/` | tools/sprite_lab/ | **Face Sprite Studio** — zero-firmware face-art iteration: renders the EYES face's **9 moods** (incl. HAPPY "^^" arch, SURPRISED, SLEEPY), blush + per-mood mouths + expression knobs (glow/rim softness, blush colour/opa/size, smile scale, arch peak/thickness), A/B presets vs `docs/face*.png`, **exports the C++ constants** 1:1. Run `tools/sprite_lab/run_sprite_lab.cmd` → http://localhost:5180 |
-
 | `tools/live_gate.py` | tools/ | **live leak + regression gate** (hardening A5 + B5): warm-up + 3 full voice cycles on the board, ~5 min, uses real AI requests; `--selftest` / `--analyze <log>` need no board |
-
 | `tools/azure_tts_proxy.py` | tools/ | OpenAI-shaped `/v1/audio/speech` → **Azure Speech SSML** (16 kHz board-ready out); lets the board use Azure neural TTS with no firmware change (`apitts http://<pc>:8001/v1`, `voice emma`) |
-
 | `tools/gcp_tts_proxy.py` | tools/ | same proxy trick for **Google Cloud TTS** (`text:synthesize`, LINEAR16 16 kHz board-ready out; voice aliases + WAV passthrough/wrap); `apitts http://<pc>:8002/v1`, `voice en-US-Neural2-F` (or `neural2f`). Mirror of the Azure proxy |
-
 | `tools/groq_tts_proxy.py` | tools/ | **Groq-Orpheus 2× A/B tool**: OpenAI-shaped `/v1/audio/speech` → live Groq render → **phase-vocoder pitch-preserving time-stretch** (`--speed 2.0` default) → 16 kHz WAV. Answers "is Groq only wrong because it's slow?" (`apitts http://<pc>:8003/v1`, `voice troy`, `ttshint none`). numpy required |
-
 | `tools/tts_blazor/TtsPersonaLab` | tools/tts_blazor/ | TTS Persona Lab — server-side TTS/STT/LLM proxy + A/B + self-tests (Voice element) |
-
-
 
 ---
 
-
-
 ## Next actions
 
-
-
-0. **Hardening roadmap (priority)** — [`ROADMAP-hardening.md`](ROADMAP-hardening.md): **B1, A3, B2
-
-   (ASan/UBSan gate), B4, C1 (failover wiring, v1.9.0), C2 (spoken-name routing, v1.10.0) and C3
-
-   (mid-pipeline failover policy, v1.11.0) all done — Track C COMPLETE** — **251/251** under native +
-
-   the sanitizer gate. **A8** (low-water memory in `info`) done v1.42.0. **A5/B5** (live leak + regression gate, `tools/live_gate.py`) done, PASS on v1.42.0. **B3** (canary audit) done v1.42.1. Next: flash v1.42.1 and run the live gate, then **A4/A6/A7**.
-
-1. **Models hw-verify — ✅ DONE (2026-11-29, v1.10.4 build 37).** §5.7 complete: tier selection +
-
-   C1 failover chain + end-to-end calls all verified live; Groq LOW/MEDIUM and OpenRouter HARD all
-
-   returned `HTTP 200` with real replies. The two blockers found live were firmware bugs now fixed:
-
-   v1.10.3 (LVGL framebuffer → PSRAM; TLS had been `MBEDTLS_ERR_SSL_ALLOC_FAILED` — a board heap-headroom
-
-   shortfall, not ciphers/network, §5.9 #7) and v1.10.4 (`g_chatModel` truncating the OpenRouter `:free`
-
-   model → 400). Next roadmap item: **hardening C3 (mid-pipeline failover policy) — SHIPPED v1.11.0 build 38**.
-
-2. **Avatar (face) — ✅ DONE, hardware-verified 2026-12-12 (v1.41.2 build 99).** Every mood checked on the board: idle (no bob any more), asleep after 20 s with floating Zs, listen/surprised, think (eyes glance up-right ↔ up-left + quizzical brows + lopsided mouth), speak + the happy "^^" ending, sad. Details → [`ROADMAP-face.md`](ROADMAP-face.md) · history → `CHANGELOG.md` (v1.41.0–v1.41.2).
-
-3. **Voice** — per-tier TTS voices (each `ModelEntry` carries its own `tts`/`voice` → wire the registry into the voice element); expose mic/playback amplitude for the face ([`ROADMAP-voice.md`](ROADMAP-voice.md)).
-
-4. **Local AI tier** — once a Raspberry Pi is available ([`ROADMAP-pi-local.md`](ROADMAP-pi-local.md)).
-
-
+See [`ROADMAP.md`](ROADMAP.md).
 
 Detailed history → [`CHANGELOG.md`](CHANGELOG.md) · start here → [`README.md`](README.md)
 

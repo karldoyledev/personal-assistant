@@ -1,5 +1,8 @@
 # ROADMAP-hardening — platform hardening: memory safety, testing gaps, wiring follow-ups
 
+> **ARCHIVED 2026-12-12 — reference only, not a plan.** Anything still open below was dropped.
+> Active plan → [`../ROADMAP.md`](../ROADMAP.md).
+
 > **Purpose — the cross-cutting hardening track that came out of the 2026-11-29 review of the v1.5.2
 > PSRAM / heap / Groq-chunking work.** Phase 2's four elements are product features
 > ([`ROADMAP-phase2.md`](ROADMAP-phase2.md)); this roadmap is the *platform quality* work that applies to
@@ -14,12 +17,12 @@
 > policy) shipped in v1.11.0** — **Track C COMPLETE** (C1 failover wiring · C2 spoken-name routing · C3
 > mid-pipeline failover policy all shipped + host-tested). Each item has an ID, a
 > priority, an effort estimate and a measurable acceptance criterion — see the sections below. Current
-> state → [`STATUS.md`](STATUS.md) · history → [`CHANGELOG.md`](CHANGELOG.md) · rules →
-> [`FOUNDATION.md`](FOUNDATION.md) · pipeline spec → [`STT-TTS-PIPELINE.md`](STT-TTS-PIPELINE.md).
+> state → [`STATUS.md`](../STATUS.md) · history → [`CHANGELOG.md`](../CHANGELOG.md) · rules →
+> [`FOUNDATION.md`](../FOUNDATION.md) · pipeline spec → [`STT-TTS-PIPELINE.md`](../STT-TTS-PIPELINE.md).
 >
 > **Related docs:** [`ROADMAP-phase2.md`](ROADMAP-phase2.md) (element index) ·
-> [`STT-DEBUG-NOTES-2026-11-29.md`](STT-DEBUG-NOTES-2026-11-29.md) (the two bugs) ·
-> [`NETWORK-WORKER-DEBUG-NOTES-2026-11-29.md`](NETWORK-WORKER-DEBUG-NOTES-2026-11-29.md) (worker/job saga).
+> [`STT-DEBUG-NOTES-2026-11-29.md`](../STT-DEBUG-NOTES-2026-11-29.md) (the two bugs) ·
+> [`NETWORK-WORKER-DEBUG-NOTES-2026-11-29.md`](../NETWORK-WORKER-DEBUG-NOTES-2026-11-29.md) (worker/job saga).
 
 ---
 
@@ -46,7 +49,7 @@ confirmed the platform is solid **and** found the following remaining items:
 - **Effort:** S = <0.5 day · M = 0.5–1 day · L = 1–2 days.
 - **Done:** an item is **done** when its acceptance criterion is checked off AND the change ships with a
   CHANGELOG entry (FOUNDATION §5) and a version bump where required (§4).
-- Track it in [`STATUS.md`](STATUS.md) "Next actions"; per FOUNDATION, an element is "done" when its
+- Track it in [`STATUS.md`](../STATUS.md) "Next actions"; per FOUNDATION, an element is "done" when its
   acceptance criteria pass.
 
 ```mermaid

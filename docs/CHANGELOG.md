@@ -2,12 +2,22 @@
 
 > **Purpose.** The single chronological record of decisions and milestones across the whole project —
 > Phase 1 (lessons + assistant stages), Phase 2 planning, and research (TTS). This log was **split out
-> of the plan files** so the Phase-2 element roadmaps ([`ROADMAP-phase2.md`](ROADMAP-phase2.md)) stay clean;
+> of the plan files** so the roadmap ([`ROADMAP.md`](ROADMAP.md)) stay clean;
 > Phase-1 (lessons + MVP) files are archived ([`docs/archive/`](archive/README.md)). Detailed narratives live in
 > [`docs/assistant/`](archive/assistant/README.md) (Track B) and [`docs/lessons/`](archive/lessons/README.md) (Track A);
 > this file is the one-line history. **Where we are now:** [`STATUS.md`](STATUS.md).
 
 
+
+## 2026-12-12 - docs: old roadmaps archived, new empty roadmap
+
+Docs only, no version bump.
+
+Reason: the plan was spread over six roadmap files that were mostly finished work. The user asked to clear them out and start over.
+
+Change: the six `ROADMAP-*.md` files moved to `docs/archive/`, because code comments still cite them for API details. `docs/ROADMAP.md` is the only plan now and holds open work only. Links updated; STATUS cut down to what is built.
+
+Dropped, not carried over: hardening A4 (cross-core job flags), A6 (size reply buffers to the reply), A7 (one shared PSRAM allocator), per-tier voices, mic amplitude for the face, the Raspberry Pi tier, the optional SD/BLE lab and the unbuilt MVP polish stage.
 
 ## 2026-12-12 - fix: buffer-boundary defects found by the canary audit (v1.42.1)
 
@@ -23,7 +33,7 @@ Fixed:
 - `apiJsonString` / `apiJsonStringSoft`: a body cut off mid-string left the output without a NUL.
 - `wavBuildHeader`: signed overflow in the block-align field at extreme channel/bit values (found by UBSan).
 
-Tests: new shared helper `test/canary.h`, 26 new tests; checklist in `test/README`. Native **352/352**, ASan+UBSan **352/352**, `pio run` SUCCESS (build 102). **Not flashed yet.**
+Tests: new shared helper `test/canary.h`, 26 new tests; checklist in `test/README`. Native **352/352**, ASan+UBSan **352/352**, `pio run` SUCCESS (build 102). Flashed the same day, smoke test 16/16. The live gate was inconclusive twice, 10+ minutes apart: Groq refused text-to-speech with HTTP 429. No freeze, reboot or heap corruption, and free heap was unchanged after every cycle of the first run. It still needs one clean run.
 
 Also found, not fixed here: the face-preset parser refuses a preset that has an unknown nested object or list containing a string (`{"extra":{"a":"b"}}`). It skips one character too many after the string.
 
@@ -982,7 +992,7 @@ board's assistant now has an animated procedural face, driven by the state machi
 playback amplitude + per-tier accent).
 
 Request: "move onto the next roadmap item" -> the **Avatar (face)** Phase-2 element
-([`ROADMAP-face.md`](ROADMAP-face.md) was PLANNED, nothing built).
+([`ROADMAP-face.md`](archive/ROADMAP-face.md) was PLANNED, nothing built).
 
 - **New pure module `src/face.{h,cpp}`** (dev rule §1.6, Arduino-free, host-tested): the
   deterministic analog of "what the face should look like right now".
@@ -1798,7 +1808,7 @@ no version bump.** Both gates verified:
 
 ## 2026-11-29 — B1 + A3 of ROADMAP-hardening shipped: host-tested chunked decoder + broader heap-integrity gates (v1.5.4)
 
-First two items of the hardening track ([`ROADMAP-hardening.md`](ROADMAP-hardening.md)) implemented and verified
+First two items of the hardening track ([`ROADMAP-hardening.md`](archive/ROADMAP-hardening.md)) implemented and verified
 (`pio test -e native` 161→**179/179 PASS, 17 suites**; device build **v1.5.4 build 18** SUCCESS,
 RAM 58.6 %, Flash 41.8 %).
 
@@ -2220,9 +2230,9 @@ normally (`playback done`, BEATs continuous, zero freezes).**
 - **Phase 1 archived:** `ROADMAP-MVP.md`, `ROADMAP-lessons.md`, `docs/assistant/` (S0–S7 devlogs)
   and `docs/lessons/` (L1–L9) moved to [`docs/archive/`](archive/README.md) — record only.
 - **`ROADMAP-AI.md` split by Phase-2 element** (original kept in `docs/archive/`): voice pipeline +
-  per-tier voices + Persona Lab → [`ROADMAP-voice.md`](ROADMAP-voice.md); model routing →
-  [`ROADMAP-models.md`](ROADMAP-models.md).
-- **New master [`ROADMAP-phase2.md`](ROADMAP-phase2.md)** indexes the four elements — Avatar (face) ·
+  per-tier voices + Persona Lab → [`ROADMAP-voice.md`](archive/ROADMAP-voice.md); model routing →
+  [`ROADMAP-models.md`](archive/ROADMAP-models.md).
+- **New master [`ROADMAP-phase2.md`](archive/ROADMAP-phase2.md)** indexes the four elements — Avatar (face) ·
   Voice · Models (routing) · Local AI tier. `STATUS.md` / `README.md` now lead with Phase 2.
 
 ---
@@ -2284,9 +2294,9 @@ normally (`playback done`, BEATs continuous, zero freezes).**
 
 ---
 
-- 2026-11-28: **TTS re-verified free on both keys** (Groq → 16 kHz, Gemini → 24 kHz on the existing Gemini key, native REST only; Wit.ai has **no TTS**; Azure free tier skipped). Full TTS investigation + outcomes were moved out of this roadmap to **[docs/ROADMAP-voice.md](ROADMAP-voice.md)**.
+- 2026-11-28: **TTS re-verified free on both keys** (Groq → 16 kHz, Gemini → 24 kHz on the existing Gemini key, native REST only; Wit.ai has **no TTS**; Azure free tier skipped). Full TTS investigation + outcomes were moved out of this roadmap to **[docs/ROADMAP-voice.md](archive/ROADMAP-voice.md)**.
 
-- 2026-11-28: **TTS provider selection + failover agreed (free + volume)** — Groq is primary; the failover chain, access, and ranking are captured in **[docs/ROADMAP-voice.md](ROADMAP-voice.md)** §2/§3; model routing → [`ROADMAP-models.md`](ROADMAP-models.md). **Q1 answered:** *free is best + use many times* → `allowPaid=false`; Gemini reserve-only. **Next = Part 2:** §5 **model registry** (named low/medium/hard tiers → provider/STT/LLM/TTS) + §6 pure modules (`model_registry`, `name_extractor`, `ai_client`, `face`).
+- 2026-11-28: **TTS provider selection + failover agreed (free + volume)** — Groq is primary; the failover chain, access, and ranking are captured in **[docs/ROADMAP-voice.md](archive/ROADMAP-voice.md)** §2/§3; model routing → [`ROADMAP-models.md`](archive/ROADMAP-models.md). **Q1 answered:** *free is best + use many times* → `allowPaid=false`; Gemini reserve-only. **Next = Part 2:** §5 **model registry** (named low/medium/hard tiers → provider/STT/LLM/TTS) + §6 pure modules (`model_registry`, `name_extractor`, `ai_client`, `face`).
 
 ### Historical snapshot — Phase-2 "next steps" (as of 2026-11-28)
 

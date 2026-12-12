@@ -2,9 +2,8 @@
 
 > **Purpose.** The shared, project-wide foundation that both work tracks depend on: who/what this
 > project is, the two-track working rule, the documentation & diagram standard, the development rules,
-> the hardware map, and the tooling reference. The focused roadmaps reference this file instead of
-> duplicating it: **Phase 2 (active)** → [`ROADMAP-phase2.md`](ROADMAP-phase2.md) and the element roadmaps
-> ([`ROADMAP-face.md`](ROADMAP-face.md) · [`ROADMAP-voice.md`](ROADMAP-voice.md) · [`ROADMAP-models.md`](ROADMAP-models.md) · [`ROADMAP-pi-local.md`](ROADMAP-pi-local.md)); **Phase 1 archived** → [`archive/`](archive/README.md). Current state → [`STATUS.md`](STATUS.md) · history →
+> the hardware map, and the tooling reference. The active plan is
+> [`ROADMAP.md`](ROADMAP.md); older plans → [`archive/`](archive/README.md). Current state → [`STATUS.md`](STATUS.md) · history →
 > [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
@@ -22,7 +21,8 @@
 
 | Track | What it is | Where the notes live |
 |---|---|---|
-| **Phase 2 — elements (active)** | avatar · voice · models (routing) · local AI tier | element roadmaps → [`ROADMAP-phase2.md`](ROADMAP-phase2.md) |
+| **Active plan** | whatever is open right now | [`ROADMAP.md`](ROADMAP.md) |
+| **Phase 2 + hardening (archived)** | avatar · voice · models (routing) · memory safety + tests | [`docs/archive/`](archive/README.md) |
 | **Phase 1 — labs + MVP (archived)** | learning labs (Track A) + the assistant build S0–S7 (Track B) | [`docs/archive/`](archive/README.md) |
 
 Rule: an element is "done" when its acceptance criteria pass AND its roadmap/status are updated.
@@ -196,7 +196,7 @@ Source: Freenove tutorial sketches (FNK0104AB branch) & schematics.
 ## Tooling reference
 
 > Commands / config used across the project. See also [`STATUS.md`](STATUS.md) (tools table)
-> and [`ROADMAP-voice.md`](ROADMAP-voice.md) (TTS Persona Lab).
+> and [`ROADMAP-voice.md`](archive/ROADMAP-voice.md) (TTS Persona Lab).
 
 - Build: `pio run -d ESP32-Display`
 - Upload: `pio run -t upload --upload-port <COMx> -d ESP32-Display` — find the current port with `pio device list`

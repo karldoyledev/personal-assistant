@@ -1,9 +1,12 @@
 # ROADMAP-phase2 — the Phase-2 elements (active roadmap)
 
+> **ARCHIVED 2026-12-12 — reference only, not a plan.** Anything still open below was dropped.
+> Active plan → [`../ROADMAP.md`](../ROADMAP.md).
+
 > **Purpose — the active roadmap, named after what Phase 2 actually is: four product elements.** Phase 1
-> (learning labs + the MVP build) is **archived** in [`archive/`](archive/README.md) and is no longer the
-> working plan. Status of everything here → [`STATUS.md`](STATUS.md) · history → [`CHANGELOG.md`](CHANGELOG.md)
-> · shared rules/hardware/tooling → [`FOUNDATION.md`](FOUNDATION.md).
+> (learning labs + the MVP build) is **archived** in [`archive/`](README.md) and is no longer the
+> working plan. Status of everything here → [`STATUS.md`](../STATUS.md) · history → [`CHANGELOG.md`](../CHANGELOG.md)
+> · shared rules/hardware/tooling → [`FOUNDATION.md`](../FOUNDATION.md).
 
 ---
 

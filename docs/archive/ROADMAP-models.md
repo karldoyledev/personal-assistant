@@ -1,5 +1,8 @@
 # ROADMAP-models — named model routing (low / medium / hard tiers)
 
+> **ARCHIVED 2026-12-12 — reference only, not a plan.** Anything still open below was dropped.
+> Active plan → [`../ROADMAP.md`](../ROADMAP.md).
+
 > **Purpose — the Models (routing) element of Phase 2.** A small **name → model** table: the user refers
 > to a model by name, and the registry resolves it to a provider + model id (STT/LLM/TTS per entry).
 > Unknown or empty name → default **LOW**. The voice pipeline ([`ROADMAP-voice.md`](ROADMAP-voice.md))
@@ -14,8 +17,8 @@
 > v1.10.4 widened the model-name buffers (`g_chatModel` was truncating the `:free` model → OpenRouter 400).
 > [**Models (routing)**]
 >
-> **Related docs:** [`STATUS.md`](STATUS.md) (where we are) · [`ROADMAP-phase2.md`](ROADMAP-phase2.md) (element index) · [`CHANGELOG.md`](CHANGELOG.md) (history)
-> · [`ROADMAP-voice.md`](ROADMAP-voice.md) (the pipeline it feeds) · [`ROADMAP-face.md`](ROADMAP-face.md) (per-tier accent for the avatar) · [`FOUNDATION.md`](FOUNDATION.md) (dev rule §1.6 / tooling)
+> **Related docs:** [`STATUS.md`](../STATUS.md) (where we are) · [`ROADMAP-phase2.md`](ROADMAP-phase2.md) (element index) · [`CHANGELOG.md`](../CHANGELOG.md) (history)
+> · [`ROADMAP-voice.md`](ROADMAP-voice.md) (the pipeline it feeds) · [`ROADMAP-face.md`](ROADMAP-face.md) (per-tier accent for the avatar) · [`FOUNDATION.md`](../FOUNDATION.md) (dev rule §1.6 / tooling)
 > · `SECRETS.md` (keys — **never** put keys here).
 
 ---
@@ -92,7 +95,7 @@ API keys live in a **git-ignored `src/secrets.h`**, loaded into the registry at 
 ### 5.5 New modules (dev rule §1.6) & host tests
 All pure (no Arduino/hardware deps) → compile + unit-test on the host (`pio test -e native`, Unity).
 **Reuse first:** the request builders + parsers already exist in `src/api.h/.cpp` (built in S6, 14 host
-tests — devlog archived at [`archive/assistant/S6_ai_backend.md`](archive/assistant/S6_ai_backend.md)).
+tests — devlog archived at [`archive/assistant/S6_ai_backend.md`](assistant/S6_ai_backend.md)).
 `ai_client` layers multi-provider logic **on top** of those builders; it must not duplicate them.
 
 | Module | Purpose | Host test suite |
@@ -103,7 +106,7 @@ tests — devlog archived at [`archive/assistant/S6_ai_backend.md`](archive/assi
 
 ### 5.6 Where it plugs in (the archived Phase-1 stages)
 
-> The Phase-1 stages are archived (→ [`archive/ROADMAP-MVP.md`](archive/ROADMAP-MVP.md)); the table below
+> The Phase-1 stages are archived (→ [`archive/ROADMAP-MVP.md`](ROADMAP-MVP.md)); the table below
 > records where these pieces were mapped to land. **Note:** the `api` wire-format/builder half already
 > shipped in S6 (`src/api`, 14 host tests); what remains for Phase 2 is the tier table + name→tier
 > resolution + the multi-provider adapter.

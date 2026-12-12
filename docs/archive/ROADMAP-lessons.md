@@ -1,6 +1,6 @@
 # ROADMAP-lessons — Track A: learning labs
 
-> **ARCHIVED (2026-11-28)** — Phase-1 record, not the active plan. Active roadmap: [`ROADMAP-phase2.md`](../ROADMAP-phase2.md).
+> **ARCHIVED (2026-11-28)** — Phase-1 record, not the active plan. Active roadmap: [`ROADMAP-phase2.md`](ROADMAP-phase2.md).
 > **Purpose — learn each building block in a safe, tiny lab.** This is the roadmap for **Track A**:
 > the learning labs (L1–L10) that teach one thing at a time (serial, display, buttons, RGB, audio,
 > networking, LVGL, battery). Labs **never touch assistant code** — they build the knowledge the

@@ -1,14 +1,17 @@
 # ROADMAP-face — the assistant's face (post-MVP avatar)
 
+> **ARCHIVED 2026-12-12 — reference only, not a plan.** Anything still open below was dropped.
+> Active plan → [`../ROADMAP.md`](../ROADMAP.md).
+
 > **Purpose — give the assistant a face.** An animated, procedural **LVGL avatar** on the 2.8" TFT
 > that reacts to the assistant's state machine (IDLE / LISTEN / THINK / SPEAK) and to audio amplitude
 > while speaking. This is a **display / UI** feature — it is **not AI** (the AI pipeline lives in
 > [`ROADMAP-voice.md`](ROADMAP-voice.md) and merely *drives* this face via state + audio amplitude).
 >
 > **Status:** **BUILT v11 (v1.27.0, 2026-12-06)** — see the ✅ Status block below. It is the **Avatar (face)** element of **Phase 2** ([`ROADMAP-phase2.md`](ROADMAP-phase2.md)) and is driven by the voice pipeline (state + amplitude).
-> **Current state:** [`STATUS.md`](STATUS.md) · **History:** [`CHANGELOG.md`](CHANGELOG.md) ·
-> **Builds on:** the Phase-1 UI/state work — [`archive/ROADMAP-MVP.md`](archive/ROADMAP-MVP.md) (S4 UI shell + S5 state machine) ·
-> **Hardware/LVGL rules:** [`FOUNDATION.md`](FOUNDATION.md).
+> **Current state:** [`STATUS.md`](../STATUS.md) · **History:** [`CHANGELOG.md`](../CHANGELOG.md) ·
+> **Builds on:** the Phase-1 UI/state work — [`archive/ROADMAP-MVP.md`](ROADMAP-MVP.md) (S4 UI shell + S5 state machine) ·
+> **Hardware/LVGL rules:** [`FOUNDATION.md`](../FOUNDATION.md).
 
 ---
 
