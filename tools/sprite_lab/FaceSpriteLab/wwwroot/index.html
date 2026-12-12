@@ -54,7 +54,7 @@
   #cPrev { width: 480px; height: 352px; max-width: 100%; }
   .moods { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
   .moods .m { cursor: pointer; text-align: center; }
-  .moods .m canvas { width: 176px; height: 129px; border: 1px solid var(--line); border-radius: 8px; display: block; background: #000; }
+  .moods .m canvas { width: 160px; height: 120px; border: 1px solid var(--line); border-radius: 8px; display: block; background: #000; }
   .moods .m.active canvas { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); }
   .moods .m span { font-size: 11px; color: var(--dim); }
   .moods .m.active span { color: var(--acc); }
@@ -89,11 +89,18 @@
     <div class="grid">
       <div class="card">
         <h2>Live preview</h2>
-        <div class="pxwrap"><canvas id="cPrev" class="px" width="240" height="176"></canvas></div>
+        <div class="pxwrap"><canvas id="cPrev" class="px" width="320" height="240"></canvas></div>
         <div class="row" style="margin-top:12px">
           <div style="flex:0 0 auto"><button id="btnPlay" class="primary" onclick="togglePlay()">▶ Play blink</button></div>
           <div style="flex:0 0 auto"><button id="btnSnap" onclick="snapPreview()">📸 Snapshot → Compare</button></div>
         </div>
+        <div class="row" style="margin-top:8px;align-items:center">
+          <div style="flex:0 0 auto"><button class="primary" onclick="pushToDevice()" title="Sends 'face facepreset set {json}' through the serial relay (cmd.in) - no reflash">📡 Send to device</button></div>
+          <div style="flex:0 0 auto"><label><input id="chkAutoPush" type="checkbox"> auto-send on change</label></div>
+          <div style="flex:0 0 auto"><label><input id="chkPinMood" type="checkbox" checked> show this mood on the TFT</label></div>
+          <div style="flex:0 0 auto"><button onclick="releaseMood()" title="face mood auto">↩ Device mood: auto</button></div>
+        </div>
+        <div class="status" id="stPush">Device: run restart_relay.cmd, then Send. Changes are live (RAM) until you type <code>face facepreset save &lt;name&gt;</code>.</div>
         <div class="row" style="margin-top:8px">
           <div>
             <label>Eye openness (0..100) <span class="val" id="vOpen">100</span></label>
@@ -132,8 +139,10 @@
         <div class="row-check"><input id="chkBrowEnable" type="checkbox" onclick="artFromUi(); renderCurrent();"><label for="chkBrowEnable">Eyebrows (v1.30.0)</label></div>
 
         <div class="row3">
-          <div><label>Eye radius <span class="val" id="vIris">36</span> px</label><input id="sIris" type="range" min="24" max="56" value="36" oninput="onSlider('iris')"></div>
-          <div><label>Eye separation <span class="val" id="vSep">120</span> px</label><input id="sSep" type="range" min="80" max="160" step="2" value="120" oninput="onSlider('sep')"></div>
+          <div><label>Eye half-width <span class="val" id="vIris">24</span> px</label><input id="sIris" type="range" min="16" max="56" value="24" oninput="onSlider('iris')"></div>
+          <div><label>Eye separation <span class="val" id="vSep">116</span> px</label><input id="sSep" type="range" min="80" max="240" step="2" value="116" oninput="onSlider('sep')"></div>
+          <div><label>Eye height on screen <span class="val" id="vEyeY">100</span> px</label><input id="sEyeY" type="range" min="40" max="140" value="100" oninput="onSlider('eyeY')"></div>
+          <div><label>Mouth stroke <span class="val" id="vMouthThick">8</span> px</label><input id="sMouthThick" type="range" min="2" max="20" value="8" oninput="onSlider('mouthThick')"></div>
           <div><label>Roundness <span class="val" id="vSquash">100</span> %</label><input id="sSquash" type="range" min="50" max="150" step="5" value="100" oninput="onSlider('squash')"></div>
           <div><label>Pupil size <span class="val" id="vPupil">100</span> %</label><input id="sPupil" type="range" min="50" max="150" step="5" value="100" oninput="onSlider('pupil')"></div>
           <div><label>Glint size <span class="val" id="vGlint">100</span> %</label><input id="sGlint" type="range" min="50" max="200" step="5" value="100" oninput="onSlider('glint')"></div>
@@ -142,12 +151,12 @@
 
         <h2 style="margin-top:14px; border-top:1px solid var(--line); padding-top:10px">Expression knobs (v1.27)</h2>
         <div class="row3">
-          <div><label>Glow / rim softness <span class="val" id="vSoft">0.24</span></label><input id="sSoft" type="range" min="8" max="45" step="1" value="24" oninput="onSlider('soft')"></div>
+          <div><label>Glow / rim softness <span class="val" id="vSoft">0.10</span></label><input id="sSoft" type="range" min="0.04" max="0.45" step="0.01" value="0.10" oninput="onSlider('soft')"></div>
           <div><label>Blush strength <span class="val" id="vBlushOpa">110</span> /255</label><input id="sBlushOpa" type="range" min="0" max="255" value="110" oninput="onSlider('blushOpa')"></div>
           <div><label>Blush size <span class="val" id="vBlushSize">20</span> px</label><input id="sBlushSize" type="range" min="8" max="36" value="20" oninput="onSlider('blushSize')"></div>
           <div><label>Smile / lips size <span class="val" id="vSmile">100</span> %</label><input id="sSmile" type="range" min="50" max="160" step="5" value="100" oninput="onSlider('smile')"></div>
-          <div><label>Happy-arch peak <span class="val" id="vArchPeak">80</span> %</label><input id="sArchPeak" type="range" min="40" max="120" step="5" value="80" oninput="onSlider('archPeak')"></div>
-          <div><label>Happy-arch thickness <span class="val" id="vArchThick">55</span> %</label><input id="sArchThick" type="range" min="20" max="90" step="1" value="55" oninput="onSlider('archThick')"></div>
+          <div><label>Happy-arch peak <span class="val" id="vArchPeak">70</span> %</label><input id="sArchPeak" type="range" min="40" max="120" step="5" value="70" oninput="onSlider('archPeak')"></div>
+          <div><label>Happy-arch thickness <span class="val" id="vArchThick">42</span> %</label><input id="sArchThick" type="range" min="20" max="90" step="1" value="42" oninput="onSlider('archThick')"></div>
         </div>
 
         <div class="row3" style="margin-top:6px">
@@ -171,7 +180,7 @@
         <div class="actions">
           <button onclick="copyParamsJson()">Copy params JSON</button>
           <button onclick="addToLog()">+ Add to decision log</button>
-          <button class="warn" onclick="resetArt()">↺ Reset v1.27 kawaii</button>
+          <button class="warn" onclick="resetArt()">↺ Reset v1.38 kawaii</button>
         </div>
         <div class="note">Same math as the firmware (<code>src/face_sprite.cpp</code> drawEye <b>+</b> poseFor). Like a look → <b>Export / decision</b> tab → paste the C++ constants into the firmware.</div>
       </div>
@@ -201,10 +210,10 @@
         </div>
         <div>
           <div class="muted" style="margin-bottom:6px">Your art (snapshot of the live preview) blended over the reference</div>
-          <canvas id="cOver" width="240" height="176" class="px"></canvas>
+          <canvas id="cOver" width="320" height="240" class="px"></canvas>
         </div>
       </div>
-      <div class="note">The reference photo is scaled to the canvas height (176px) and kept at its own aspect; the preview canvas is stretched over it only as a rough positional guide (the real display is 240×176 with the eyes near the centre).</div>
+      <div class="note">The reference image is scaled to the canvas height (240px) at its own aspect; the preview (the full 320×240 screen) is laid over it as a positional guide.</div>
     </div>
   </section>
 
@@ -216,7 +225,7 @@
         <button class="primary" onclick="renderSheet()">Render contact sheet</button>
         <button onclick="downloadSheetPng()">⬇ Download PNG</button>
       </div>
-      <div class="pxwrap" style="margin-top:12px"><canvas id="cSheet" class="px" width="720" height="528"></canvas></div>
+      <div class="pxwrap" style="margin-top:12px"><canvas id="cSheet" class="px" width="960" height="720"></canvas></div>
       <div class="status" id="stSheet"></div>
       <div class="note">Order: IDLE · HAPPY ^^ · LISTEN wide · SURPRISED · THINK · SPEAK (amp 0) · SPEAK (amp 100) · SLEEPY · ERROR. Same pose table as the firmware.</div>
     </div>
@@ -265,8 +274,9 @@
 // ---------------- state ----------------
 const MOODS = ['Calm','Happy','Alert','Surprised','Think','TalkQuiet','TalkOpen','Sleepy','Sad','Angry'];
 const M_LABEL = { Calm:'IDLE · calm round', Happy:'IDLE · HAPPY ^^ (just replied)', Alert:'LISTEN · wide', Surprised:'LISTEN start · SURPRISED', Think:'THINK · half-lid squint', TalkQuiet:'SPEAK · quiet (amp 0)', TalkOpen:'SPEAK · open (amp 100)', Sleepy:'IDLE · SLEEPY (60 s quiet)', Sad:'ERROR · droop', Angry:'ANGRY · brows slant down' };
-function defaultArt(){ return { flatFill:true, pupil:false, glint:false, eyelid:true, mouthBar:true, irisR:36, eyeSep:120, squashFactor:100, pupilScale:100, glintScale:100, eyeCentre:{r:132,g:214,b:255}, eyeRim:{r:44,g:236,b:250}, pupilCol:{r:8,g:20,b:62}, glintCol:{r:236,g:250,b:255}, lid:{r:0,g:0,b:0}, background:{r:0,g:0,b:0}, mouthCol:{r:44,g:236,b:250}, blushCol:{r:255,g:138,b:160}, soft:0.24, blush:false, blushOpa:0, blushSize:20, archPeak:80, archThick:55, smileScale:100, browLift:8, browSlant:0, browCurve:12, browThick:6, browEnable:false }; }
-const state = { art: defaultArt(), presetName:'v1.27 Kawaii (current)', mood:'Calm', open:100, amp:100, playing:false, blink:null, blinkIdx:0, last:0, raf:null, presetList:[], snap:null };
+// (v1.38.0) defaults = the kawaii redesign (src/face_preset.cpp kDefaultSettings).
+function defaultArt(){ return { flatFill:true, pupil:false, glint:false, eyelid:true, mouthBar:true, irisR:24, eyeSep:116, eyeY:100, mouthThick:8, squashFactor:100, pupilScale:100, glintScale:100, eyeCentre:{r:132,g:214,b:255}, eyeRim:{r:166,g:221,b:211}, pupilCol:{r:8,g:20,b:62}, glintCol:{r:236,g:250,b:255}, lid:{r:0,g:0,b:0}, background:{r:27,g:37,b:89}, mouthCol:{r:166,g:221,b:211}, blushCol:{r:255,g:138,b:160}, soft:0.10, blush:false, blushOpa:0, blushSize:20, archPeak:70, archThick:42, smileScale:100, browLift:8, browSlant:0, browCurve:12, browThick:6, browEnable:false }; }
+const state = { art: defaultArt(), presetName:'v1.38 Kawaii (face_and_mouth)', mood:'Calm', open:100, amp:100, playing:false, blink:null, blinkIdx:0, last:0, raf:null, presetList:[], snap:null };
 const $ = id => document.getElementById(id);
 const hexOf = c => '#' + [c.r,c.g,c.b].map(v=>v.toString(16).padStart(2,'0')).join('');
 const rgbOf = h => ({ r:parseInt(h.slice(1,3),16), g:parseInt(h.slice(3,5),16), b:parseInt(h.slice(5,7),16) });
@@ -281,7 +291,7 @@ function artFromUi(){
   a.flatFill=$('chkFlat').checked; a.pupil=$('chkPupil').checked; a.glint=$('chkGlint').checked; a.eyelid=$('chkLid').checked; a.mouthBar=$('chkMouth').checked;
   a.blush=$('chkBlush').checked;
   a.browEnable=$('chkBrowEnable').checked;
-  a.irisR=intv('sIris'); a.eyeSep=intv('sSep'); a.squashFactor=intv('sSquash'); a.pupilScale=intv('sPupil'); a.glintScale=intv('sGlint');
+  a.irisR=intv('sIris'); a.eyeSep=intv('sSep'); a.eyeY=intv('sEyeY'); a.mouthThick=intv('sMouthThick'); a.squashFactor=intv('sSquash'); a.pupilScale=intv('sPupil'); a.glintScale=intv('sGlint');
   a.soft=parseFloat($('sSoft').value); a.blushOpa=intv('sBlushOpa'); a.blushSize=intv('sBlushSize'); a.smileScale=intv('sSmile'); a.archPeak=intv('sArchPeak'); a.archThick=intv('sArchThick');
   a.browLift=intv('sBrowLift'); a.browSlant=intv('sBrowSlant'); a.browThick=intv('sBrowThick'); a.browCurve=intv('sBrowCurve');
   a.eyeRim=rgbOf($('cRim').value); a.eyeCentre=rgbOf($('cCentre').value); a.pupilCol=rgbOf($('cPupil').value); a.glintCol=rgbOf($('cGlint').value); a.lid=rgbOf($('cLid').value); a.background=rgbOf($('cBg').value); a.mouthCol=rgbOf($('cMouth').value); a.blushCol=rgbOf($('cBlush').value);
@@ -297,6 +307,8 @@ function uiFromArt(a){
   $('sBrowCurve').value=a.browCurve; $('vBrowCurve').textContent=a.browCurve;
   $('sIris').value=a.irisR; $('vIris').textContent=a.irisR;
   $('sSep').value=a.eyeSep; $('vSep').textContent=a.eyeSep;
+  $('sEyeY').value=a.eyeY; $('vEyeY').textContent=a.eyeY;
+  $('sMouthThick').value=a.mouthThick; $('vMouthThick').textContent=a.mouthThick;
   $('sSquash').value=a.squashFactor; $('vSquash').textContent=a.squashFactor;
   $('sPupil').value=a.pupilScale; $('vPupil').textContent=a.pupilScale;
   $('sGlint').value=a.glintScale; $('vGlint').textContent=a.glintScale;
@@ -349,24 +361,43 @@ async function refreshMoods(){
 }
 function buildMoodStrip(){
   const wrap = $('moods');
-  wrap.innerHTML = MOODS.map(m => `<div class="m${m===state.mood?' active':''}" data-m="${m}" onclick="onMood('${m}')"><canvas id="thumb-${m}" width="240" height="176" class="px"></canvas><span>${M_LABEL[m]}</span></div>`).join('');
+  wrap.innerHTML = MOODS.map(m => `<div class="m${m===state.mood?' active':''}" data-m="${m}" onclick="onMood('${m}')"><canvas id="thumb-${m}" width="320" height="240" class="px"></canvas><span>${M_LABEL[m]}</span></div>`).join('');
 }
 function onMood(v){
   stopPlay(); state.mood = v; $('selMood').value = v;
   document.querySelectorAll('#moods .m').forEach(el=>el.classList.toggle('active', el.dataset.m===v));
   renderCurrent();
+  if($('chkPinMood') && $('chkPinMood').checked) maybeAutoPush();
 }
 function onOpen(v){
   stopPlay(); state.open = +v; $('vOpen').textContent = v; renderCurrent();
 }
 function onSlider(kind){
   artFromUi();
-  const pairs = { iris:['vIris','sIris'], sep:['vSep','sSep'], squash:['vSquash','sSquash'], pupil:['vPupil','sPupil'], glint:['vGlint','sGlint'], mouth:['vMouth','sMouth'], soft:['vSoft','sSoft'], blushOpa:['vBlushOpa','sBlushOpa'], blushSize:['vBlushSize','sBlushSize'], smile:['vSmile','sSmile'], archPeak:['vArchPeak','sArchPeak'], archThick:['vArchThick','sArchThick'], browLift:['vBrowLift','sBrowLift'], browSlant:['vBrowSlant','sBrowSlant'], browThick:['vBrowThick','sBrowThick'], browCurve:['vBrowCurve','sBrowCurve'] };
+  const pairs = { iris:['vIris','sIris'], sep:['vSep','sSep'], eyeY:['vEyeY','sEyeY'], mouthThick:['vMouthThick','sMouthThick'], squash:['vSquash','sSquash'], pupil:['vPupil','sPupil'], glint:['vGlint','sGlint'], mouth:['vMouth','sMouth'], soft:['vSoft','sSoft'], blushOpa:['vBlushOpa','sBlushOpa'], blushSize:['vBlushSize','sBlushSize'], smile:['vSmile','sSmile'], archPeak:['vArchPeak','sArchPeak'], archThick:['vArchThick','sArchThick'], browLift:['vBrowLift','sBrowLift'], browSlant:['vBrowSlant','sBrowSlant'], browThick:['vBrowThick','sBrowThick'], browCurve:['vBrowCurve','sBrowCurve'] };
   if(pairs[kind]) $(pairs[kind][0]).textContent = $(pairs[kind][1]).value;
   if(kind==='mouth'){ state.amp = +$('sMouth').value; }
-  updatePresetActive(); renderCurrent();
+  updatePresetActive(); renderCurrent(); maybeAutoPush();
 }
-function refresh(){ artFromUi(); renderCurrent(); }
+function refresh(){ artFromUi(); renderCurrent(); maybeAutoPush(); }
+
+// ---------------- live push to the ESP32 (v1.37.0) ----------------
+async function pushToDevice(){
+  try{
+    const d = await postJson('/api/push', { art: state.art, mood: state.mood, pinMood: $('chkPinMood').checked });
+    if(!d.ok){ setStatus('stPush', 'push failed: '+d.error, 'err'); return; }
+    setStatus('stPush', `sent ${d.lines.length} line(s) → ${d.cmdPath}` + (d.relayLikely ? '' : '  ⚠ live.log is stale - is serial_relay.py running?'), d.relayLikely ? 'ok' : 'err');
+  }catch(e){ setStatus('stPush','push failed: '+e.message,'err'); }
+}
+async function releaseMood(){
+  try{ await postJson('/api/push/auto', {}); setStatus('stPush','device mood: auto (follows the assistant state)','ok'); }
+  catch(e){ setStatus('stPush','failed: '+e.message,'err'); }
+}
+let pushTimer = null;
+function maybeAutoPush(){
+  if(!$('chkAutoPush') || !$('chkAutoPush').checked) return;
+  clearTimeout(pushTimer); pushTimer = setTimeout(pushToDevice, 400);   // debounce slider drags
+}
 
 // ---------------- blink ----------------
 function stopPlay(){
@@ -387,7 +418,7 @@ function tick(ts){
     state.last = ts;
     state.blinkIdx = (state.blinkIdx+1) % state.blink.length;
     const f = state.blink[state.blinkIdx];
-    drawRgba('cPrev', f.rgba, 240, 176);
+    drawRgba('cPrev', f.rgba, 320, 240);
     $('vOpen').textContent = f.openPct; $('sOpen').value = f.openPct;
     setStatus('stPreview', `${state.presetName} · ${M_LABEL[state.mood]} · blink ${state.blinkIdx+1}/${state.blink.length} · open ${f.openPct}%`);
   }
@@ -417,16 +448,16 @@ async function loadRef(){
 function onOpa(v){ $('vOpa').textContent = v; redrawOverlay(); }
 function redrawOverlay(){
   const dctx = $('cOver').getContext('2d');
-  dctx.fillStyle = '#000'; dctx.fillRect(0,0,240,176);
+  dctx.fillStyle = '#000'; dctx.fillRect(0,0,320,240);
   const img = $('refImg');
   if(img.complete && img.naturalWidth>0){
     const asp = img.naturalWidth / img.naturalHeight;
     dctx.globalAlpha = 1;
-    let dw = 176 * asp; if(dw>240) dw = 240;
-    dctx.drawImage(img, (240-dw)/2, (176-176)/2, dw, 176);
+    let dw = 240 * asp; if(dw>320) dw = 320;
+    dctx.drawImage(img, (320-dw)/2, 0, dw, 240);
   }
   dctx.globalAlpha = parseInt($('sOpa').value,10)/100;
-  dctx.drawImage($('cPrev'), 0, 0, 240, 176);
+  dctx.drawImage($('cPrev'), 0, 0, 320, 240);
   dctx.globalAlpha = 1;
 }
 
@@ -436,7 +467,7 @@ async function renderSheet(){
   try{
     const d = await postJson('/api/contact', { art: state.art });
     drawRgba('cSheet', d.rgba, d.w, d.h);
-    setStatus('stSheet','contact sheet rendered (720×528)','ok');
+    setStatus('stSheet','contact sheet rendered (960×720)','ok');
   }catch(e){ setStatus('stSheet','contact failed: '+e.message,'err'); }
 }
 function downloadPng(canvasId, name){

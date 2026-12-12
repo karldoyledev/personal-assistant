@@ -4,33 +4,12 @@
 > **Canonical sources (do NOT duplicate):** [`docs/STATUS.md`](../docs/STATUS.md) (current snapshot) ·
 > [`docs/CHANGELOG.md`](../docs/CHANGELOG.md) (full history). Keep this a **lean pointer**.
 
-## Current snapshot (2026-12-07, v1.36.0)
-- **PROCESS: Face Sprite Studio is now the DECISION SCREEN (no more flash-
-  and-loop).** The studio renders the EYES face with **manipulatable
-  eyebrows** (new ANGRY mood: inner brows slant down + thick), per-mood brow
-  height/slant/curve/thickness/enable, and new knobs: Brow height, Brow slant
-  (angry), Brow thickness, Brow curve, Eyebrows on/off. **Blush is OFF by
-  default** (v1.27 Kawaii preset blush-off; `kDefaultSettings.blushOpa=0`,
-  mechanism kept re-enableable via preset). Export tab now emits a
-  paste-ready `FacePreset::kDefaultSettings` patch so the baked-in flashed
-  default can be set from the studio.
-- **Tests:** `pio test -e native` → **299/299 PASS** (23 host suites); sanitizer gate `native_san` → **299/299 PASS** (clang ASan+UBSan). (`test_face_sprite` = 13 incl. the new angry-brows pose test; `test_face` = 25; `test_face_preset` = 10 incl. the new brow round-trip fields.)
-- **Build:** `pio run` → **SUCCESS v1.29.0 build 72** (RAM 55.8%, Flash 42.2% → `build_info/last_build.txt`), **NOT flashed** (one COM owner; flash is the user's call).
-- **Avatar (face) = EYES only (v1.29.0): "kawaii + expressive brows".**
-  The flat glow-disc robot look (44,236,250, like `docs/face.png`, no
-  gradient/pupil/glint) is KEPT, default eyes more **elongated** (calm squash
-  102→120), fuller **semi-circle smile** (calm 46×24, happy 70×35), **blush
-  off by default**, plus **manipulatable eyebrows** — calm neutral arch, sad
-  inner-brow-up, happy/surprised arched, sleepy heavy/flat, and a new
-  **ANGRY** mood (inner brows slant down + thick brows + frown mouth). Host-
-  + sanitizer-verified. **Hardware-verify pending.**
-  (v1.25.0 = glossy pupils/glint, superseded · v1.24.0 = flat discs w/o
-  animation, superseded · v1.26.0 = flat + animated, superseded by the
-  expressive pass.)
-- **Voice A/B concluded:** Azure `emma` + GCP `Neural2-F` = **natural**; Groq Orpheus (all variants) =
-  robotic/slow. Root cause = source voice (slow cadence + low frication), NOT the chain →
-  `docs/ROADMAP-voice.md` §3.3. **Priority Azure → GCP → Groq; Groq PARKED. Board on Azure `emma` (:8001).**
-  **No TTS changes for now** (native-Azure default paused).
+## Current snapshot (2026-12-12, v1.42.1 build 102)
+- **Tests:** `pio test -e native` and the ASan/UBSan gate → **352/352 PASS**.
+- **Build:** `pio run` SUCCESS (RAM 55.8%, Flash 44.2%). Flashed 2026-12-12, smoke test 16/16.
+- **Face:** done and hardware-verified. Design changes go through the Face Sprite Studio first, then firmware.
+- **Voice:** native TTS chain Azure → GCP → Groq; long answers spoken in parts.
+- **Hardening:** A8 (v1.42.0) and A5 + B5 (`tools/live_gate.py`) done; B3 (v1.42.1) done, Track B complete.
 
 ## What works (verified on hardware)
 - **Phase 1 (archived):** S1–S6 hw-verified (S7 unbuilt) · L1–L9 labs done → `docs/archive/`.
@@ -44,14 +23,11 @@
   after a reply, SURPRISED wide + "o" at LISTEN start, SLEEPY heavy lids
   after 60 s idle) + **blush cheeks** + a per-mood mouth (idle smile arc /
   true frown on SAD) + the discreet top-left build-version tag; host-verified;
-  all other skins PRUNED) — **hw-verify pending** → `docs/ROADMAP-face.md`.
-- **Hardening — Track C COMPLETE:** A1–A3 + B1/B2 (v1.5.3/v1.5.4) · C1 (v1.9.0) · C2 (v1.10.0) · C3 (v1.11.0). Details → STATUS.md hardening table.
+  all other skins PRUNED) — **superseded by the v1.38–v1.41 redesign, hw-verified 2026-12-12** → `docs/archive/ROADMAP-face.md`.
+- **Hardening — Track C COMPLETE:** A1–A3 + B1/B2 (v1.5.3/v1.5.4) · C1 (v1.9.0) · C2 (v1.10.0) · C3 (v1.11.0). Details → `docs/archive/ROADMAP-hardening.md`.
 
 ## What's left
-- **Avatar (face):** **hardware-verify the single EYES skin** (flash b64, then watch `idle/listen/think/speak` force-states + the surprised "o" → settled ALERT, a real reply ending in HAPPY "^^" + smile + blush, the SLEEPY doze after ~60 s idle, the idle smile + blush, the true frown on an AI error + tier accent); polish = S7 (optionally strip the surrounding orbit/ring so the screen is only the two eyes).
-- **Hardening:** **A5** leak tripwire + **B5** live regression gate (together), then **B3** canary audit; A4/A6/A7/A8 as effort allows.
-- **Voice:** per-tier TTS voices; mic/playback amplitude for the face.
-- **Local AI tier:** NOT STARTED (needs Raspberry Pi).
+- Only what is in `docs/ROADMAP.md` (new 2026-12-12, empty so far).
 
 ## Known issues / notes
 - **Tooling / git hygiene (2026-12-06):** machine's active AV is **Windows Defender**
@@ -70,5 +46,4 @@
   discs (matched the colour but NO animation → rejected) → v1.25 glossy
   pupils/glint (too polished → rejected) → v1.26.0 FLAT + fully animated
   → **v1.27.0 kawaii + expressive (kept; idle mouth now a small smile arc,
-  blush + HAPPY/SURPRISED/SLEEPY moods added)** — host-verified; hw-verify
-  pending.
+  blush + HAPPY/SURPRISED/SLEEPY moods added)** — superseded by the v1.38–v1.41 redesign (hw-verified).

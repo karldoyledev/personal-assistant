@@ -1,15 +1,18 @@
 # ROADMAP-voice — the voice pipeline (STT → LLM → TTS) + per-tier voices
 
+> **ARCHIVED 2026-12-12 — reference only, not a plan.** Anything still open below was dropped.
+> Active plan → [`../ROADMAP.md`](../ROADMAP.md).
+
 > **Purpose — one roadmap for the whole AI voice pipeline.** Speech→text (**STT**), answer (**LLM**)
 > and speech (**TTS**) are treated here as **one 3-step flow**, not three isolated features. This file is
 > the single home for how the pipeline works, which providers/models serve each step, and how to explore
 > & test it — via the **Persona Lab** browser tool and the LAN `echo_server`. The deep TTS research
 > (provider matrix, failover, sample rates) is folded into **Section 3** below. The pipeline runs on the
-> board (Phase-1 build; the pipeline's S6 stage is archived → [`archive/assistant/S6_ai_backend.md`](archive/assistant/S6_ai_backend.md)) but is planned here as an element and studied independently of the
+> board (Phase-1 build; the pipeline's S6 stage is archived → [`archive/assistant/S6_ai_backend.md`](assistant/S6_ai_backend.md)) but is planned here as an element and studied independently of the
 > board build.
 >
-> **Related docs:** [`STATUS.md`](STATUS.md) (where we are) · [`CHANGELOG.md`](CHANGELOG.md) (history)
-> · [`ROADMAP-phase2.md`](ROADMAP-phase2.md) (element index) · [`ROADMAP-models.md`](ROADMAP-models.md) (model routing) · [`ROADMAP-face.md`](ROADMAP-face.md) (avatar) · [`ROADMAP-pi-local.md`](ROADMAP-pi-local.md) (local tier) · [`FOUNDATION.md`](FOUNDATION.md) (rules/hardware/tooling)
+> **Related docs:** [`STATUS.md`](../STATUS.md) (where we are) · [`CHANGELOG.md`](../CHANGELOG.md) (history)
+> · [`ROADMAP-phase2.md`](ROADMAP-phase2.md) (element index) · [`ROADMAP-models.md`](ROADMAP-models.md) (model routing) · [`ROADMAP-face.md`](ROADMAP-face.md) (avatar) · [`ROADMAP-pi-local.md`](ROADMAP-pi-local.md) (local tier) · [`FOUNDATION.md`](../FOUNDATION.md) (rules/hardware/tooling)
 > · `SECRETS.md` (keys — **never** put keys here).
 >
 > **App source:** `tools/tts_blazor/` (the Persona Lab).
@@ -53,7 +56,7 @@ flowchart LR
 - **STT** — Groq primary; **Azure F0 then GCP** back it up.
 - **LLM is the gap** — among these three, **only Groq answers**; Azure/GCP LLM are paid. The best cheap fix is a **4th provider** for LLM: **Gemini API** (`gemini-3.1-flash-lite`, free) or **OpenRouter** (`:free`).
 - ⚠️ Verify the **Azure F0 / GCP STT free quotas** before relying on them as STT backups — the Persona Lab wires Azure/GCP for STT and TTS (Azure verified 2026-11-28).
-- **Canonical source:** this matrix is the documentation rendering of [`Data/providers.json`](../tools/tts_blazor/TtsPersonaLab/Data/providers.json) (the file the Persona Lab ranking card renders). If the numbers move, update the file first.
+- **Canonical source:** this matrix is the documentation rendering of [`Data/providers.json`](../../tools/tts_blazor/TtsPersonaLab/Data/providers.json) (the file the Persona Lab ranking card renders). If the numbers move, update the file first.
 
 ---
 
@@ -73,7 +76,7 @@ flowchart LR
 - **Models:** `openai/gpt-oss-20b` (Groq default) · `openai/gpt-oss-120b` · `gemini-3.1-flash-lite` (free tier) · OpenRouter `:free` models.
 - **Providers:** **Groq** · **Gemini** (via `apichat`) · **OpenRouter** (per-step base).
 - **Current:** Groq default; `chat <text>` tests this step alone on the board.
-- **Rotation config (2026-11-28):** the Persona Lab's **Auto** strategy uses `tools/tts_blazor/TtsPersonaLab/Data/ai-chain.json` — **LLM = OpenRouter free-model rotation → cheap paid backup `deepseek/deepseek-v4-flash`; STT/TTS = groq → azure → gcp**. Live analysis + the current `:free` roster: [`docs/LLM-openrouter-rotation.md`](LLM-openrouter-rotation.md).
+- **Rotation config (2026-11-28):** the Persona Lab's **Auto** strategy uses `tools/tts_blazor/TtsPersonaLab/Data/ai-chain.json` — **LLM = OpenRouter free-model rotation → cheap paid backup `deepseek/deepseek-v4-flash`; STT/TTS = groq → azure → gcp**. Live analysis + the current `:free` roster: [`docs/LLM-openrouter-rotation.md`](../LLM-openrouter-rotation.md).
 - **Gotchas:** Gemini `gemini-3.8-flash` can `503` on overload → use `gemini-3.1-flash-lite`; a cleared key (after reflash) causes `400`.
 - **Persona Lab:** an LLM chat A/B is a natural next extension (see below).
 
@@ -129,7 +132,7 @@ edge-tts → GCP → AWS → Gemini → OpenRouter.
 > ⚠️ **Active priority today (2026-11-28): Groq → Azure F0 → GCP** — these are wired in the Persona Lab.
 > Raspberry Pi local is **not set up yet** → tracked separately:
 > [`ROADMAP-pi-local.md`](ROADMAP-pi-local.md) (self-hosted TTS **+ STT** on a Pi over LAN).
-> **Canonical chains:** the live failover/rotation *config* is [`Data/ai-chain.json`](../tools/tts_blazor/TtsPersonaLab/Data/ai-chain.json) — STT/TTS `groq→azure→gcp`, LLM OpenRouter `:free` → `deepseek/deepseek-v4-flash`. The prose above describes the design; the file is what the lab executes and what [`ROADMAP-models.md`](ROADMAP-models.md) §5.2 chains mirror.
+> **Canonical chains:** the live failover/rotation *config* is [`Data/ai-chain.json`](../../tools/tts_blazor/TtsPersonaLab/Data/ai-chain.json) — STT/TTS `groq→azure→gcp`, LLM OpenRouter `:free` → `deepseek/deepseek-v4-flash`. The prose above describes the design; the file is what the lab executes and what [`ROADMAP-models.md`](ROADMAP-models.md) §5.2 chains mirror.
 
 > Gemini drops hard because its 10/day cap *fails the "use many times" test* despite being free —
 > it's a reserve/emergency voice only (2026-11-28 user steer).

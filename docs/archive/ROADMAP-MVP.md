@@ -1,11 +1,11 @@
 # ROADMAP-MVP — Track B: the Minimum Viable Assistant
 
-> **ARCHIVED (2026-11-28)** — Phase-1 record, not the active plan. Active roadmap: [`ROADMAP-phase2.md`](../ROADMAP-phase2.md).
+> **ARCHIVED (2026-11-28)** — Phase-1 record, not the active plan. Active roadmap: [`ROADMAP-phase2.md`](ROADMAP-phase2.md).
 > **Purpose — build the Minimum Viable Assistant on the board.** This is the roadmap for **Track B**:
 > the assistant build in stages **S0–S7**, reusing what Track A taught ([`ROADMAP-lessons.md`](ROADMAP-lessons.md)).
 > Each stage ships a devlog (`docs/assistant/`) with a Mermaid architecture/sequence diagram. Goal: a
 > working voice assistant — push-to-talk → STT → LLM → TTS → speak. Post-MVP work splits: the
-> avatar → [`ROADMAP-face.md`](../ROADMAP-face.md) · voice → [`ROADMAP-voice.md`](../ROADMAP-voice.md) · model routing → [`ROADMAP-models.md`](../ROADMAP-models.md).
+> avatar → [`ROADMAP-face.md`](ROADMAP-face.md) · voice → [`ROADMAP-voice.md`](ROADMAP-voice.md) · model routing → [`ROADMAP-models.md`](ROADMAP-models.md).
 >
 > Current state → [`STATUS.md`](../STATUS.md) · history → [`CHANGELOG.md`](../CHANGELOG.md) · shared
 > project rules/hardware/tooling → [`FOUNDATION.md`](../FOUNDATION.md).
@@ -64,7 +64,7 @@ flowchart LR
 4. **Serial on USB**: ✅ **Done in L1** — `build_flags -DARDUINO_USB_CDC_ON_BOOT=1` (see [L1](lessons/L1_serial.md)). Trade-off: re-flashing needs manual **download mode** (hold BOOT + tap RESET + release BOOT), then power-cycle.
 
 ### AI provider presets (runtime config — see [FOUNDATION.md](../FOUNDATION.md) §Tooling)
-**Groq** covers STT+LLM+TTS on one key; **Gemini** / **OpenRouter** cover LLM-only via `apichat`. Voice decisions → [`ROADMAP-voice.md`](../ROADMAP-voice.md) · model routing → [`ROADMAP-models.md`](../ROADMAP-models.md).
+**Groq** covers STT+LLM+TTS on one key; **Gemini** / **OpenRouter** cover LLM-only via `apichat`. Voice decisions → [`ROADMAP-voice.md`](ROADMAP-voice.md) · model routing → [`ROADMAP-models.md`](ROADMAP-models.md).
 
 ---
 

@@ -1,5 +1,9 @@
 // Host unit tests for src/logbuf.cpp (Unity, `pio test -e native`).
 #include <unity.h>
+#include <string>
+#include <new>
+#include <vector>
+#include "../canary.h"
 #include <cstring>
 #include "../../src/logbuf.cpp"
 
@@ -78,6 +82,20 @@ void test_line_truncation(void) {
   TEST_ASSERT_EQUAL(LogBuf::kLineLen - 1, strlen(b.line(0)));
 }
 
+// Canary (ROADMAP-hardening B3): oversized lines through several wraps must stay
+// in their own slot and inside the object.
+void test_canary_oversized_lines(void) {
+  const std::string lng(LogBuf::kLineLen * 3, 'x');
+  for (unsigned cap = 0; cap <= LogBuf::kMaxLines + 1; cap++) {
+    CanaryBuf b(sizeof(LogBuf));
+    LogBuf* lb = new (b.bytes()) LogBuf(cap);
+    for (unsigned i = 0; i < LogBuf::kMaxLines * 2 + 1; i++) lb->push(lng.c_str());
+    TEST_ASSERT_TRUE(b.intact());
+    for (unsigned i = 0; i < lb->count(); i++)
+      TEST_ASSERT_EQUAL(LogBuf::kLineLen - 1, strlen(lb->line(i)));
+  }
+}
+
 int main(int argc, char** argv) {
   UNITY_BEGIN();
   RUN_TEST(test_empty);
@@ -87,5 +105,6 @@ int main(int argc, char** argv) {
   RUN_TEST(test_zero_capacity_becomes_one);
   RUN_TEST(test_reset);
   RUN_TEST(test_line_truncation);
+  RUN_TEST(test_canary_oversized_lines);
   return UNITY_END();
 }

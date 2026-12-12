@@ -7,11 +7,11 @@
 > the single home for how the pipeline works, which providers/models serve each step, and how to explore
 > & test it — via the **Persona Lab** browser tool and the LAN `echo_server`. The deep TTS research
 > (provider matrix, failover, sample rates) is folded into **Section 3** below. The pipeline runs on the
-> board's S6 stage (see [`ROADMAP-MVP.md`](../ROADMAP-MVP.md)) but is studied here independently of the
+> board's S6 stage (see [`ROADMAP-MVP.md`](ROADMAP-MVP.md)) but is studied here independently of the
 > board build.
 >
 > **Related docs:** [`STATUS.md`](../STATUS.md) (where we are) · [`CHANGELOG.md`](../CHANGELOG.md) (history)
-> · [`ROADMAP-MVP.md`](../ROADMAP-MVP.md) (board integration) · [`ROADMAP-face.md`](../ROADMAP-face.md) (post-MVP avatar) · [`FOUNDATION.md`](../FOUNDATION.md) (rules/hardware/tooling)
+> · [`ROADMAP-MVP.md`](ROADMAP-MVP.md) (board integration) · [`ROADMAP-face.md`](ROADMAP-face.md) (post-MVP avatar) · [`FOUNDATION.md`](../FOUNDATION.md) (rules/hardware/tooling)
 > · `SECRETS.md` (keys — **never** put keys here).
 >
 > **App source:** `tools/tts_blazor/` (the Persona Lab).
@@ -92,7 +92,7 @@ flowchart LR
 | # | Decision | Details |
 |---|---|---|
 | 1 | **Primary TTS = Groq** | `canopylabs/orpheus-v1-english`, voice `troy`. Free, **native 16 kHz** mono WAV = the board's I2S rate → **zero firmware change**; already the firmware default (`src/main.cpp`). |
-| 2 | **Failover chain (priority)** | **Active (built out):** `[groq → azure F0 → gcp]`. **Full vision:** `[groq → (pi-local, *future* → [`ROADMAP-pi-local.md`](../ROADMAP-pi-local.md)) → azure F0 → edge-tts → gcp → aws → gemini (reserve) → openrouter (paid-gated)]` |
+| 2 | **Failover chain (priority)** | **Active (built out):** `[groq → azure F0 → gcp]`. **Full vision:** `[groq → (pi-local, *future* → [`ROADMAP-pi-local.md`](ROADMAP-pi-local.md)) → azure F0 → edge-tts → gcp → aws → gemini (reserve) → openrouter (paid-gated)]` |
 | 3 | **`allowPaid = false`** | **Q1 answered (2026-11-28):** *free is best + use many times*. Gemini is demoted to **reserve/emergency only** because its 10‑requests/day cap fails the "use it a lot" test. |
 | 4 | **Interactive console built** | The **TTS Persona Lab** — a C# / Blazor `tools/tts_blazor/` app that proxies all TTS calls **server-side** (keys never reach the browser), wires **5 providers** (Groq, Gemini, OpenRouter, Azure, Google Cloud TTS), A/B-comparisons, 16 kHz board-preview resample, and an automated self-test (`verify_tts_flow.ps1`). |
 | 5 | **Naming gotcha** | "**Groq**" (our free provider) ≠ "**Grok**"/xAI (`x-ai/grok-voice-tts-1.0`, paid via OpenRouter). |
@@ -129,7 +129,7 @@ edge-tts → GCP → AWS → Gemini → OpenRouter.
 
 > ⚠️ **Active priority today (2026-11-28): Groq → Azure F0 → GCP** — these are wired in the Persona Lab.
 > Raspberry Pi local is **not set up yet** → tracked separately:
-> [`ROADMAP-pi-local.md`](../ROADMAP-pi-local.md) (self-hosted TTS **+ STT** on a Pi over LAN).
+> [`ROADMAP-pi-local.md`](ROADMAP-pi-local.md) (self-hosted TTS **+ STT** on a Pi over LAN).
 
 > Gemini drops hard because its 10/day cap *fails the "use many times" test* despite being free —
 > it's a reserve/emergency voice only (2026-11-28 user steer).
@@ -146,7 +146,7 @@ Matrix notes (live-verified 2026-11-28):
 - **Piper / Kokoro** (self-host) = unlimited + offline (ESP32-S3 port exists) → the long-term ceiling.
 - **Raspberry Pi local** (planning 2026-11-28): a Pi runs Piper/Kokoro at 16 kHz → serves the ESP32
   over LAN as a free, unlimited, offline tier; ranks **#2** once deployed. **Not set up yet** — tracked
-  in [`ROADMAP-pi-local.md`](../ROADMAP-pi-local.md).
+  in [`ROADMAP-pi-local.md`](ROADMAP-pi-local.md).
 
 **Open calibration questions** (answers update the weights/scores): *1)* must the pipeline stay 100 %
 free, or is paying acceptable? *2)* single-persona voice consistency vs multi-voice variety? *3)* is
@@ -195,7 +195,7 @@ OpenRouter speech catalog highlights (live `GET https://openrouter.ai/api/v1/aud
 | `openrouter` | ✅ (added 2026-11-28) | per-use *paid* → opt-in only |
 | `azure` | ✅ (added 2026-11-28) | F0 ≈ 0.5M chars/mo; Billing card + region + SSML |
 | `gcp` | ✅ (added 2026-11-28) | Google Cloud TTS, free ~1M chars/mo (Neural2) |
-| `raspberry-pi-local` | ⏳ not set up | self-host Piper/Kokoro (TTS) + whisper (STT) on a Pi → unlimited + offline; serve ESP32 at 16 kHz over LAN — see [`ROADMAP-pi-local.md`](../ROADMAP-pi-local.md) |
+| `raspberry-pi-local` | ⏳ not set up | self-host Piper/Kokoro (TTS) + whisper (STT) on a Pi → unlimited + offline; serve ESP32 at 16 kHz over LAN — see [`ROADMAP-pi-local.md`](ROADMAP-pi-local.md) |
 ---
 
 ### 5. Failover loop design (`provider: "auto"`)
@@ -203,7 +203,7 @@ OpenRouter speech catalog highlights (live `GET https://openrouter.ai/api/v1/aud
 **Loop = priority + eligibility, not blind round-robin:**
 
 - **Active chain (2026-11-28, built out):** `[groq → azure → gcp]` with **`allowPaid=false`**.
-  Pi-local slots in **above azure once deployed** (ranks #2) — see [`ROADMAP-pi-local.md`](../ROADMAP-pi-local.md).
+  Pi-local slots in **above azure once deployed** (ranks #2) — see [`ROADMAP-pi-local.md`](ROADMAP-pi-local.md).
 - **Full vision:** `[groq → (pi-local, future) → azure F0 → edge-tts → gcp → aws → gemini → openrouter(paid-gated)]`.
 - Before each try skip: **no key** · **in cooldown** (cached 429/backoff window) ·
   **misconfigured** (401/403 bad key) · **paid when `allowPaid=false`**.
@@ -393,7 +393,7 @@ Phase-1 MVP. "Voice" as a *post-MVP* item is two things:
 - **Voice-as-primary interaction** — e.g. wake word, barge-in, continuous dialog. **Deferred**;
   push-to-talk (hold BOOT) remains the MVP interaction.
 - **Amplitude for the face** — expose mic/playback **amplitude** while speaking so the avatar moves its
-  mouth in sync → feeds [`ROADMAP-face.md`](../ROADMAP-face.md).
+  mouth in sync → feeds [`ROADMAP-face.md`](ROADMAP-face.md).
 
 ---
 

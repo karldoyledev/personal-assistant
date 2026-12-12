@@ -20,35 +20,37 @@ public static class ArtPose
         int gx = 0, gy = 0;
         switch (mood)
         {
-            case Mood.Calm:                    // elongated oval like docs/face.png
-                p.Squash = 120; p.PupilPct = 38;
+            // (v1.38.0) kawaii proportions: open eyes are TALL ovals (squash ~160)
+            case Mood.Calm:                    // tall mint oval, docs/face_and_mouth.png
+                p.Squash = 160; p.PupilPct = 38;
                 p.BrowLift = 8; p.BrowCurve = 12; break;  // neutral soft arch
             case Mood.Alert:                    // wide + big pupil + centred (listening)
-                p.Squash = 125; p.PupilPct = 50; gx = 0; gy = 0;
+                p.Squash = 168; p.PupilPct = 50; gx = 0; gy = 0;
                 p.BrowLift = 6; p.BrowCurve = 18; break;  // attentive raised arches
             case Mood.Think:                    // thinking: look up, tiny bottom sliver removed
-                p.OpenPct = 98; p.Squash = 98; p.PupilPct = 30; gx = 2; gy = -3;
+                p.OpenPct = 98; p.Squash = 150; p.PupilPct = 30; gx = 2; gy = -3;
                 p.BrowLift = 10; p.BrowCurve = 6; p.LidDir = 1; break;  // lowered, concentrating; cover from bottom
             case Mood.TalkQuiet:                // opens with the voice (0 amplitude)
-                p.OpenPct = 72; p.Squash = 104; p.PupilPct = 40; gx = 0; gy = 1;
+                p.OpenPct = 72; p.Squash = 160; p.PupilPct = 40; gx = 0; gy = 1;
                 p.BrowLift = 8; p.BrowCurve = 10; break;
             case Mood.TalkOpen:                 // opens wide with the voice (100 amplitude)
-                p.OpenPct = 100; p.Squash = 104; p.PupilPct = 40; gx = 0; gy = 1;
+                p.OpenPct = 100; p.Squash = 160; p.PupilPct = 40; gx = 0; gy = 1;
                 p.BrowLift = 8; p.BrowCurve = 10; break;
             case Mood.Sad:                      // heavy lids, drooped, pupil down
-                p.OpenPct = 55; p.Squash = 70; p.PupilPct = 34; gx = 0; gy = 2;
+                p.OpenPct = 60; p.Squash = 130; p.PupilPct = 34; gx = 0; gy = 2;
                 p.BrowLift = 12; p.BrowSlant = -25; p.BrowCurve = -8; break;  // inner brow up
             case Mood.Angry:                    // (v1.29.0) angry: brows slant down inward
-                p.OpenPct = 100; p.Squash = 100; p.PupilPct = 45; gx = 0; gy = 0;
-                p.BrowLift = 10; p.BrowSlant = 35; p.BrowCurve = -10; p.BrowThick = 8; break;
+                p.OpenPct = 100; p.Squash = 140; p.PupilPct = 45; gx = 0; gy = 0;
+                p.BrowEnable = true;            // angry is the one mood that needs brows
+                p.BrowLift = 4; p.BrowSlant = 20; p.BrowCurve = -6; p.BrowThick = 8; break;  // v1.38 hug the tall eyes
             case Mood.Happy:                    // delighted "^^": closed arch eyes (v1.27.0)
-                p.EyeStyle = 1; p.OpenPct = 100; p.Squash = 45; p.PupilPct = 0; gx = 0; gy = 0;
+                p.EyeStyle = 1; p.OpenPct = 100; p.Squash = 100; p.PupilPct = 0; gx = 0; gy = 0;
                 p.BrowLift = 4; p.BrowCurve = 35; break;  // raised cheerful arches
             case Mood.Surprised:                // "whoa!": extra wide/tall, centred (v1.27.0)
-                p.OpenPct = 100; p.Squash = 128; p.PupilPct = 55; gx = 0; gy = 0;
+                p.OpenPct = 100; p.Squash = 145; p.PupilPct = 55; gx = 0; gy = 0;
                 p.BrowLift = 2; p.BrowCurve = 28; break;  // brows pulled high
             case Mood.Sleepy:                   // napping: heavy drooping lids (v1.27.0)
-                p.OpenPct = 32; p.Squash = 96; p.PupilPct = 36; gx = 0; gy = 1;
+                p.OpenPct = 22; p.Squash = 150; p.PupilPct = 36; gx = 0; gy = 1;
                 p.BrowLift = 14; p.BrowCurve = 0; break;  // heavy, flat, tired
             default: break;
         }
@@ -66,7 +68,7 @@ public static class ArtPose
     /// </summary>
     public static readonly Mood[] Moods =
         { Mood.Calm, Mood.Happy, Mood.Alert, Mood.Surprised, Mood.Think,
-          Mood.TalkQuiet, Mood.TalkOpen, Mood.Sleepy, Mood.Sad };
+          Mood.TalkOpen, Mood.Sleepy, Mood.Sad, Mood.Angry };
 
     /// <summary>
     ///  Human label per mood (matches the firmware behaviour table).
@@ -92,11 +94,14 @@ public static class ArtPose
     // ------------------------------------------------------------------
     public static readonly (string Name, ArtParams Art)[] Presets =
     {
-        ("v1.27 Kawaii (current)", new ArtParams
+        // (v1.38.0) the shipped default = the ArtParams defaults.
+        ("v1.38 Kawaii (face_and_mouth)", new ArtParams()),
+        ("v1.27 Kawaii (old cyan)", new ArtParams
         {
             FlatFill = true, Pupil = false, Glint = false,
             EyeRim = new ArtColor(44, 236, 250), Background = new ArtColor(0, 0, 0),
             MouthCol = new ArtColor(44, 236, 250),
+            IrisR = 36, EyeSep = 120, EyeY = 120, MouthThick = 3, ArchPeak = 80, ArchThick = 55,
             Soft = 0.24, Blush = false, BlushCol = new ArtColor(255, 138, 160),
             BlushOpa = 0, BlushSize = 20, SmileScale = 100,
             BrowLift = 8, BrowSlant = 0, BrowCurve = 12, BrowThick = 6, BrowEnable = false,

@@ -49,7 +49,7 @@ enum FaceMood {
   // (v1.27.0) kawaii-expression moods:
   FACE_HAPPY,      // a reply just finished - closed "^^" eyes + a smile + blush
   FACE_SURPRISED,  // LISTEN begins - very wide eyes + a round "o" mouth
-  FACE_SLEEPY,     // IDLE too long - heavy drooping lids, napping
+  FACE_SLEEPY,     // IDLE too long - peacefully asleep: closed eyes + floating Zs
   // (v1.29.0) expressive brows: angry = inner brows slant down + thick
   FACE_ANGRY       // brows slant down inward, thick, intense frown mouth
 };
@@ -87,6 +87,56 @@ const char* faceSkinName(int skin);
 int faceSkinIndexForName(const char* name);
 // Next skin, wrapping 0..(count-1); out-of-range input wraps from 0.
 int faceSkinNextIndex(int skin);
+
+// --- (v1.37.0) live mood preview ---
+// "calm|alert|think|talk|sad|happy|surprised|sleepy|angry" -> FaceMood;
+// anything else (incl. NULL) -> -1. Case-sensitive (the CLI lowercases).
+int faceMoodFromName(const char* name);
+// FaceMood -> its name ("?" when out of range).
+const char* faceMoodName(int mood);
+// Pin `p` to `mood` for the `face mood <name>` preview: sets the mood and a
+// representative mouth / gaze so every mood can be inspected on the TFT
+// without waiting for the state machine to reach it. Out-of-range = no-op.
+void faceApplyMoodOverride(FaceParams& p, int mood);
+
+// --- (v1.38.0) kawaii mouth geometry ---
+// The mouth of docs/face_and_mouth.png is ONE thick round-capped stroke: a
+// shallow "U" (smile) or its flip (frown). faceMouthArc() turns the designer's
+// numbers — chord width, depth (sagitta), top edge, stroke — into the circle
+// an LVGL lv_arc needs, and the studio uses the same math, so both draw the
+// same curve. Depth is clamped to 2..chord/2 (a semicircle at most).
+struct FaceArcGeom {
+  int x, y;         // top-left of the lv_arc object (px)
+  int size;         // lv_arc object width == height (px)
+  int ccx, ccy;     // circle centre (px)
+  int radius;       // radius of the stroke CENTRE line (px)
+  int a0, a1;       // LVGL bg angles, clockwise from 3 o'clock (deg)
+};
+//   cx    — horizontal centre of the mouth
+//   topY  — y of the mouth's top edge (smile: the two tips; frown: the crown)
+//   chord — tip-to-tip width; depth — how far the curve dips (or rises)
+//   thick — stroke width; frown — false = smile "U", true = frown
+FaceArcGeom faceMouthArc(int cx, int topY, int chord, int depth, int thick, bool frown);
+
+// --- (v1.41.0) THINK glance ---
+// While thinking the eyes look up-right, slide across to up-left and back, on
+// a kFaceThinkGlanceMs cycle. Returns the gaze x guide (-3..3).
+const uint32_t kFaceThinkGlanceMs = 4000u;
+int faceThinkGlanceDx(uint32_t sinceMs);
+
+// --- (v1.41.0) floating "Z z Z" while the face sleeps ---
+// Three Zs drift up and to the right from above the right eye, growing as they
+// rise and fading out at the top, staggered so one is always on the way up.
+// Pure: (nowMs, index) -> where that Z is right now.
+const int      kFaceZzzCount    = 3;
+const uint32_t kFaceZzzPeriodMs = 3000u;   // one Z's full rise
+struct FaceZzz {
+  int dx, dy;    // offset from the Z origin (px): dx >= 0 drifts right, dy <= 0 rises
+  int sizeIdx;   // 0 = small, 1 = medium, 2 = big (glue maps to fonts)
+  int opa;       // 0..255
+};
+//   i outside 0..kFaceZzzCount-1 is clamped.
+FaceZzz faceZzzAt(uint32_t nowMs, int i);
 
 // Per-tier accent colour (ROADMAP-face.md "Per-tier accent colour"):
 //   0 = LOW green · 1 = MEDIUM blue · 2 = HARD amber. Anything else -> LOW

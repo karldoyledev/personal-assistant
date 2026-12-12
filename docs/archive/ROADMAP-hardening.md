@@ -1,5 +1,8 @@
 # ROADMAP-hardening — platform hardening: memory safety, testing gaps, wiring follow-ups
 
+> **ARCHIVED 2026-12-12 — reference only, not a plan.** Anything still open below was dropped.
+> Active plan → [`../ROADMAP.md`](../ROADMAP.md).
+
 > **Purpose — the cross-cutting hardening track that came out of the 2026-11-29 review of the v1.5.2
 > PSRAM / heap / Groq-chunking work.** Phase 2's four elements are product features
 > ([`ROADMAP-phase2.md`](ROADMAP-phase2.md)); this roadmap is the *platform quality* work that applies to
@@ -14,12 +17,12 @@
 > policy) shipped in v1.11.0** — **Track C COMPLETE** (C1 failover wiring · C2 spoken-name routing · C3
 > mid-pipeline failover policy all shipped + host-tested). Each item has an ID, a
 > priority, an effort estimate and a measurable acceptance criterion — see the sections below. Current
-> state → [`STATUS.md`](STATUS.md) · history → [`CHANGELOG.md`](CHANGELOG.md) · rules →
-> [`FOUNDATION.md`](FOUNDATION.md) · pipeline spec → [`STT-TTS-PIPELINE.md`](STT-TTS-PIPELINE.md).
+> state → [`STATUS.md`](../STATUS.md) · history → [`CHANGELOG.md`](../CHANGELOG.md) · rules →
+> [`FOUNDATION.md`](../FOUNDATION.md) · pipeline spec → [`STT-TTS-PIPELINE.md`](../STT-TTS-PIPELINE.md).
 >
 > **Related docs:** [`ROADMAP-phase2.md`](ROADMAP-phase2.md) (element index) ·
-> [`STT-DEBUG-NOTES-2026-11-29.md`](STT-DEBUG-NOTES-2026-11-29.md) (the two bugs) ·
-> [`NETWORK-WORKER-DEBUG-NOTES-2026-11-29.md`](NETWORK-WORKER-DEBUG-NOTES-2026-11-29.md) (worker/job saga).
+> [`STT-DEBUG-NOTES-2026-11-29.md`](../STT-DEBUG-NOTES-2026-11-29.md) (the two bugs) ·
+> [`NETWORK-WORKER-DEBUG-NOTES-2026-11-29.md`](../NETWORK-WORKER-DEBUG-NOTES-2026-11-29.md) (worker/job saga).
 
 ---
 
@@ -46,7 +49,7 @@ confirmed the platform is solid **and** found the following remaining items:
 - **Effort:** S = <0.5 day · M = 0.5–1 day · L = 1–2 days.
 - **Done:** an item is **done** when its acceptance criterion is checked off AND the change ships with a
   CHANGELOG entry (FOUNDATION §5) and a version bump where required (§4).
-- Track it in [`STATUS.md`](STATUS.md) "Next actions"; per FOUNDATION, an element is "done" when its
+- Track it in [`STATUS.md`](../STATUS.md) "Next actions"; per FOUNDATION, an element is "done" when its
   acceptance criteria pass.
 
 ```mermaid
@@ -75,10 +78,10 @@ flowchart LR
 | **A2** | **`audioCapturePump` write-after-failed-grow — fixed.** The pump `memcpy`'d `got` bytes even when the grow alloc failed → potential overrun past the last good `sCapCap`. | P0 | S | ✅ **DONE v1.5.3 build 16** | `ensureCaptureCapacity` returns bool; pump skips the write on failure; device build SUCCESS |
 | **A3** | **Extend on-device heap-integrity checks to every large PSRAM sequence** — beyond the STT body free. Added `[AUDIO] heap integrity after <TTS wav swap \| playback stop \| capture start>: OK/CORRUPT` gates (`heap_caps_check_integrity_all(true)`) in `audio_io.cpp` at each buffer hand-off. | P0 | M | ✅ **DONE v1.5.4 build 18** | `[AUDIO] heap integrity after …: OK` logs at all three points on a live run; a `CORRUPT` line logs loudly per the published diagnostic; device build SUCCESS |
 | **A4** | **Mark the cross-core job handoff statics `volatile` (or move to a small struct with a release fence).** `g_jobDone/g_jobCode/g_jobReply/g_jobReplyLen` + `g_jobUserText/g_jobReplyText` are written by the worker task (core 1) and read by the loop — correct today via semaphore ordering, but none are `volatile`/atomic. | P2 | S | ⬜ TODO | All cross-core handoff globals annotated; a comment documents the ordering contract (semaphore give → worker writes → loop observes `g_jobDone`) |
-| **A5** | **Heap-leak tripwire (live gate).** Repeated `record` → AI reply → playback cycles must return free heap + free PSRAM to baseline. | P1 | M | ⬜ TODO | Live checklist / smoke assertion: after 3 consecutive full cycles `info` free-heap and free-PSRAM are within ~2 KB of the pre-cycle baseline |
+| **A5** | **Heap-leak tripwire (live gate).** Repeated `record` → AI reply → playback cycles must return free heap + free PSRAM to baseline. | P1 | M | ✅ **DONE 2026-12-12** (`tools/live_gate.py`, PASS on v1.42.0) | Live checklist / smoke assertion: after 3 consecutive full cycles `info` free-heap and free-PSRAM are within ~2 KB of the pre-cycle baseline |
 | **A6** | **`readReply`: allocate by body size, not cap, for Content-Length replies.** A 512 B LLM JSON currently allocates the full 32 KB cap up front; the TTS hop always allocates the full 512 KB cap even when the body is ~100 KB. | P2 | S | ⬜ TODO | Content-Length path allocates `min(cl, cap)`; logged `tls: end - N B read` unchanged; host/device builds pass |
 | **A7** | **Consolidate the PSRAM-with-internal-fallback allocator** (currently duplicated in `ai_transport.cpp` `devAlloc`, `net_http.cpp` ×3, `audio_io.cpp` ×2, `main.cpp` `netJobStart` + `armNetWorker`). One `memAlloc(n)` helper: `heap_caps_malloc(MALLOC_CAP_SPIRAM)` → `malloc`, 0-size guard, shared "alloc failed (n B)" log. | P2 | M | ⬜ TODO | Single allocator used by all six call sites (worker stack keeps its own INTERNAL-first variant); no behaviour change; `pio run` SUCCESS |
-| **A8** | **Low-water memory telemetry.** `info`/boot banner report `ESP.getMinFreeHeap()` + minimum free PSRAM since boot so a slow leak is visible in one command instead of cross-referencing many logs. | P1 | S | ⬜ TODO | `info` prints min-free-heap + min-free-PSRAM; documented in FOUNDATION tooling table |
+| **A8** | **Low-water memory telemetry.** `info`/boot banner report `ESP.getMinFreeHeap()` + minimum free PSRAM since boot so a slow leak is visible in one command instead of cross-referencing many logs. | P1 | S | ✅ **DONE v1.42.0** (hw-verified 2026-12-12) | `info` prints min-free-heap + min-free-PSRAM; documented in FOUNDATION tooling table |
 
 ---
 
@@ -92,9 +95,9 @@ flowchart LR
 |---|---|---|---|---|---|
 | **B1** | **Host-test the chunked-transfer de-chunker (biggest testing gap) — done.** Extracted into a pure, Arduino-free `src/dechunk.{h,cpp}` (`Dechunker` streaming feed + `dechunkBody()` memory-buffer convenience; `DE_OK/NEED_MORE/OUT_FULL/MALFORMED/TRUNCATED`). `readReply` now drives the same decoder for the chunked path (bulk-read → staging → feed); framing rules lifted 1:1 from the v1.5.2 fix + two safe strictness rules (>8 hex digits = MALFORMED, missing data-CRLF = MALFORMED). | P0 | L | ✅ **DONE v1.5.4 build 18** | New `test/test_dechunk` suite: 18 tests passing (single/multi/odd chunks, `;ext`, bare-LF framing, trailer-after-0 ignored, embedded CR/LF in data, empty body, exact-fit-at-cap, **cap truncation mid-chunk with canary untouched**, bad hex, missing data-CRLF, oversized size no-wrap, truncated bodies, null args, Groq-WAV-like 600 B payload byte-exact, streaming-feed == `dechunkBody` parity). `pio test -e native` = 179/179 PASS |
 | **B2** | **Make the sanitizer gate real (ASan/UBSan) — done.** The installed WinLibs UCRT g++ cannot link `-fsanitize` (`cannot find -lasan/-lubsan`), so an **llvm-mingw** clang toolchain was installed (`C:\Users\karle\.san-toolchain\llvm-mingw-20261117-ucrt-x86_64`) and a `[env:native_san]` was added (`-fsanitize=address,undefined -fno-sanitize-recover=undefined -g -O1 -Wl,--disable-dynamicbase`, `-fno-sanitize=enum` because the firmware deliberately defensive-tests invalid enum values). `tools/san_env.py` swaps that env's compiler to clang; `tools/test_native_san.ps1` puts the runtime DLLs on PATH and runs the gate. | P0 | L | ✅ **DONE v1.5.4 (tooling)** | `tools\test_native_san.ps1` → **179/179 PASS under ASan+UBSan**; negative probe proved both fire (heap-buffer-overflow report on a 1-byte `malloc` overrun; `signed integer overflow` report terminating the run); plain `pio test -e native` unchanged (179/179) |
-| **B3** | **Canary audit of every pure buffer-writing API (§1.6).** `apiBuildStt` and `apiJsonEscape` have canary tests now; audit the rest — `apiBuildChat`, `apiBuildTts`, `apiBuildGcpStt`, `apiAzureSttUrl`/`apiGcpSttUrl`, `apiEndpointUrl`, `uriParse`, `multipartWrite*`, `wavBuildHeader`, `logbuf`/`transcript`/`chat`/`cli` writers, `name_extractor`/`model_registry` copies. | P1 | M | ⬜ TODO | Every buffer-writing pure API has a canary/boundary test (FOUNDATION §1.6 checklist filled in; a `test/README` documents the checklist) |
+| **B3** | **Canary audit of every pure buffer-writing API (§1.6).** `apiBuildStt` and `apiJsonEscape` have canary tests now; audit the rest — `apiBuildChat`, `apiBuildTts`, `apiBuildGcpStt`, `apiAzureSttUrl`/`apiGcpSttUrl`, `apiEndpointUrl`, `uriParse`, `multipartWrite*`, `wavBuildHeader`, `logbuf`/`transcript`/`chat`/`cli` writers, `name_extractor`/`model_registry` copies. | P1 | M | ✅ **DONE v1.42.1** (26 tests, 7 latent defects fixed) | Every buffer-writing pure API has a canary/boundary test (FOUNDATION §1.6 checklist filled in; a `test/README` documents the checklist) |
 | **B4** | **Pipeline boundary mocks — done.** `test_ai_pipe` now covers: STT transcript overflowing `AI_TEXT_LEN` (-921, strict on purpose — never cut the user's own question), LLM body truncated at the transport cap (-933, the soft parse must NOT mask it), LLM reply exactly `AI_REPLY_LEN-1` (complete, no false "clipped" log), TTS exactly at the min-playable boundary (-943 at `44+16`, 200 at `44+17`), a TTS WAV filling `AI_TTS_WAV_CAP` exactly (2 MB — full-cap buffer math under ASan), and the `rtc` hop-sentinel bytes asserted as `STT`/`LLM`/`TTS`. Plus `test_json_string_exact_fit_is_not_truncated` (a value that exactly fills the buffer isn't clipped). | P1 | M | ✅ **DONE v1.8.1** | Each case is a named `RUN_TEST`; `pio test -e native` + `tools\test_native_san.ps1` → **203/203 PASS**; every boundary returns its documented code (`-921`/`-933`/`-943` or the clipped 200) without crash or leak |
-| **B5** | **Live regression gate for the two bug classes.** Extend `tools/smoke_test.ps1` (or a new `tools/live_gate.ps1`) with a full `record` → THINK → SPEAK cycle and assert: no freeze (BEATs continuous), `heap integrity before body free: OK`, WAV parses (no `WAV parse failed / hdr:`), and **A5's leak baseline** holds after the cycle. | P2 | M | ⬜ TODO | A scripted live run passes the new assertions on hardware (documented, repeatable) |
+| **B5** | **Live regression gate for the two bug classes.** Extend `tools/smoke_test.ps1` (or a new `tools/live_gate.ps1`) with a full `record` → THINK → SPEAK cycle and assert: no freeze (BEATs continuous), `heap integrity before body free: OK`, WAV parses (no `WAV parse failed / hdr:`), and **A5's leak baseline** holds after the cycle. | P2 | M | ✅ **DONE 2026-12-12** (`tools/live_gate.py`, PASS on v1.42.0) | A scripted live run passes the new assertions on hardware (documented, repeatable) |
 
 ---
 
@@ -128,8 +131,8 @@ flowchart LR
 1. ✅ **B1** (biggest test gap) + **A3** (broaden the heap gate) — **done, v1.5.4**.
 2. ✅ **B2** (ASan/UBSan gate) — **done** — `tools\test_native_san.ps1`, **215/215 clean** (B4 in v1.8.1 too).
 3. ✅ **C1** (wire the built `ai_client` failover) — **done, v1.9.0** · ✅ **C2** (wire `name_extractor` spoken-name routing) — **done, v1.10.0** · ✅ **C3** (mid-pipeline failover policy) — **done, v1.11.0**. **Track C complete** — the user-visible resilience + name-routing wins are all wired and host-tested.
-4. **A5 + B5** (leak tripwire + live gate) together in one smoke-test run.
-5. **A4, A6, A7, A8, B3, B4, C3** — as effort allows.
+4. ✅ **A5 + B5** (leak tripwire + live gate) — **done 2026-12-12**, `tools/live_gate.py`.
+5. ✅ **A8** (low-water telemetry) — **done, v1.42.0**. ✅ **B3** (canary audit) — **done, v1.42.1**. Remaining: **A4, A6, A7** — as effort allows.
 
 ## Out of scope (for now)
 

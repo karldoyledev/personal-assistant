@@ -5,6 +5,8 @@
 // to live only inside ESP32 glue with ZERO host coverage. readReply feeds this
 // decoder socket bytes; these tests feed it memory bytes — identical logic.
 #include <unity.h>
+#include <new>
+#include "../canary.h"
 #include <cstring>
 #include <cstdio>
 #include <string>
@@ -210,6 +212,19 @@ void test_streaming_feed_matches_body_decoder(void) {
   TEST_ASSERT_EQUAL_MEMORY(b2, buf, len);
 }
 
+// Canary (ROADMAP-hardening B3): every cap around the 8 decoded bytes.
+void test_canary_all_caps(void) {
+  const char* src = "5\r\nhello\r\n3\r\nabc\r\n0\r\n\r\n";
+  for (size_t cap = 0; cap <= 10; cap++) {
+    CanaryBuf b(cap);
+    size_t n = 999;
+    const DechunkResult r = dechunkBody((const uint8_t*)src, strlen(src), b.bytes(), cap, &n);
+    TEST_ASSERT_TRUE(b.intact());
+    TEST_ASSERT_EQUAL(cap >= 8 ? DE_OK : DE_OUT_FULL, r);
+    TEST_ASSERT_EQUAL(cap >= 8 ? 8 : cap, n);
+  }
+}
+
 int main(int argc, char** argv) {
   UNITY_BEGIN();
   RUN_TEST(test_single_chunk);
@@ -230,5 +245,6 @@ int main(int argc, char** argv) {
   RUN_TEST(test_null_and_empty_arguments);
   RUN_TEST(test_groq_wav_like_chunked_payload);
   RUN_TEST(test_streaming_feed_matches_body_decoder);
+  RUN_TEST(test_canary_all_caps);
   return UNITY_END();
 }

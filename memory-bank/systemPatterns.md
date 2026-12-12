@@ -14,7 +14,7 @@
 | `src/` | firmware sources: pure modules + thin `main.cpp` glue |
 | `test/<module>/` | Unity host suites, one per module (`pio test -e native`) |
 | `include/` · `lib/` | headers / vendored libs (LVGL, TFT_eSPI, Freenove) |
-| `docs/` | FOUNDATION (rules) · STATUS (state) · CHANGELOG (history) · ROADMAP-*.md · archive/ |
+| `docs/` | FOUNDATION (rules) · STATUS (state) · CHANGELOG (history) · ROADMAP.md (open work) · archive/ (older plans) |
 | `tools/` | dev tooling (.ps1 / .py): build, smoke test, relay, sanitizer gate |
 | `memory-bank/` | Cline context files (this folder) |
 

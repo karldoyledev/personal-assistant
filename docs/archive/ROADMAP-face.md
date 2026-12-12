@@ -1,14 +1,17 @@
 # ROADMAP-face — the assistant's face (post-MVP avatar)
 
+> **ARCHIVED 2026-12-12 — reference only, not a plan.** Anything still open below was dropped.
+> Active plan → [`../ROADMAP.md`](../ROADMAP.md).
+
 > **Purpose — give the assistant a face.** An animated, procedural **LVGL avatar** on the 2.8" TFT
 > that reacts to the assistant's state machine (IDLE / LISTEN / THINK / SPEAK) and to audio amplitude
 > while speaking. This is a **display / UI** feature — it is **not AI** (the AI pipeline lives in
 > [`ROADMAP-voice.md`](ROADMAP-voice.md) and merely *drives* this face via state + audio amplitude).
 >
 > **Status:** **BUILT v11 (v1.27.0, 2026-12-06)** — see the ✅ Status block below. It is the **Avatar (face)** element of **Phase 2** ([`ROADMAP-phase2.md`](ROADMAP-phase2.md)) and is driven by the voice pipeline (state + amplitude).
-> **Current state:** [`STATUS.md`](STATUS.md) · **History:** [`CHANGELOG.md`](CHANGELOG.md) ·
-> **Builds on:** the Phase-1 UI/state work — [`archive/ROADMAP-MVP.md`](archive/ROADMAP-MVP.md) (S4 UI shell + S5 state machine) ·
-> **Hardware/LVGL rules:** [`FOUNDATION.md`](FOUNDATION.md).
+> **Current state:** [`STATUS.md`](../STATUS.md) · **History:** [`CHANGELOG.md`](../CHANGELOG.md) ·
+> **Builds on:** the Phase-1 UI/state work — [`archive/ROADMAP-MVP.md`](ROADMAP-MVP.md) (S4 UI shell + S5 state machine) ·
+> **Hardware/LVGL rules:** [`FOUNDATION.md`](../FOUNDATION.md).
 
 ---
 
@@ -61,7 +64,7 @@
   **default face = `eyes`**. Skin registry `FACE_SKIN_EYES` (count 1);
   `face eyes` / BOOT tap / NVS `fc`.
   Host-verified (full native + sanitizer) + `pio run` SUCCESS v1.27.0.
-  **Hardware-verify pending.**
+  **✅ HARDWARE-VERIFIED 2026-12-12 (v1.41.2 build 99)** — idle, asleep + floating Zs (v1.41.0), listen/surprised, think (glance + quizzical brows, v1.41.1-2), speak + happy "^^" ending, sad. No bob any more; SLEEPY is now a content "‿ ‿" doze after 20 s.
 
 ## How to A/B on the board (after flashing b64)
 1. `face` — shows the current skin (`eyes`; the only one).
@@ -138,7 +141,7 @@ LVGL rendering (the actual widgets) stays in thin glue (`src/main.cpp`).
 - [x] Three skins selectable + persisted (`face dot|chibi|emoji`, BOOT tap, NVS `fc`) — **built**.
 - [x] `face` module host tests pass (`pio test -e native`) — **272/272 + sanitizer gate**.
 - [x] Runs on the board; low RAM/flash footprint — **`pio run` SUCCESS v1.16.0** (RAM 55.8 %, Flash 45.1 %; the +~95 KB flash = the 6 Twemoji emoji frames).
-- [ ] **Hardware-verify pending** (flash b49 + A/B the three skins + the four states + a real reply's mouth + tier accent; user keeps the winner).
+- [x] **Hardware-verified 2026-12-12** on v1.41.2 build 99: every mood checked on the board by the user (idle, asleep + Zs, listen, think, speak + "^^", sad).
 
 ## Risks & deferred
 | Item | Risk / why deferred |

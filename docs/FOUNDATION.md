@@ -2,9 +2,8 @@
 
 > **Purpose.** The shared, project-wide foundation that both work tracks depend on: who/what this
 > project is, the two-track working rule, the documentation & diagram standard, the development rules,
-> the hardware map, and the tooling reference. The focused roadmaps reference this file instead of
-> duplicating it: **Phase 2 (active)** → [`ROADMAP-phase2.md`](ROADMAP-phase2.md) and the element roadmaps
-> ([`ROADMAP-face.md`](ROADMAP-face.md) · [`ROADMAP-voice.md`](ROADMAP-voice.md) · [`ROADMAP-models.md`](ROADMAP-models.md) · [`ROADMAP-pi-local.md`](ROADMAP-pi-local.md)); **Phase 1 archived** → [`archive/`](archive/README.md). Current state → [`STATUS.md`](STATUS.md) · history →
+> the hardware map, and the tooling reference. The active plan is
+> [`ROADMAP.md`](ROADMAP.md); older plans → [`archive/`](archive/README.md). Current state → [`STATUS.md`](STATUS.md) · history →
 > [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
@@ -22,7 +21,8 @@
 
 | Track | What it is | Where the notes live |
 |---|---|---|
-| **Phase 2 — elements (active)** | avatar · voice · models (routing) · local AI tier | element roadmaps → [`ROADMAP-phase2.md`](ROADMAP-phase2.md) |
+| **Active plan** | whatever is open right now | [`ROADMAP.md`](ROADMAP.md) |
+| **Phase 2 + hardening (archived)** | avatar · voice · models (routing) · memory safety + tests | [`docs/archive/`](archive/README.md) |
 | **Phase 1 — labs + MVP (archived)** | learning labs (Track A) + the assistant build S0–S7 (Track B) | [`docs/archive/`](archive/README.md) |
 
 Rule: an element is "done" when its acceptance criteria pass AND its roadmap/status are updated.
@@ -141,7 +141,8 @@ Diagram rules:
    - **Host tests pad + canary.** Every pure buffer-writing API gets a test that allocates the
      nominal size **plus padding**, fills the padding with a sentinel pattern, calls the writer,
      and asserts the sentinel is untouched. This is what catches an off-by-one/metadata write
-     that ordinary output checks miss. (Added: `test_api::test_stt_layout_and_build` canary.)
+     that ordinary output checks miss. (Helper: `test/canary.h`; checklist of
+     every writer and its test: `test/README`.)
    - **Run the host suite under a sanitizer** (`-fsanitize=address,undefined`). The deployable gate is
      **`tools\test_native_san.ps1` → `pio test -e native_san`** (llvm-mingw clang, ROADMAP-hardening B2):
      ASan + UBSan, both **fatal** (`-fno-sanitize-recover=undefined`); `-fno-sanitize=enum` is the one
@@ -195,14 +196,15 @@ Source: Freenove tutorial sketches (FNK0104AB branch) & schematics.
 ## Tooling reference
 
 > Commands / config used across the project. See also [`STATUS.md`](STATUS.md) (tools table)
-> and [`ROADMAP-voice.md`](ROADMAP-voice.md) (TTS Persona Lab).
+> and [`ROADMAP-voice.md`](archive/ROADMAP-voice.md) (TTS Persona Lab).
 
 - Build: `pio run -d ESP32-Display`
 - Upload: `pio run -t upload --upload-port <COMx> -d ESP32-Display` — find the current port with `pio device list`
   (the COM number drifts: COM4 ↔ COM5 in practice; omit `--upload-port` to let PlatformIO auto-detect).
 - Serial console in the IDE: **PlatformIO serial monitor** (standard, dev rule §1.6) — VS Code status-bar
   serial-monitor button, or `pio device monitor` (uses `monitor_speed = 921600`). Type `info` / any line to
-  exercise the parser.
+  exercise the parser. `info` also prints `Min heap` / `Min PSRAM`, the lowest free memory since boot
+  (they only fall, and reset on reboot).
 - Scripted console capture (automation only): `python tools/serial_capture.py --send info`
   — auto-detects the board by Espressif USB VID `0x303A`; also `--port COMx --read <secs> --send <line>`.
   **Do not run while the serial monitor is open** — the COM port has one owner.
@@ -227,6 +229,8 @@ Source: Freenove tutorial sketches (FNK0104AB branch) & schematics.
 - Serial on USB is enabled by `build_flags = -DARDUINO_USB_CDC_ON_BOOT=1` in `platformio.ini`.
 - Libraries vendored in `lib/`: `TFT_eSPI` (Freenove fork, default FNK0104AB) + `TFT_eSPI_Setups`
 - Add later (from `Freenove_ESP32_S3_Display-main/Libraries/FNK0104AB/`): `Freenove_WS2812_Lib_for_ESP32` ✅ (L4), `lvgl` ✅ (L8, vendored into `lib/lvgl` v8.4.0, pruned + custom `lv_conf.h`), `ESP32-audioI2S` ✅ (L5/L6), `TJpg_Decoder`
+- Live leak + regression gate (hardening A5 + B5): `python tools/live_gate.py` — full voice cycles on the
+  board, fails on a leak, freeze, reboot, heap corruption or rejected WAV. Close the serial monitor first.
 - Host unit tests (dev rule §1.6): `pio test -e native` — Unity, one suite per
   module under `test/<module>/`. Needs a host C++ compiler (e.g. WinLibs
   MinGW-w64 or LLVM) on `PATH`.

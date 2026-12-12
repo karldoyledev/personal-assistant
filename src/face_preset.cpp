@@ -77,14 +77,16 @@ static int jwStr(char* buf, size_t size, size_t& used, const char* s) {
 
 const Settings kDefaultSettings = {
   "kawaii",
-  44, 236, 250,   // eyeR, eyeG, eyeB
-  0.24f,          // softRim
+  // (v1.38.0) kawaii redesign after docs/face_and_mouth.png: tall mint ovals
+  // set wide on deep navy, one thick round-capped smile low on the face.
+  166, 221, 211,  // eyeR, eyeG, eyeB — mint (#A6DDD3)
+  0.10f,          // softRim — crisp flat edge
   0,              // eyeStyle
-  0.80f,          // archPeak
-  0.55f,          // archThick
-  36,             // irisR
-  8, 0, 12, 6, 0, // browLift, browSlant, browCurve, browThick, browEnable (v1.30.0: off by default)
-  44, 236, 250,   // mouthR, mouthG, mouthB
+  0.70f,          // archPeak
+  0.42f,          // archThick
+  24,             // irisR — eye half-width; calm ky = 24*160% = 38 (48x77 oval) (v1.39.0)
+  8, 0, 12, 6, 0, // browLift, browSlant, browCurve, browThick, browEnable (off; ANGRY forces on)
+  166, 221, 211,  // mouthR, mouthG, mouthB — same mint as the eyes
   255, 138, 160,  // blushR, blushG, blushB
   0,              // blushOpa  — v1.29.0: no blush in the default kawaii look
   20,             // blushSize
@@ -92,19 +94,26 @@ const Settings kDefaultSettings = {
   42,             // blushDy
   3500u,          // happyHoldMs
   600u,           // surpriseMs
-  60000u,         // sleepyIdleMs
+  20000u,         // sleepyIdleMs (v1.41.0: was 60 s)
   2800u,          // blinkPeriodMs
   180u,           // blinkClosedMs
-  38, 20, 40,          // calm   (arc w,h,y) — smaller cuter semi-circle smile (same y as Think)
-  54, 28, 20,          // happy  (arc w,h,y) — smaller delighted semi-circle smile
-  22, 22, 34, 11,      // surprised (bar w,h,y,r)
-  44, 12, 36, 4,       // alert  (bar w,h,y,r)
-  38, 6, 40, 4,        // think  (bar w,h,y,r)
-  48, 6, 40, 4, 30,    // talk   (bar w,hBase,y,r,hAmp)
-  30, 4, 42, 2,        // sleepy (bar w,h,y,r)
-  64, 64, 36,          // sad    (arc w,h,y) — same y as Calm smile so the frown sits lower
-  18,                  // breathSmileScale
-  30,                  // talkAmpScale
+  // mouths: y = offset from FACE_CY (120). (v1.39.0) the face is pulled into
+  // a compact centred square: the calm smile sits just under the eyes
+  // (tips y=152, bottom y=166) instead of ~80% down the screen.
+  60, 14, 32,          // calm   (stroke chord, depth, top) — small "U"
+  66, 22, 30,          // happy  (stroke chord, depth, top) — deeper delighted "U"
+  20, 20, 36, 99,      // surprised (bar w,h,y,r) — round "o"
+  28, 9, 40, 99,       // alert  (bar w,h,y,r) — small parted pill
+  26, 8, 42, 99,       // think  (bar w,h,y,r) — pressed pill
+  34, 9, 36, 99, 26,   // talk   (bar w,hBase,y,r,hAmp) — pill opens with the voice
+  22, 6, 42, 99,       // sleepy (bar w,h,y,r) — tiny relaxed pill
+  50, 12, 38,          // sad    (stroke chord, depth, top) — shallow frown
+  12,                  // breathSmileScale
+  36,                  // talkAmpScale
+  27, 37, 89,          // bgR, bgG, bgB — deep navy (#1B2559)
+  116,                 // eyeSep — centres x=102 / x=218 (v1.39.0: closer together)
+  100,                 // eyeCy  — eyes y=62..138, face centred on the screen
+  8,                   // mouthThick
 };
 
 // =====================================================================
@@ -175,6 +184,21 @@ int facePresetToJson(const Settings& s, char* buf, size_t size) {
   if (pnum((double)s.blushDx) < 0) return -1;
   if (puts(",") < 0) return -1;
   if (pnum((double)s.blushDy) < 0) return -1;
+  if (puts("]") < 0) return -1;
+
+  // (v1.38.0) background + layout
+  if (puts(",\"bg\":[") < 0) return -1;
+  if (pnum((double)s.bgR) < 0) return -1;
+  if (puts(",") < 0) return -1;
+  if (pnum((double)s.bgG) < 0) return -1;
+  if (puts(",") < 0) return -1;
+  if (pnum((double)s.bgB) < 0) return -1;
+  if (puts("],\"layout\":[") < 0) return -1;
+  if (pnum((double)s.eyeSep) < 0) return -1;
+  if (puts(",") < 0) return -1;
+  if (pnum((double)s.eyeCy) < 0) return -1;
+  if (puts(",") < 0) return -1;
+  if (pnum((double)s.mouthThick) < 0) return -1;
   if (puts("]") < 0) return -1;
 
   if (puts(",\"timing\":{") < 0) return -1;
@@ -504,17 +528,18 @@ static bool jParseMouths(JCursor& j, FacePreset::Settings& s) {
   }
   return false;
 }
-int facePresetFromJson(const char* json, Settings& s,
-                                   char* name_out, size_t name_size) {
+// Shared parser: every field missing from `json` keeps its value from `base`.
+static int parseOver(const char* json, const Settings& base, Settings& s,
+                     char* name_out, size_t name_size) {
   if (!json) return -1;
   JCursor j{json, json + strlen(json)};
 
   jSkipWs(j);
   if (!jExpect(j, '{')) return -1;
 
-  Settings tmp = kDefaultSettings;   // fall back to defaults for any missing field
+  Settings tmp = base;   // fall back to `base` for any missing field
   char name[32];
-  strncpy(name, kDefaultSettings.name, sizeof(name) - 1);
+  strncpy(name, base.name, sizeof(name) - 1);
   name[sizeof(name) - 1] = '\0';
   bool hasName = false;
 
@@ -589,6 +614,20 @@ int facePresetFromJson(const char* json, Settings& s,
         if (n >= 6) tmp.blushDx = vals[5];
         if (n >= 7) tmp.blushDy = vals[6];
       }
+      else if (strcmp(key, "bg") == 0) {               // (v1.38.0)
+        int vals[3]; int n = 0;
+        if (!jParseIntArray(j, vals, 3, n) || n < 3) return -1;
+        tmp.bgR = (uint8_t)vals[0];
+        tmp.bgG = (uint8_t)vals[1];
+        tmp.bgB = (uint8_t)vals[2];
+      }
+      else if (strcmp(key, "layout") == 0) {           // (v1.38.0) [eyeSep, eyeCy, mouthThick]
+        int vals[3]; int n = 0;
+        if (!jParseIntArray(j, vals, 3, n) || n < 1) return -1;
+        tmp.eyeSep = vals[0];
+        if (n >= 2) tmp.eyeCy = vals[1];
+        if (n >= 3) tmp.mouthThick = vals[2];
+      }
       else if (strcmp(key, "timing") == 0) {
         if (!jParseTiming(j, tmp)) return -1;
       }
@@ -615,10 +654,19 @@ int facePresetFromJson(const char* json, Settings& s,
 
   s = tmp;
   if (name_out && name_size > 0) {
-    strncpy(name_out, hasName ? name : kDefaultSettings.name, name_size - 1);
+    strncpy(name_out, hasName ? name : base.name, name_size - 1);
     name_out[name_size - 1] = '\0';
   }
   return 0;
+}
+
+int facePresetFromJson(const char* json, Settings& s, char* name_out,
+                       size_t name_size) {
+  return parseOver(json, kDefaultSettings, s, name_out, name_size);
+}
+
+int facePresetMergeJson(const char* json, const Settings& base, Settings& s) {
+  return parseOver(json, base, s, nullptr, 0);
 }
 
 bool facePresetRoundTripOk(const Settings& s) {
@@ -658,7 +706,9 @@ bool facePresetRoundTripOk(const Settings& s) {
     s.sleepyW == s2.sleepyW && s.sleepyH == s2.sleepyH && s.sleepyY == s2.sleepyY && s.sleepyR == s2.sleepyR &&
     s.sadW == s2.sadW && s.sadH == s2.sadH && s.sadY == s2.sadY &&
     s.breathSmileScale == s2.breathSmileScale &&
-    s.talkAmpScale == s2.talkAmpScale;
+    s.talkAmpScale == s2.talkAmpScale &&
+    s.bgR == s2.bgR && s.bgG == s2.bgG && s.bgB == s2.bgB &&
+    s.eyeSep == s2.eyeSep && s.eyeCy == s2.eyeCy && s.mouthThick == s2.mouthThick;
 }
 
 }  // namespace FacePreset

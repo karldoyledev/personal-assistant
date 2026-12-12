@@ -1,5 +1,8 @@
 // Host unit tests for src/api.cpp (Unity, `pio test -e native`).
 #include <unity.h>
+#include <new>
+#include <vector>
+#include "../canary.h"
 #include <cstring>
 #include <cstdio>
 #include <string>
@@ -121,7 +124,7 @@ void test_tts_body(void) {
   TEST_ASSERT_TRUE(contains(body, "\"input\":\"Hello there\""));
   TEST_ASSERT_TRUE(contains(body, "\"voice\":\"alloy\""));
   TEST_ASSERT_TRUE(contains(body, "\"response_format\":\"wav\""));
-  TEST_ASSERT_TRUE(contains(body, "\"sample_rate\":16000"));   // 16 kHz = board I2S rate
+  TEST_ASSERT_FALSE(contains(body, "sample_rate"));   // (v1.40.0) Groq relabels 24 kHz data as 16 kHz -> deep/slow
 }
 
 // ---------------------------------------------------------------------------
@@ -229,7 +232,7 @@ void test_tts_body_long_input(void) {
   for (size_t i = cap; i < cap + 32; i++)
     TEST_ASSERT_EQUAL_UINT8(0xA5, buf[i]);                // canary untouched
   TEST_ASSERT_TRUE(contains((const char*)buf, "\"input\":\""));
-  TEST_ASSERT_TRUE(contains((const char*)buf, "\"sample_rate\":16000"));
+  TEST_ASSERT_FALSE(contains((const char*)buf, "sample_rate"));
   delete[] buf;
 }
 
@@ -338,6 +341,133 @@ void test_azure_stt_json_parse(void) {
   TEST_ASSERT_EQUAL_STRING("What time is it?", out);
 }
 
+// ---------------------------------------------------------------------------
+// canary sweeps (ROADMAP-hardening B3): every cap from 0 to past the exact fit
+// ---------------------------------------------------------------------------
+
+void test_canary_chat_body(void) {
+  char big[512]; size_t len = 0;
+  TEST_ASSERT_TRUE(apiBuildChat(big, sizeof(big), len, "m", "sys \"q\"", "hi\nyou"));
+  TEST_ASSERT_EQUAL_INT(-1, canarySweep(len + 1, [](char* out, size_t cap) {
+    size_t n = 0;
+    return apiBuildChat(out, cap, n, "m", "sys \"q\"", "hi\nyou");
+  }));
+}
+
+void test_canary_tts_body(void) {
+  // The escaped text meets the cap at every possible offset, also mid-escape.
+  char big[512]; size_t len = 0;
+  TEST_ASSERT_TRUE(apiBuildTts(big, sizeof(big), len, "m", "v", "a\"b\\c\nd"));
+  TEST_ASSERT_EQUAL_INT(-1, canarySweep(len + 1, [](char* out, size_t cap) {
+    size_t n = 0;
+    return apiBuildTts(out, cap, n, "m", "v", "a\"b\\c\nd");
+  }));
+}
+
+void test_canary_escape_sweep(void) {
+  // Returns the length when it fits, or cap when it does not; never past cap.
+  const char* src = "a\"\\\n\r\tz";                    // 12 escaped chars
+  for (size_t cap = 0; cap <= 16; cap++) {
+    CanaryBuf b(cap);
+    const size_t n = apiJsonEscape(src, b.chars(), cap);
+    TEST_ASSERT_TRUE(b.intact());
+    TEST_ASSERT_TRUE(n <= cap);
+    if (cap >= 13) { TEST_ASSERT_EQUAL(12, n); TEST_ASSERT_TRUE(b.terminated()); }
+  }
+}
+
+void test_canary_provider_urls(void) {
+  char big[256];
+  TEST_ASSERT_TRUE(apiAzureSttUrl("westus", "en-US", big, sizeof(big)));
+  TEST_ASSERT_EQUAL_INT(-1, canarySweep(strlen(big) + 1, [](char* out, size_t cap) {
+    return apiAzureSttUrl("westus", "en-US", out, cap);
+  }));
+  TEST_ASSERT_TRUE(apiGcpSttUrl("KEY123", big, sizeof(big)));
+  TEST_ASSERT_EQUAL_INT(-1, canarySweep(strlen(big) + 1, [](char* out, size_t cap) {
+    return apiGcpSttUrl("KEY123", out, cap);
+  }));
+}
+
+void test_canary_endpoint_url(void) {
+  // Asks for one spare byte over the joined URL + NUL, for every slash mix.
+  const char* bases[] = { "http://h/v1", "http://h/v1/" };
+  const char* paths[] = { "/chat", "chat" };
+  for (const char* base : bases)
+    for (const char* path : paths)
+      TEST_ASSERT_EQUAL_INT(-1, canarySweep(strlen(base) + strlen(path) + 3,
+          [=](char* out, size_t cap) { return apiEndpointUrl(base, path, out, cap); }));
+}
+
+void test_canary_base64(void) {
+  const uint8_t src[6] = { 0, 1, 2, 253, 254, 255 };
+  for (size_t n = 1; n <= sizeof(src); n++)            // both padded tails + no tail
+    TEST_ASSERT_EQUAL_INT(-1, canarySweep((n + 2) / 3 * 4 + 1,
+        [&](char* out, size_t cap) { return apiBase64Encode(src, n, out, cap) != 0; }));
+}
+
+void test_canary_gcp_body(void) {
+  char big[512]; size_t len = 0;
+  TEST_ASSERT_TRUE(apiBuildGcpStt(big, sizeof(big), len, 16000, "en-US", "QUJD"));
+  TEST_ASSERT_EQUAL_INT(-1, canarySweep(len + 1, [](char* out, size_t cap) {
+    size_t n = 0;
+    return apiBuildGcpStt(out, cap, n, 16000, "en-US", "QUJD");
+  }));
+}
+
+// Regression (v1.42.1): a language code too long for the internal 160-byte
+// prefix was copied with the length snprintf WANTED, reading past the stack array.
+void test_gcp_body_rejects_oversized_language(void) {
+  const std::string lang(120, 'x');
+  CanaryBuf b(1024);
+  size_t len = 0;
+  TEST_ASSERT_FALSE(apiBuildGcpStt(b.chars(), b.cap(), len, 16000, lang.c_str(), "QUJD"));
+  TEST_ASSERT_EQUAL(0, len);                           // outLen untouched
+  TEST_ASSERT_TRUE(b.intact());
+}
+
+// Regression (v1.42.1): the closing part went through a 64-byte temp, so a
+// boundary of 56+ chars read past it and shipped stack bytes in the body.
+void test_stt_body_every_boundary_length(void) {
+  const uint8_t wav[5] = { 1, 2, 3, 4, 5 };
+  for (size_t bl = 1; bl <= 100; bl++) {
+    const std::string boundary(bl, 'b');
+    ApiSttLayout lay;
+    TEST_ASSERT_TRUE(apiSttLayout(boundary.c_str(), sizeof(wav), "model", lay));
+    CanaryBuf b(lay.totalLen);
+    TEST_ASSERT_TRUE(apiBuildStt(b.bytes(), lay, boundary.c_str(), wav, "model"));
+    TEST_ASSERT_TRUE(b.intact());
+    const std::string tail = "\r\n--" + boundary + "--\r\n";
+    TEST_ASSERT_EQUAL(tail.size(), lay.tailLen);
+    TEST_ASSERT_EQUAL_MEMORY(tail.data(), b.bytes() + lay.totalLen - lay.tailLen, lay.tailLen);
+  }
+}
+
+void test_canary_json_string(void) {
+  const char* j = "{\"text\":\"a\\\"b\\nc  \"}";       // value: a"b<LF>c + 2 spaces
+  for (size_t cap = 0; cap <= 12; cap++) {
+    CanaryBuf hard(cap), soft(cap);
+    bool trunc = false;
+    const bool okHard = apiJsonString(j, strlen(j), "text", hard.chars(), cap);
+    const bool okSoft = apiJsonStringSoft(j, strlen(j), "text", soft.chars(), cap, &trunc);
+    TEST_ASSERT_TRUE(hard.intact());
+    TEST_ASSERT_TRUE(soft.intact());
+    TEST_ASSERT_EQUAL(cap >= 8, okHard);               // 7 raw chars + NUL
+    TEST_ASSERT_EQUAL(cap >= 1, okSoft);
+    if (cap) { TEST_ASSERT_TRUE(soft.terminated()); TEST_ASSERT_EQUAL(cap < 8, trunc); }
+  }
+}
+
+// Regression (v1.42.1): a body cut off mid-string left `out` without a NUL.
+void test_json_string_unterminated_leaves_terminated_out(void) {
+  const char* j = "{\"text\":\"cut he";
+  for (size_t cap = 1; cap <= 12; cap++) {
+    CanaryBuf b(cap);
+    apiJsonString(j, strlen(j), "text", b.chars(), cap);
+    TEST_ASSERT_TRUE(b.intact());
+    TEST_ASSERT_TRUE(b.terminated());
+  }
+}
+
 int main(int argc, char** argv) {
   UNITY_BEGIN();
   RUN_TEST(test_endpoint_slash_handling);
@@ -366,5 +496,16 @@ int main(int argc, char** argv) {
   RUN_TEST(test_gcp_stt_body);
   RUN_TEST(test_gcp_stt_json_parse);
   RUN_TEST(test_azure_stt_json_parse);
+  RUN_TEST(test_canary_chat_body);
+  RUN_TEST(test_canary_tts_body);
+  RUN_TEST(test_canary_escape_sweep);
+  RUN_TEST(test_canary_provider_urls);
+  RUN_TEST(test_canary_endpoint_url);
+  RUN_TEST(test_canary_base64);
+  RUN_TEST(test_canary_gcp_body);
+  RUN_TEST(test_gcp_body_rejects_oversized_language);
+  RUN_TEST(test_stt_body_every_boundary_length);
+  RUN_TEST(test_canary_json_string);
+  RUN_TEST(test_json_string_unterminated_leaves_terminated_out);
   return UNITY_END();
 }

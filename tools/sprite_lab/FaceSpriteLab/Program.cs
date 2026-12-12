@@ -130,4 +130,34 @@ app.MapGet("/api/reference", (string? file) =>
         : Results.NotFound(new { error = $"no {file} in docs/ (git-ignored reference)" });
 });
 
+// == live push to the board (v1.37.0) ===============================
+// Appends `face facepreset set {json}` (+ optionally `face mood <name>`) to the
+// repo-root cmd.in that tools/serial_relay.py forwards to the ESP32 (the relay
+// stays the ONE serial-port owner, AGENTS.md rule 5). The TFT updates in about a
+// second, no rebuild / reflash. RAM-only on the board until `facepreset save`.
+var repoRoot = docsDir is null ? null : Directory.GetParent(docsDir)?.FullName;
+app.MapPost("/api/push", (PushRequest req) =>
+{
+    if (repoRoot is null)
+        return Results.Json(new { ok = false, error = "repo root not found (no docs/ above the app)" }, webJson);
+    var lines = new List<string> { "face facepreset set " + Export.BuildPresetJson(req.Art) };
+    if (req.PinMood && req.Mood is not null)
+        lines.Add("face mood " + Export.FirmwareMoodName(ParseMood(req.Mood)));
+    var cmdPath = Path.Combine(repoRoot, "cmd.in");
+    try { File.AppendAllText(cmdPath, string.Join("\n", lines) + "\n"); }
+    catch (Exception ex) { return Results.Json(new { ok = false, error = ex.Message }, webJson); }
+    // Is a relay alive? It rewrites live.log continuously while connected.
+    var log = Path.Combine(repoRoot, "live.log");
+    bool relayLikely = File.Exists(log) && (DateTime.Now - File.GetLastWriteTime(log)).TotalMinutes < 10;
+    return Results.Json(new { ok = true, cmdPath, lines, relayLikely }, webJson);
+});
+
+// Release a pinned mood on the board (`face mood auto`).
+app.MapPost("/api/push/auto", () =>
+{
+    if (repoRoot is null) return Results.Json(new { ok = false, error = "repo root not found" }, webJson);
+    File.AppendAllText(Path.Combine(repoRoot, "cmd.in"), "face mood auto\n");
+    return Results.Json(new { ok = true }, webJson);
+});
+
 app.Run();

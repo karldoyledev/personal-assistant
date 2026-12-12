@@ -155,10 +155,46 @@ void test_mood_sleepy_after_long_idle(void) {
                     faceParamsFor(ST_IDLE, 0, Face::kSleepyIdleMs - 1, 0).mood);
   TEST_ASSERT_EQUAL(FACE_SLEEPY,
                     faceParamsFor(ST_IDLE, 0, Face::kSleepyIdleMs, 0).mood);
-  // Napping lids droop down; a HAPPY flag beats sleepy while it lasts.
+  // (v1.41.0) asleep looks straight ahead (no droop); still sleepy later on.
   FaceParams sz = faceParamsFor(ST_IDLE, 0, Face::kSleepyIdleMs * 2, 0);
   TEST_ASSERT_EQUAL(FACE_SLEEPY, sz.mood);
-  TEST_ASSERT_EQUAL(1, sz.gazeDy);
+  TEST_ASSERT_EQUAL(0, sz.gazeDy);
+}
+
+// (v1.41.0) floating Zs: rise + grow + fade, staggered, index clamped.
+void test_zzz_rise_grow_fade(void) {
+  // Z 0 at the start of its cycle: at the origin, small, invisible.
+  FaceZzz a = faceZzzAt(0, 0);
+  TEST_ASSERT_EQUAL(0, a.sizeIdx);
+  TEST_ASSERT_EQUAL(0, a.opa);
+  TEST_ASSERT(a.dy == 0);
+  // Mid-rise: fully visible, medium, higher up and further right.
+  FaceZzz m = faceZzzAt(kFaceZzzPeriodMs / 2, 0);
+  TEST_ASSERT_EQUAL(1, m.sizeIdx);
+  TEST_ASSERT_EQUAL(255, m.opa);
+  TEST_ASSERT(m.dy < a.dy);
+  TEST_ASSERT(m.dx > a.dx);
+  // Near the top: big and fading.
+  FaceZzz t = faceZzzAt(kFaceZzzPeriodMs - 100, 0);
+  TEST_ASSERT_EQUAL(2, t.sizeIdx);
+  TEST_ASSERT(t.opa < 255);
+  TEST_ASSERT(t.dy < m.dy);
+  // Every value stays in range over two full cycles, for every Z.
+  for (uint32_t ms = 0; ms < 2 * kFaceZzzPeriodMs; ms += 37) {
+    for (int i = 0; i < kFaceZzzCount; i++) {
+      FaceZzz z = faceZzzAt(ms, i);
+      TEST_ASSERT(z.opa >= 0 && z.opa <= 255);
+      TEST_ASSERT(z.sizeIdx >= 0 && z.sizeIdx <= 2);
+      TEST_ASSERT(z.dy <= 0 && z.dy >= -70);
+    }
+  }
+  // Staggered: the three Zs are never all at the same height.
+  FaceZzz z0 = faceZzzAt(500, 0), z1 = faceZzzAt(500, 1), z2 = faceZzzAt(500, 2);
+  TEST_ASSERT(z0.dy != z1.dy && z1.dy != z2.dy);
+  // Out-of-range index is clamped, not undefined.
+  FaceZzz lo = faceZzzAt(500, -5), hi = faceZzzAt(500, 99);
+  TEST_ASSERT_EQUAL(z0.dy, lo.dy);
+  TEST_ASSERT_EQUAL(z2.dy, hi.dy);
 }
 
 void test_mood_sad_override(void) {
@@ -171,11 +207,11 @@ void test_mood_sad_override(void) {
 }
 
 void test_gaze_by_state(void) {
-  // THINK looks up-right; SPEAK looks down (at you); LISTEN centres.
+  // THINK looks up (right first); SPEAK looks down (at you); LISTEN centres.
   FaceParams th = faceParamsFor(ST_THINK, 0, 0, 0);
   FaceParams sp = faceParamsFor(ST_SPEAK, 0, 0, 0);
   FaceParams li = faceParamsFor(ST_LISTEN, 0, 0, 0);
-  TEST_ASSERT_EQUAL(2,  th.gazeDx);
+  TEST_ASSERT_EQUAL(3,  th.gazeDx);
   TEST_ASSERT_EQUAL(-2, th.gazeDy);
   TEST_ASSERT_EQUAL(0,  sp.gazeDx);
   TEST_ASSERT_EQUAL(1,  sp.gazeDy);
@@ -183,21 +219,27 @@ void test_gaze_by_state(void) {
   TEST_ASSERT_EQUAL(0,  li.gazeDy);
 }
 
-void test_gaze_idle_drifts_deterministically(void) {
-  // Idle gazes step through -3..3 (x, every 800 ms) and -1..1 (y, every 2.4 s).
-  FaceParams a = faceParamsFor(ST_IDLE, 0,      0, 0);
-  FaceParams b = faceParamsFor(ST_IDLE, 800,    0, 0);
-  FaceParams c = faceParamsFor(ST_IDLE, 1600,   0, 0);
-  FaceParams y1 = faceParamsFor(ST_IDLE, 2400,  0, 0);   // y steps +1 every 2.4 s
-  FaceParams y2 = faceParamsFor(ST_IDLE, 4800,  0, 0);
-  TEST_ASSERT_EQUAL(-3, a.gazeDx);
-  TEST_ASSERT_EQUAL(-1, a.gazeDy);                        // drift starts at -1
-  TEST_ASSERT_EQUAL(-2, b.gazeDx);
-  TEST_ASSERT_EQUAL(-1, c.gazeDx);
-  TEST_ASSERT_EQUAL(0,  y1.gazeDy);
-  TEST_ASSERT_EQUAL(1,  y2.gazeDy);
-  TEST_ASSERT(a.gazeDx >= -3 && a.gazeDx <= 3);
-  TEST_ASSERT(a.gazeDy >= -1 && a.gazeDy <= 1);
+void test_gaze_idle_rests_centred(void) {
+  // (v1.41.0) idle eyes no longer drift (gaze now moves the whole eye).
+  for (uint32_t ms = 0; ms < 10000u; ms += 400u) {
+    FaceParams a = faceParamsFor(ST_IDLE, ms, 0, 0);
+    TEST_ASSERT_EQUAL(0, a.gazeDx);
+    TEST_ASSERT_EQUAL(0, a.gazeDy);
+  }
+}
+
+void test_think_glance_cycle(void) {
+  TEST_ASSERT_EQUAL(3,  faceThinkGlanceDx(0));       // up-right
+  TEST_ASSERT_EQUAL(3,  faceThinkGlanceDx(1599));
+  TEST_ASSERT_EQUAL(0,  faceThinkGlanceDx(1800));    // mid-slide
+  TEST_ASSERT_EQUAL(-3, faceThinkGlanceDx(2000));    // up-left
+  TEST_ASSERT_EQUAL(-3, faceThinkGlanceDx(3599));
+  TEST_ASSERT_EQUAL(0,  faceThinkGlanceDx(3800));    // sliding back
+  TEST_ASSERT_EQUAL(3,  faceThinkGlanceDx(kFaceThinkGlanceMs));   // wraps
+  for (uint32_t ms = 0; ms < 2 * kFaceThinkGlanceMs; ms += 13u) {
+    const int dx = faceThinkGlanceDx(ms);
+    TEST_ASSERT(dx >= -3 && dx <= 3);
+  }
 }
 
 void test_gaze_sad_droops(void) {
@@ -233,6 +275,66 @@ void test_skin_next_wraps(void) {
   TEST_ASSERT_EQUAL(FACE_SKIN_EYES, faceSkinNextIndex(99));   // (100)%1 = 0
 }
 
+// (v1.37.0) live mood preview
+void test_mood_names_round_trip(void) {
+  const char* names[] = { "calm","alert","think","talk","sad","happy","surprised","sleepy","angry" };
+  for (int i = 0; i < 9; ++i) {
+    TEST_ASSERT_EQUAL_INT(i, faceMoodFromName(names[i]));
+    TEST_ASSERT_EQUAL_STRING(names[i], faceMoodName(i));
+  }
+  TEST_ASSERT_EQUAL_INT(FACE_ANGRY, faceMoodFromName("angry"));
+  TEST_ASSERT_EQUAL_INT(-1, faceMoodFromName("auto"));
+  TEST_ASSERT_EQUAL_INT(-1, faceMoodFromName(nullptr));
+  TEST_ASSERT_EQUAL_INT(-1, faceMoodFromName(""));
+  TEST_ASSERT_EQUAL_STRING("?", faceMoodName(-1));
+  TEST_ASSERT_EQUAL_STRING("?", faceMoodName(9));
+}
+
+void test_mood_override_pins_mood(void) {
+  FaceParams p = faceParamsFor(ST_IDLE, 1000, 1000, 0, false, false);
+  faceApplyMoodOverride(p, FACE_SURPRISED);
+  TEST_ASSERT_EQUAL_INT(FACE_SURPRISED, p.mood);
+  TEST_ASSERT_EQUAL_INT(45, p.mouthOpenPct);
+  TEST_ASSERT_EQUAL_INT(0, p.gazeDx);
+  faceApplyMoodOverride(p, FACE_TALK);
+  TEST_ASSERT_EQUAL_INT(FACE_TALK, p.mood);
+  TEST_ASSERT_EQUAL_INT(55, p.mouthOpenPct);
+  const FaceParams before = p;
+  faceApplyMoodOverride(p, 99);                 // out of range = no-op
+  faceApplyMoodOverride(p, -1);
+  TEST_ASSERT_EQUAL_INT(before.mood, p.mood);
+  TEST_ASSERT_EQUAL_INT(before.mouthOpenPct, p.mouthOpenPct);
+}
+
+// (v1.38.0) kawaii mouth arc geometry
+void test_mouth_arc_smile_geometry(void) {
+  // chord 104, depth 22 -> R = (52^2 + 22^2) / 44 = 72.45 -> 72
+  FaceArcGeom g = faceMouthArc(160, 182, 104, 22, 10, false);
+  TEST_ASSERT_EQUAL_INT(72, g.radius);
+  TEST_ASSERT_EQUAL_INT(2 * 72 + 10, g.size);
+  TEST_ASSERT_EQUAL_INT(160, g.ccx);
+  TEST_ASSERT_EQUAL_INT(182 + 22 - 72, g.ccy);       // bottom of the U at y=204
+  TEST_ASSERT_EQUAL_INT(160 - g.size / 2, g.x);
+  TEST_ASSERT_EQUAL_INT(g.ccy - g.size / 2, g.y);
+  TEST_ASSERT_TRUE(g.a0 < 90 && g.a1 > 90);           // centred on the bottom
+  TEST_ASSERT_EQUAL_INT(180, g.a0 + g.a1);            // symmetric
+  TEST_ASSERT_INT_WITHIN(1, 46, 90 - g.a0);           // asin(52/72.45) = 45.9 deg
+}
+
+void test_mouth_arc_frown_and_clamps(void) {
+  FaceArcGeom f = faceMouthArc(160, 186, 80, 18, 10, true);
+  TEST_ASSERT_EQUAL_INT(540, f.a0 + f.a1);            // centred on 270 (the top)
+  TEST_ASSERT_EQUAL_INT(186 + f.radius, f.ccy);       // crown at the top edge
+  // depth clamps to a semicircle (chord/2) and to >= 2; chord >= 4; thick >= 1
+  FaceArcGeom semi = faceMouthArc(100, 100, 40, 500, 6, false);
+  TEST_ASSERT_EQUAL_INT(20, semi.radius);
+  TEST_ASSERT_EQUAL_INT(0, semi.a0);
+  TEST_ASSERT_EQUAL_INT(180, semi.a1);
+  FaceArcGeom tiny = faceMouthArc(100, 100, 0, 0, 0, false);
+  TEST_ASSERT(tiny.radius >= 2 && tiny.size >= 1);
+  TEST_ASSERT(tiny.a0 >= 0 && tiny.a1 <= 180);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_accent_tiers);
@@ -254,11 +356,17 @@ int main(int, char**) {
   RUN_TEST(test_mood_sleepy_after_long_idle);
   RUN_TEST(test_mood_sad_override);
   RUN_TEST(test_gaze_by_state);
-  RUN_TEST(test_gaze_idle_drifts_deterministically);
+  RUN_TEST(test_gaze_idle_rests_centred);
+  RUN_TEST(test_think_glance_cycle);
   RUN_TEST(test_gaze_sad_droops);
   RUN_TEST(test_skin_names);
   RUN_TEST(test_skin_index_for_name);
   RUN_TEST(test_skin_next_wraps);
   RUN_TEST(test_skin_count);
+  RUN_TEST(test_mood_names_round_trip);
+  RUN_TEST(test_mood_override_pins_mood);
+  RUN_TEST(test_mouth_arc_smile_geometry);
+  RUN_TEST(test_mouth_arc_frown_and_clamps);
+  RUN_TEST(test_zzz_rise_grow_fade);
   return UNITY_END();
 }

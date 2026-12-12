@@ -10,7 +10,7 @@
 >
 > **Deal with history:** [`CHANGELOG.md`](CHANGELOG.md) (what/when/why, v1.5.2). The older
 > S6 design narrative is archived in [`archive/assistant/S6_ai_backend.md`](archive/assistant/S6_ai_backend.md).
-> Provider/business decisions live in [`ROADMAP-voice.md`](ROADMAP-voice.md).
+> Provider/business decisions live in [`ROADMAP-voice.md`](archive/ROADMAP-voice.md).
 
 ---
 

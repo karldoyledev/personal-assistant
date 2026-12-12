@@ -22,3 +22,41 @@ More information about PlatformIO Unit Testing:
   via llvm-mingw). Both sanitizers are fatal — a clean run proves no
   out-of-bounds/UB in the pure code. `test_dechunk` is the chunked decoder
   that fixed the Groq/Grok TTS truncation bug; keep its boundary tests intact.
+
+## Canary checklist (§1.6, ROADMAP-hardening B3)
+
+Every pure function that writes into memory the caller owns, and the test that
+guards it. Adding such a function means adding a row here.
+
+How to write one: `#include "../canary.h"`, give the writer a `CanaryBuf` of
+exactly the size it may use, then check `intact()`. `canarySweep(need, fn)` tries
+every cap from 0 to past the exact fit. A canary only sees stray WRITES; stray
+reads need the sanitizer gate, so run both.
+
+| Writer | Guarded by |
+| --- | --- |
+| `apiBuildStt` | `test_api`: `test_stt_layout_and_build`, `test_stt_body_every_boundary_length` |
+| `apiBuildChat` (+ `aiBuildChatBody`) | `test_api`: `test_canary_chat_body` |
+| `apiBuildTts` (+ `aiBuildTtsBody`) | `test_api`: `test_canary_tts_body`, `test_tts_body_long_input` |
+| `apiBuildGcpStt` | `test_api`: `test_canary_gcp_body`, `test_gcp_body_rejects_oversized_language` |
+| `apiAzureSttUrl`, `apiGcpSttUrl` | `test_api`: `test_canary_provider_urls` |
+| `apiEndpointUrl` | `test_api`: `test_canary_endpoint_url` |
+| `apiJsonEscape` | `test_api`: `test_escape_small_cap_canary`, `test_canary_escape_sweep` |
+| `apiBase64Encode` | `test_api`: `test_canary_base64` |
+| `apiJsonString`, `apiJsonStringSoft` | `test_api`: `test_canary_json_string`, `test_json_string_unterminated_leaves_terminated_out` |
+| `aiEndpointFor` | `test_ai_client`: `test_canary_endpoint_oversized_inputs` |
+| `aiPipeRun` (user, reply and tier text) | `test_ai_pipe`: `test_canary_caller_text_buffers`, `test_oversized_tts_hint_is_dropped` |
+| `dechunkFeed`, `dechunkBody` | `test_dechunk`: `test_canary_all_caps`, `test_cap_truncation_mid_chunk_no_overflow` |
+| `uriParse` | `test_uri`: `test_canary_host_and_path_limits` |
+| `multipartWritePrefix`, `multipartWriteSuffix` | `test_multipart`: `test_canary_writers_exact_size` |
+| `wavBuildHeader` | `test_wav`: `test_canary_build_header` |
+| `resampleMono16`, `resampleToMono16` | `test_resample`: `test_canary_rate_matrix` + the two `_canary_exact_size` tests |
+| `extractName` | `test_name_extractor`: `test_canary_all_caps` |
+| `facePresetToJson`, `facePresetFromJson` | `test_face_preset`: `test_canary_toJson_all_caps`, `test_canary_fromJson_name_and_arrays` |
+| `FaceSprite::render` | `test_face_sprite`: `test_render_does_not_overflow`, `test_canary_render_all_edges` |
+| `LogBuf::push` | `test_logbuf`: `test_canary_oversized_lines` |
+| `Transcript::push`, `text` | `test_transcript`: `test_canary_full_ring_join` |
+| `cliParse` (internal 24-byte word) | `test_cli`: `test_overlong_word_is_cut` (ASan) |
+
+No caller buffer, so no canary needed: `chat`, `model_registry`, `tts_chunk`,
+`silence`, `wavstats`, `audio_level` (they return values or constant strings).

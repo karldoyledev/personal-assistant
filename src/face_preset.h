@@ -69,6 +69,15 @@ struct Settings {
   // --- modulation scales ---
   int breathSmileScale;   // 18  (calm / happy width grows with breath)
   int talkAmpScale;       // 30  (talk height grows with playback amplitude)
+
+  // --- (v1.38.0) kawaii layout after docs/face_and_mouth.png ---
+  // calm / happy / sad mouths are now ONE round-capped stroke: [w,h,y] =
+  // chord width, depth (sagitta), top edge offset from FACE_CY (see
+  // faceMouthArc in face.h). A bar radius >= 99 means a full pill/circle.
+  uint8_t bgR, bgG, bgB;  // screen background (27, 37, 89) — deep navy
+  int     eyeSep;         // px between the two eye centres (200)
+  int     eyeCy;          // eye centre y on the 320x240 screen (64)
+  int     mouthThick;     // smile / frown stroke width px (10)
 };
 
 // Built-in defaults — the shipped v1.27.1 kawaii look.
@@ -86,6 +95,12 @@ int facePresetToJson(const Settings& s, char* buf, size_t size);
 // defaults on failure — malformed NVS data never bricks the face).
 int facePresetFromJson(const char* json, Settings& s, char* name_out,
                        size_t name_size);
+
+// (v1.37.0) Live tuning: parse a PARTIAL JSON on top of `base` — every field
+// the JSON leaves out keeps base's value (facePresetFromJson falls back to
+// kDefaultSettings instead). `s` may alias `base`. Returns 0 on success, -1
+// on a parse error (s is then left untouched).
+int facePresetMergeJson(const char* json, const Settings& base, Settings& s);
 
 // Round-trip check: emit then re-parse, compare field-by-field. Useful for
 // verifying the writer / reader stay in sync.

@@ -2,6 +2,10 @@
 // note: name_extractor depends on model_registry (alias membership), so both
 // .cpp files are compiled in — same as the firmware does.
 #include <unity.h>
+#include <string>
+#include <new>
+#include <vector>
+#include "../canary.h"
 #include <cstring>
 #include "../../src/model_registry.cpp"
 #include "../../src/name_extractor.cpp"
@@ -87,6 +91,22 @@ void test_small_buffers_are_clamped(void) {
   TEST_ASSERT_EQUAL_STRING("hello w", p); // prompt clamps too, still NUL-terminated
 }
 
+// Canary (ROADMAP-hardening B3), both the routed and the whole-text path.
+// Regression (v1.42.1): the initial clear wrote a NUL even into a 0-byte buffer.
+void test_canary_all_caps(void) {
+  const char* texts[] = { "atlas, hello", "what is 2+2?", "   ", "", "averyveryverylongfirstword x" };
+  for (const char* text : texts)
+    for (size_t nc = 0; nc <= 8; nc++)
+      for (size_t pc = 0; pc <= 32; pc++) {
+        CanaryBuf n(nc), p(pc);
+        extractName(text, n.chars(), nc, p.chars(), pc);
+        TEST_ASSERT_TRUE(n.intact());
+        TEST_ASSERT_TRUE(p.intact());
+        TEST_ASSERT_TRUE(nc == 0 || n.terminated());
+        TEST_ASSERT_TRUE(pc == 0 || p.terminated());
+      }
+}
+
 int main(int argc, char** argv) {
   UNITY_BEGIN();
   RUN_TEST(test_leading_alias_with_comma);
@@ -98,5 +118,6 @@ int main(int argc, char** argv) {
   RUN_TEST(test_empty_and_null_text);
   RUN_TEST(test_prompt_only_after_alias);
   RUN_TEST(test_small_buffers_are_clamped);
+  RUN_TEST(test_canary_all_caps);
   return UNITY_END();
 }

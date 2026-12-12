@@ -63,7 +63,8 @@ size_t readJsonStringValueEx(const char* json, size_t len, size_t i,
       out[o++] = c;
     }
   }
-  return 0;  // unterminated (input exhausted before the closing quote)
+  out[o] = '\0';  // callers may still look at `out`: never leave it without a NUL
+  return 0;       // unterminated (input exhausted before the closing quote)
 }
 
 enum JsonGet { JG_NONE = 0, JG_OK = 1, JG_TRUNCATED = 2 };
@@ -162,11 +163,14 @@ bool apiBuildStt(uint8_t* out, const ApiSttLayout& lay, const char* boundary,
   // are harmless: they sit inside the body at headLen / (headLen+wavLen+midLen) and
   // are overwritten by the following memcpy. The tail is the LAST part, nothing
   // follows it, so it must not carry a trailing NUL into the body.
+  // (v1.42.1) Copied piece by piece: it used to go through a 64-byte temp, and a
+  // boundary of 56+ chars read past that temp.
   char* tail = mid + lay.midLen + lay.modelLen;                // closing boundary
-  char tailFmt[64];
-  n = snprintf(tailFmt, sizeof(tailFmt), kSttTailFmt, boundary);
-  if (n < 0 || (size_t)n != lay.tailLen) return false;
-  memcpy(tail, tailFmt, lay.tailLen);
+  const size_t bl = strlen(boundary);
+  if (bl + 8 != lay.tailLen) return false;                     // 8 = the two 4-byte ends
+  memcpy(tail, "\r\n--", 4);
+  memcpy(tail + 4, boundary, bl);
+  memcpy(tail + 4 + bl, "--\r\n", 4);
   return true;
 }
 
@@ -199,8 +203,13 @@ bool apiBuildTts(char* out, size_t cap, size_t& outLen,
   // grows with the text, so the caller can synthesize long replies up to its
   // own buffer cap (ai_pipe.cpp builds the TTS body in PSRAM). The old fixed
   // txtEsc[1024] capped the spoken text at ~900 chars and returned -941 above.
-  // sample_rate:16000 keeps the TTS WAV at the board's 16 kHz I2S rate. Groq's
-  // Orpheus defaults to 24 kHz, which would play 1.5x too fast on the device.
+  // (v1.40.0) NO sample_rate. Groq's Orpheus ignores it for the audio and only
+  // RELABELS its native 24 kHz samples with whatever rate was asked for: with
+  // "sample_rate":16000 the WAV header said 16 kHz over 24 kHz data, so the
+  // board played every reply at 2/3 speed - the long-standing "deep, slow,
+  // distorted" troy voice. Measured 2026-12-07: the same text came back as the
+  // same 184312 data bytes with and without the field, headers 16000 vs 24000.
+  // Without it the header is truthful (24 kHz) and audio_io resamples to 16 kHz.
   int n = snprintf(out, cap, "{\"model\":\"%s\",\"input\":\"", model);
   if (n < 0 || (size_t)n >= cap) return false;
   size_t o = (size_t)n;
@@ -209,7 +218,7 @@ bool apiBuildTts(char* out, size_t cap, size_t& outLen,
   if (escLen >= escCap) return false;             // escaped text (or its NUL) didn't fit
   o += escLen;                                    // apiJsonEscape NUL-terminates inside
   n = snprintf(out + o, cap - o,
-               "\",\"voice\":\"%s\",\"response_format\":\"wav\",\"sample_rate\":16000}",
+               "\",\"voice\":\"%s\",\"response_format\":\"wav\"}",
                voice);
   if (n < 0 || (size_t)n >= cap - o) return false;
   o += (size_t)n;
@@ -359,7 +368,7 @@ bool apiBuildGcpStt(char* out, size_t cap, size_t& outLen,
                     "\"sampleRateHertz\":%d,\"languageCode\":\"%s\"},"
                     "\"audio\":{\"content\":\"",
                     sr, lang);
-  if (pn < 0) return false;
+  if (pn < 0 || (size_t)pn >= sizeof(prefix)) return false;   // language code too long
   size_t plen = (size_t)pn;
   static const char kSuffix[] = "\"}}";
   const size_t slen = sizeof(kSuffix) - 1;

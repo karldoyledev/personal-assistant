@@ -74,25 +74,29 @@ public class ArtParams
     public bool MouthBar { get; set; } = true;    // the small LVGL mouth bar below the eyes
 
     // --- geometry ---
-    public int IrisR        { get; set; } = 36;   // eye radius px (src/main.cpp EYE_IRIS_R)
-    public int EyeSep       { get; set; } = 120;  // distance between the two eye centres (px)
+    // (v1.38.0) kawaii layout after docs/face_and_mouth.png on the FULL 320x240
+    // screen (src/face_preset.cpp kDefaultSettings irisR / eyeSep / eyeCy).
+    public int IrisR        { get; set; } = 24;   // eye half-width px (preset irisR)
+    public int EyeSep       { get; set; } = 116;  // distance between the two eye centres (px)
+    public int EyeY         { get; set; } = 100;  // eye centre y on the screen (preset eyeCy)
+    public int MouthThick   { get; set; } = 8;    // smile / frown stroke width (preset mouthThick)
     public int SquashFactor { get; set; } = 100;  // global roundness multiplier (%)
     public int PupilScale   { get; set; } = 100;  // pupil size multiplier (%)
     public int GlintScale   { get; set; } = 100;  // glint size multiplier (%)
 
     // --- colours (defaults = measured docs/face.png rim / v1.25 constants) ---
     public ArtColor EyeCentre  { get; set; } = new(132, 214, 255); // gradient centre (v1.25) / fill when FlatFill uses EyeRim
-    public ArtColor EyeRim     { get; set; } = new(44, 236, 250);  // v1.26 flat fill colour (~docs/face.png)
+    public ArtColor EyeRim     { get; set; } = new(166, 221, 211); // flat fill colour — v1.38 mint (#A6DDD3)
     public ArtColor PupilCol   { get; set; } = new(8, 20, 62);
     public ArtColor GlintCol   { get; set; } = new(236, 250, 255);
     public ArtColor LidCol     { get; set; } = new(0, 0, 0);   // eyelid over the top
-    public ArtColor Background { get; set; } = new(0, 0, 0);   // screen
-    public ArtColor MouthCol   { get; set; } = new(44, 236, 250); // src/main.cpp kMouthCol
+    public ArtColor Background { get; set; } = new(27, 37, 89);    // screen — v1.38 deep navy (#1B2559)
+    public ArtColor MouthCol   { get; set; } = new(166, 221, 211); // mouth — same mint as the eyes
     public ArtColor BlushCol   { get; set; } = new(255, 138, 160); // src/main.cpp kBlushCol (v1.27.0)
 
     // --- texture/expression knobs (v1.27.0) ---
     /// <summary>Flat-edge AA width (normalised) — the \"glow\" of the disc rim (src/face_sprite.cpp `soft`).</summary>
-    public double Soft      { get; set; } = 0.24;
+    public double Soft      { get; set; } = 0.10;
     /// <summary>Kawaii blush cheeks on/off (v1.27.0). v1.29.0: off by default.</summary>
     public bool   Blush     { get; set; } = false;
     /// <summary>Blush fill opacity 0..255 (src/main.cpp lv_obj_set_style_bg_opa).</summary>
@@ -100,9 +104,9 @@ public class ArtParams
     /// <summary>Blush disc diameter in px (src/main.cpp dotCircle d).</summary>
     public int    BlushSize { get; set; } = 20;
     /// <summary>Happy \"^^\" arch peak height, % of ky (src/face_sprite.cpp 0.80).</summary>
-    public int    ArchPeak  { get; set; } = 80;
+    public int    ArchPeak  { get; set; } = 70;
     /// <summary>Happy \"^^\" arch thickness, % of ky (src/face_sprite.cpp 0.55).</summary>
-    public int    ArchThick { get; set; } = 55;
+    public int    ArchThick { get; set; } = 42;
     /// <summary>Smile/lips size multiplier, % (scales the CALM/HAPPY smile, SURPRISED \"o\", SLEEPY line, SAD frown).</summary>
     public int    SmileScale { get; set; } = 100;
 

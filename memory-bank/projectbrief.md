@@ -23,5 +23,6 @@ A self-contained, network-connected voice assistant: **record speech → cloud S
 **Path A — build the assistant ourselves** on Arduino/PlatformIO. Xiaozhi-esp32 is kept as reference only.
 
 ## Phase structure
-- **Phase 2 (ACTIVE):** elements — Avatar (face) · Voice · Models (routing) · Local AI tier.
+- **Active plan:** `docs/ROADMAP.md`.
+- **Phase 2 (ARCHIVED 2026-12-12):** Avatar (face) · Voice · Models (routing) built; Local AI tier dropped.
 - **Phase 1 (ARCHIVED):** learning labs (L1–L9) + MVP build (S0–S7).
