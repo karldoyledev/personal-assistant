@@ -322,7 +322,8 @@ static int ttsHop(const AiPipeCfg& cfg, const ModelEntry& entry,
     const char* ttsHint = "";
     if (cfg.ttsModel && strstr(cfg.ttsModel, "orpheus"))
       ttsHint = (cfg.ttsHint != nullptr) ? cfg.ttsHint : TTS_SPEED_HINT;
-    const size_t hintLen = strlen(ttsHint);
+    size_t hintLen = strlen(ttsHint);
+    if (hintLen >= AI_TTS_CHARS) hintLen = 0;   // no room left for the reply: drop the hint
     const size_t replyChars = textLen;   // (v1.40.0) one chunk of the reply
     size_t speakChars = replyChars > AI_TTS_CHARS ? AI_TTS_CHARS : replyChars;
     if (speakChars + hintLen > AI_TTS_CHARS) speakChars = AI_TTS_CHARS - hintLen;
@@ -553,7 +554,7 @@ int aiPipeRun(const AiPipeCfg& cfg,
   char stripBuf[AI_TEXT_LEN];
   const bool routed = extractName(userText, spoke, sizeof(spoke),
                                   stripBuf, sizeof(stripBuf)) && stripBuf[0] != '\0';
-  if (tierUsed) {
+  if (tierUsed && tierCap) {
     if (routed) aiStrlcpy(tierUsed, spoke, tierCap);
     else        tierUsed[0] = '\0';
   }

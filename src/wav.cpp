@@ -98,7 +98,7 @@ void wavBuildHeader(uint8_t out[kWavHeaderSize], uint32_t sampleRate,
   wrU16(out + 22, channels);
   wrU32(out + 24, sampleRate);
   wrU32(out + 28, sampleRate * channels * bitsPerSample / 8);     // byte rate
-  wrU16(out + 32, (uint16_t)(channels * bitsPerSample / 8));      // block align
+  wrU16(out + 32, (uint16_t)((uint32_t)channels * bitsPerSample / 8));   // block align (unsigned: no int overflow)
   wrU16(out + 34, bitsPerSample);
   std::memcpy(out + 36, "data", 4);
   wrU32(out + 40, dataBytes);

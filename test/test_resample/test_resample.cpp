@@ -1,5 +1,9 @@
 // Host unit tests for src/resample.cpp (Unity, `pio test -e native`).
 #include <unity.h>
+#include <string>
+#include <new>
+#include <vector>
+#include "../canary.h"
 #include <cstring>
 #include "../../src/resample.cpp"
 
@@ -161,6 +165,23 @@ void test_stereo_canary_exact_size(void) {
   TEST_ASSERT_EQUAL_INT16(5998, buf[outN - 1]);  // (3999 + 7998)/2
 }
 
+// Canary (ROADMAP-hardening B3): out sized exactly by the count function, for
+// every short input and the rate pairs that round differently.
+void test_canary_rate_matrix(void) {
+  const uint32_t rates[] = { 8000, 11025, 16000, 22050, 24000, 44100, 48000 };
+  std::vector<int16_t> in(2 * 64, 1234);
+  for (uint32_t src : rates)
+    for (uint32_t dst : rates)
+      for (uint32_t frames = 1; frames <= 64; frames++)
+        for (uint32_t ch = 1; ch <= 2; ch++) {
+          const uint32_t n = resampleToMonoCount(frames, ch, src, dst);
+          CanaryBuf b(n * sizeof(int16_t));
+          TEST_ASSERT_EQUAL_UINT32(n, resampleToMono16(in.data(), frames, ch, src, dst, b.i16()));
+          TEST_ASSERT_TRUE(b.intact());
+          TEST_ASSERT_EQUAL_INT16(1234, b.i16()[n - 1]);       // filled to the end
+        }
+}
+
 int main(int argc, char** argv) {
   UNITY_BEGIN();
   RUN_TEST(test_upsample_2x_ramp);
@@ -173,5 +194,6 @@ int main(int argc, char** argv) {
   RUN_TEST(test_stereo_downmix_same_rate);
   RUN_TEST(test_stereo_24k_to_16k_dc);
   RUN_TEST(test_stereo_canary_exact_size);
+  RUN_TEST(test_canary_rate_matrix);
   return UNITY_END();
 }

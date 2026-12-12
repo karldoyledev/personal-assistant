@@ -20,8 +20,8 @@ bool isNameEnd(char c)   { return isSpace(c) || c == ',' || c == ':'; }
 
 bool extractName(const char* text, char* name, size_t nameCap,
                  char* prompt, size_t promptCap) {
-  if (name) name[0] = '\0';
-  if (prompt) prompt[0] = '\0';
+  if (name && nameCap) name[0] = '\0';
+  if (prompt && promptCap) prompt[0] = '\0';
   if (!text || !text[0]) return false;
 
   // Skip leading whitespace, then grab the leading token (up to a space,

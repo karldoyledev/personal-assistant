@@ -9,6 +9,24 @@
 
 
 
+## 2026-12-12 - fix: buffer-boundary defects found by the canary audit (v1.42.1)
+
+Source change -> version PATCH **1.42.0 -> 1.42.1** (ROADMAP-hardening B3).
+
+Reason: only a few of the pure functions that write into a caller's buffer had a canary test. B3 gives every one of them a test at the exact fit, one byte less and zero. Seven defects failed those tests. None is reachable with the values the firmware passes today, so no board symptom is explained by them.
+
+Fixed:
+- `apiBuildStt`: a multipart boundary of 56+ chars read past a 64-byte temp and put stack bytes in the request (ours is 22).
+- `apiBuildGcpStt`: a language code too long for the 160-byte prefix read past it (ours is `en-US`). Now refused.
+- `aiPipeRun` / `aiTtsRun`: a TTS hint longer than `AI_TTS_CHARS` made the reply copy run off its buffer (ours is at most 23 chars). Such a hint is now dropped.
+- `extractName`, and `aiPipeRun`'s tier name: wrote a NUL even when told the buffer has 0 bytes.
+- `apiJsonString` / `apiJsonStringSoft`: a body cut off mid-string left the output without a NUL.
+- `wavBuildHeader`: signed overflow in the block-align field at extreme channel/bit values (found by UBSan).
+
+Tests: new shared helper `test/canary.h`, 26 new tests; checklist in `test/README`. Native **352/352**, ASan+UBSan **352/352**, `pio run` SUCCESS (build 102). **Not flashed yet.**
+
+Also found, not fixed here: the face-preset parser refuses a preset that has an unknown nested object or list containing a string (`{"extra":{"a":"b"}}`). It skips one character too many after the string.
+
 ## 2026-12-12 - tools: live leak + regression gate (ROADMAP-hardening A5 + B5)
 
 Tooling only, no firmware change and no version bump.

@@ -141,7 +141,8 @@ Diagram rules:
    - **Host tests pad + canary.** Every pure buffer-writing API gets a test that allocates the
      nominal size **plus padding**, fills the padding with a sentinel pattern, calls the writer,
      and asserts the sentinel is untouched. This is what catches an off-by-one/metadata write
-     that ordinary output checks miss. (Added: `test_api::test_stt_layout_and_build` canary.)
+     that ordinary output checks miss. (Helper: `test/canary.h`; checklist of
+     every writer and its test: `test/README`.)
    - **Run the host suite under a sanitizer** (`-fsanitize=address,undefined`). The deployable gate is
      **`tools\test_native_san.ps1` → `pio test -e native_san`** (llvm-mingw clang, ROADMAP-hardening B2):
      ASan + UBSan, both **fatal** (`-fno-sanitize-recover=undefined`); `-fno-sanitize=enum` is the one

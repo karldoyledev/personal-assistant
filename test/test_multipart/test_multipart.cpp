@@ -1,5 +1,9 @@
 // Host unit tests for src/multipart.cpp (Unity, `pio test -e native`).
 #include <unity.h>
+#include <string>
+#include <new>
+#include <vector>
+#include "../canary.h"
 #include <cstring>
 #include <cstdio>
 #include <cstdlib>
@@ -140,6 +144,22 @@ void test_reject_bad_boundaries(void) {
   TEST_ASSERT_TRUE(multipartBoundaryOk("----S3123_ABC-xyz.456"));
 }
 
+// Canary (ROADMAP-hardening B3): both writers get exactly their layout's bytes.
+void test_canary_writers_exact_size(void) {
+  for (size_t bl = 1; bl <= kMultipartBoundaryMax; bl++) {
+    const std::string boundary(bl, 'b');
+    MultipartFileLayout lay;
+    TEST_ASSERT_TRUE(multipartLayout(boundary.c_str(), "file", "a.wav", "audio/wav", 0, lay));
+    CanaryBuf pre(lay.prefixLen), suf(lay.suffixLen);
+    multipartWritePrefix(pre.chars(), boundary.c_str(), "file", "a.wav", "audio/wav");
+    multipartWriteSuffix(suf.chars(), boundary.c_str());
+    TEST_ASSERT_TRUE(pre.intact());
+    TEST_ASSERT_TRUE(suf.intact());
+    TEST_ASSERT_EQUAL_UINT8('\n', pre.bytes()[lay.prefixLen - 1]);   // filled to the end
+    TEST_ASSERT_EQUAL_UINT8('\n', suf.bytes()[lay.suffixLen - 1]);
+  }
+}
+
 int main(int argc, char** argv) {
   UNITY_BEGIN();
   RUN_TEST(test_layout_matches_reference_literals);
@@ -149,5 +169,6 @@ int main(int argc, char** argv) {
   RUN_TEST(test_longer_boundary_and_values);
   RUN_TEST(test_reject_header_injection);
   RUN_TEST(test_reject_bad_boundaries);
+  RUN_TEST(test_canary_writers_exact_size);
   return UNITY_END();
 }

@@ -1,4 +1,8 @@
 #include <unity.h>
+#include <string>
+#include <new>
+#include <vector>
+#include "../canary.h"
 #include <cstring>
 #include "../src/face_preset.cpp"
 using namespace FacePreset;
@@ -318,6 +322,35 @@ void test_bg_layout_json(void) {
   TEST_ASSERT_EQUAL(-1, facePresetMergeJson("{\"bg\":[1,2]}", kDefaultSettings, out));
 }
 
+// Canary (ROADMAP-hardening B3): every cap, with a name that needs all escapes.
+void test_canary_toJson_all_caps(void) {
+  Settings s = kDefaultSettings;
+  strcpy(s.name, "q\"b\\n\nt\tc\x01\x1f");
+  char big[2048];
+  const int need = facePresetToJson(s, big, sizeof(big));    // counts the NUL
+  TEST_ASSERT_TRUE(need > 0);
+  TEST_ASSERT_EQUAL_INT(-1, canarySweep((size_t)need, [&](char* out, size_t cap) {
+    return facePresetToJson(s, out, cap) > 0;
+  }));
+}
+
+void test_canary_fromJson_name_and_arrays(void) {
+  const std::string name(63, 'n');                           // longest the parser takes
+  const std::string json = "{\"name\":\"" + name + "\",\"eye\":[1,2,3,4,5,6,7,8,9]}";
+  for (size_t cap = 0; cap <= 40; cap++) {
+    CanaryBuf nm(cap), st(sizeof(Settings));
+    Settings* s = new (st.bytes()) Settings(kDefaultSettings);
+    TEST_ASSERT_EQUAL(0, facePresetFromJson(json.c_str(), *s, nm.chars(), cap));
+    TEST_ASSERT_TRUE(nm.intact());
+    TEST_ASSERT_TRUE(st.intact());
+    TEST_ASSERT_TRUE(cap == 0 || nm.terminated());
+    TEST_ASSERT_EQUAL(sizeof(s->name) - 1, strlen(s->name));
+  }
+  Settings s = kDefaultSettings;                             // one char more: refused
+  const std::string tooLong = "{\"name\":\"" + name + "n\"}";
+  TEST_ASSERT_EQUAL(-1, facePresetFromJson(tooLong.c_str(), s, nullptr, 0));
+}
+
 int main(void) {
   UNITY_BEGIN();
   RUN_TEST(test_defaults_kawaii);
@@ -333,6 +366,8 @@ int main(void) {
   RUN_TEST(test_mergeJson_keepsBaseForMissing);
   RUN_TEST(test_mergeJson_aliasAndMalformed);
   RUN_TEST(test_bg_layout_json);
+  RUN_TEST(test_canary_toJson_all_caps);
+  RUN_TEST(test_canary_fromJson_name_and_arrays);
   return UNITY_END();
 }
 

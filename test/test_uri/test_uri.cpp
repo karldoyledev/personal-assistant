@@ -1,5 +1,9 @@
 // Host unit tests for src/uri.cpp (Unity, `pio test -e native`).
 #include <unity.h>
+#include <string>
+#include <new>
+#include <vector>
+#include "../canary.h"
 #include <cstring>
 #include "../../src/uri.cpp"
 
@@ -107,6 +111,24 @@ void test_reject_oversized_host(void) {
   TEST_ASSERT_FALSE(uriParse(url, u));
 }
 
+// Canary (ROADMAP-hardening B3): the longest host and path that fit, and one more.
+void test_canary_host_and_path_limits(void) {
+  for (int extra = 0; extra <= 1; extra++) {
+    const std::string host(kUriHostMax - 1 + extra, 'h');
+    const std::string path = "/" + std::string(kUriPathMax - 2 + extra, 'p');
+    const std::string urls[] = { "http://" + host + "/x", "http://" + host + ":81/x",
+                                 "http://h" + path };
+    for (const std::string& url : urls) {
+      CanaryBuf b(sizeof(Uri));
+      Uri* u = new (b.bytes()) Uri;
+      TEST_ASSERT_EQUAL(extra == 0, uriParse(url.c_str(), *u));
+      TEST_ASSERT_TRUE(b.intact());
+      TEST_ASSERT_NOT_NULL(memchr(u->host, 0, sizeof(u->host)));
+      TEST_ASSERT_NOT_NULL(memchr(u->path, 0, sizeof(u->path)));
+    }
+  }
+}
+
 int main(int argc, char** argv) {
   UNITY_BEGIN();
   RUN_TEST(test_http_defaults);
@@ -123,5 +145,6 @@ int main(int argc, char** argv) {
   RUN_TEST(test_reject_spaces_and_fragments);
   RUN_TEST(test_reject_ipv6);
   RUN_TEST(test_reject_oversized_host);
+  RUN_TEST(test_canary_host_and_path_limits);
   return UNITY_END();
 }

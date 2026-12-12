@@ -1,5 +1,9 @@
 // Host unit tests for src/cli.cpp (Unity, `pio test -e native`).
 #include <unity.h>
+#include <string>
+#include <new>
+#include <vector>
+#include "../canary.h"
 #include "../../src/cli.cpp"
 
 void setUp(void) {}
@@ -81,6 +85,13 @@ void test_null_pointer(void) {
   TEST_ASSERT_EQUAL(CMD_NONE, cliParse(NULL));
 }
 
+// Boundary (ROADMAP-hardening B3): the command word is copied into a 24-byte
+// array; a longer word must be cut, not written past it (ASan guards the array).
+void test_overlong_word_is_cut(void) {
+  for (size_t n = 20; n <= 300; n++)
+    TEST_ASSERT_EQUAL(CMD_UNKNOWN, cliParse(std::string(n, 'a').c_str()));
+}
+
 int main(int argc, char** argv) {
   UNITY_BEGIN();
   RUN_TEST(test_lowercase_commands);
@@ -88,5 +99,6 @@ int main(int argc, char** argv) {
   RUN_TEST(test_unknown_and_empty);
   RUN_TEST(test_argument_commands_parse_by_first_token);
   RUN_TEST(test_null_pointer);
+  RUN_TEST(test_overlong_word_is_cut);
   return UNITY_END();
 }

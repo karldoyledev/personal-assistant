@@ -2,6 +2,10 @@
 // Proves the multi-provider adapter layers over src/api WITHOUT rebuilding the
 // wire formats: every body produced via ai_client equals a direct api call.
 #include <unity.h>
+#include <string>
+#include <new>
+#include <vector>
+#include "../canary.h"
 #include <cstring>
 #include <cstdio>
 #include "../../src/model_registry.cpp"
@@ -258,6 +262,23 @@ void test_provider_paid_policy(void) {
   TEST_ASSERT_FALSE(aiModelFree("openai/gpt-oss-20b"));
 }
 
+// Canary (ROADMAP-hardening B3): oversized base/key are cut or refused inside
+// the AiEndpoint's fixed arrays.
+void test_canary_endpoint_oversized_inputs(void) {
+  for (size_t bl = 1; bl <= AI_CLIENT_URL_LEN + 8; bl++) {
+    const std::string base(bl, 'b');
+    const std::string key(AI_CLIENT_KEY_LEN - 4 + bl % 8, 'k');       // around the exact fit
+    CanaryBuf b(sizeof(AiEndpoint));
+    AiEndpoint* ep = new (b.bytes()) AiEndpoint;
+    const bool ok = aiEndpointFor(modelDefault(), AI_STEP_STT, base.c_str(), key.c_str(), *ep);
+    TEST_ASSERT_TRUE(b.intact());
+    TEST_ASSERT_NOT_NULL(memchr(ep->base, 0, sizeof(ep->base)));
+    if (!ok) continue;
+    TEST_ASSERT_NOT_NULL(memchr(ep->url, 0, sizeof(ep->url)));
+    TEST_ASSERT_NOT_NULL(memchr(ep->key, 0, sizeof(ep->key)));
+  }
+}
+
 int main(int argc, char** argv) {
   UNITY_BEGIN();
   RUN_TEST(test_classify_success);
@@ -282,5 +303,6 @@ int main(int argc, char** argv) {
   RUN_TEST(test_stt_chain_skips_cooldown_and_paid);
   RUN_TEST(test_stt_cooldown_windows);
   RUN_TEST(test_provider_paid_policy);
+  RUN_TEST(test_canary_endpoint_oversized_inputs);
   return UNITY_END();
 }

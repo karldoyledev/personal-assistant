@@ -63,7 +63,8 @@ size_t readJsonStringValueEx(const char* json, size_t len, size_t i,
       out[o++] = c;
     }
   }
-  return 0;  // unterminated (input exhausted before the closing quote)
+  out[o] = '\0';  // callers may still look at `out`: never leave it without a NUL
+  return 0;       // unterminated (input exhausted before the closing quote)
 }
 
 enum JsonGet { JG_NONE = 0, JG_OK = 1, JG_TRUNCATED = 2 };
@@ -162,11 +163,14 @@ bool apiBuildStt(uint8_t* out, const ApiSttLayout& lay, const char* boundary,
   // are harmless: they sit inside the body at headLen / (headLen+wavLen+midLen) and
   // are overwritten by the following memcpy. The tail is the LAST part, nothing
   // follows it, so it must not carry a trailing NUL into the body.
+  // (v1.42.1) Copied piece by piece: it used to go through a 64-byte temp, and a
+  // boundary of 56+ chars read past that temp.
   char* tail = mid + lay.midLen + lay.modelLen;                // closing boundary
-  char tailFmt[64];
-  n = snprintf(tailFmt, sizeof(tailFmt), kSttTailFmt, boundary);
-  if (n < 0 || (size_t)n != lay.tailLen) return false;
-  memcpy(tail, tailFmt, lay.tailLen);
+  const size_t bl = strlen(boundary);
+  if (bl + 8 != lay.tailLen) return false;                     // 8 = the two 4-byte ends
+  memcpy(tail, "\r\n--", 4);
+  memcpy(tail + 4, boundary, bl);
+  memcpy(tail + 4 + bl, "--\r\n", 4);
   return true;
 }
 
@@ -364,7 +368,7 @@ bool apiBuildGcpStt(char* out, size_t cap, size_t& outLen,
                     "\"sampleRateHertz\":%d,\"languageCode\":\"%s\"},"
                     "\"audio\":{\"content\":\"",
                     sr, lang);
-  if (pn < 0) return false;
+  if (pn < 0 || (size_t)pn >= sizeof(prefix)) return false;   // language code too long
   size_t plen = (size_t)pn;
   static const char kSuffix[] = "\"}}";
   const size_t slen = sizeof(kSuffix) - 1;

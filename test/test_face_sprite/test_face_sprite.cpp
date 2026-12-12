@@ -2,6 +2,10 @@
 // glow-disc art + renderer, ROADMAP-face.md). Dev rule 1.6: Arduino-free so
 // it runs under `pio test -e native` and the `native_san` sanitizer gate.
 #include <unity.h>
+#include <string>
+#include <new>
+#include <vector>
+#include "../canary.h"
 #include <cstring>
 #include "face.h"
 #include "../../src/face_sprite.cpp"   // definitions (dev rule 1.6: host-TU pattern)
@@ -295,6 +299,25 @@ void test_render_think_bottom_lid(void) {
   delete[] buf;
 }
 
+// Canary (ROADMAP-hardening B3): the test above only pushes into the top-left
+// corner. Walk every eye style across all edges, with a guard on both sides.
+void test_canary_render_all_edges(void) {
+  const int W = 40, H = 30;
+  for (int style = 0; style <= 2; style++)
+    for (int x = -30; x <= W + 30; x += 10)
+      for (int y = -30; y <= H + 30; y += 10) {
+        FaceSprite::Params p;
+        p.cxL = x;  p.cyL = y;  p.cxR = W - x;  p.cyR = H - y;
+        p.irisR = 18;  p.openPct = 100;  p.pupilPct = 40;  p.squash = 145;
+        p.gazeX = 9;   p.gazeY = -9;     p.eyeStyle = style;
+        p.browLift = 8;  p.browSlant = 100;  p.browCurve = 100;
+        p.browThick = 9; p.browEnable = true;
+        CanaryBuf b((size_t)(W * H) * sizeof(uint16_t));
+        FaceSprite::render(b.u16(), W, H, p);
+        TEST_ASSERT_TRUE(b.intact());
+      }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_pose_calm_round);
@@ -312,5 +335,6 @@ int main(int, char**) {
   RUN_TEST(test_render_happy_arch);
   RUN_TEST(test_render_kawaii_navy_mint);
   RUN_TEST(test_render_think_bottom_lid);
+  RUN_TEST(test_canary_render_all_edges);
   return UNITY_END();
 }

@@ -7,10 +7,12 @@
 > Keep this file a **lean pointer**. On handoff: refresh "Current focus", add a one-liner per version to
 > "Recent changes", leave "Immediate next steps" as the payload for the next task.
 
-## Current focus (2026-12-12, v1.42.0 build 100)
+## Current focus (2026-12-12, v1.42.1 build 102 — board still runs v1.42.0)
 
 - **Hardening track.** A8 (lowest-ever free heap/PSRAM in `info` + boot banner) is DONE in
   `src/main.cpp` `printBootInfo()`; host + sanitizer 326/326, flashed + hw-verified 2026-12-12.
+- **B3 DONE (v1.42.1, not flashed):** every pure writer has a canary test; helper `test/canary.h`,
+  checklist `test/README`; host + sanitizer 352/352.
 - **A5 + B5 DONE:** `tools/live_gate.py` PASS on v1.42.0 (no leak over 3 cycles). Run it after any change
   to the AI/audio/network path. Lowest internal heap seen: ~18 KB.
 - **Face is DONE**, hardware-verified 2026-12-12 (v1.41.2 build 99). Live tuning from the Face Sprite
@@ -18,6 +20,7 @@
 - **Voice:** native TTS provider chain Azure → GCP → Groq (v1.36.0); long answers are spoken in parts (v1.40.0).
 
 ## Recent changes (one line per item; detail → CHANGELOG.md)
+- **v1.42.1 (b102, not flashed):** 7 latent buffer-boundary defects fixed (B3 canary audit).
 - **v1.42.0 (b100, hw-verified):** `info`/boot banner show `Min heap` + `Min PSRAM` since boot (A8).
 - **v1.41.0–v1.41.2 (b99, hw-verified):** idle face sleeps with floating Zs, no bobbing; THINK glances + quizzical brows.
 - **v1.40.0–v1.40.1:** long answers play in full, spoken in parts (`tts_chunk`).
@@ -72,7 +75,8 @@
 - **Earlier:** v1.18 (`retro`) · v1.17 (DOT family) · v1.16 (full-screen face) · v1.15 (procedural avatar).
 
 ## Immediate next steps (handoff payload)
-1. **B3** canary audit, then A4 / A6 / A7 → `docs/ROADMAP-hardening.md`.
+1. Flash v1.42.1 + run `tools/live_gate.py`; then A4 / A6 / A7 → `docs/ROADMAP-hardening.md`.
+   Small known bug: `face_preset.cpp` `jSkipValue` refuses unknown nested objects/lists holding a string.
 2. **Voice:** per-tier TTS voices; mic amplitude for the face.
 3. **Local AI tier** (once a Raspberry Pi is available).
 

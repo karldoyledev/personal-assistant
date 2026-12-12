@@ -1,5 +1,9 @@
 // Host unit tests for src/transcript.cpp (Unity, `pio test -e native`).
 #include <unity.h>
+#include <string>
+#include <new>
+#include <vector>
+#include "../canary.h"
 #include <cstring>
 #include "../../src/transcript.cpp"
 
@@ -57,6 +61,20 @@ void test_line_truncation(void) {
   TEST_ASSERT_TRUE(strlen(t.text()) < sizeof(longLine));
 }
 
+// Canary (ROADMAP-hardening B3): the joined text is at its largest when every
+// slot of the biggest ring holds a full line.
+void test_canary_full_ring_join(void) {
+  const std::string lng(Transcript::kLineLen * 2, 'x');
+  for (unsigned cap = 0; cap <= Transcript::kMaxLines + 1; cap++) {
+    CanaryBuf b(sizeof(Transcript));
+    Transcript* t = new (b.bytes()) Transcript(cap);
+    for (unsigned i = 0; i < Transcript::kMaxLines + 2; i++) t->push(lng.c_str());
+    const unsigned n = t->count();
+    TEST_ASSERT_EQUAL(n * (Transcript::kLineLen - 1) + (n - 1), strlen(t->text()));
+    TEST_ASSERT_TRUE(b.intact());
+  }
+}
+
 int main(int argc, char** argv) {
   UNITY_BEGIN();
   RUN_TEST(test_capacity_3);
@@ -65,5 +83,6 @@ int main(int argc, char** argv) {
   RUN_TEST(test_zero_capacity_becomes_one);
   RUN_TEST(test_reset);
   RUN_TEST(test_line_truncation);
+  RUN_TEST(test_canary_full_ring_join);
   return UNITY_END();
 }

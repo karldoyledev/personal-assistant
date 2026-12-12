@@ -6,6 +6,7 @@
 // Builds exactly like the other host suites: the test .cpp #includes the pure
 // module sources directly (api.cpp / wav.cpp / ai_pipe.cpp).
 #include <unity.h>
+#include "../canary.h"
 #include <cstring>
 #include <cstdio>
 #include <cstdlib>
@@ -1078,6 +1079,39 @@ void test_llm_cooldown_set_and_cleared_on_success(void) {
 
 void setUp(void) {}
 void tearDown(void) {}
+// Canary (ROADMAP-hardening B3): the three text buffers the caller passes in,
+// from 0 bytes up. Too small fails or clips, but never writes past the cap.
+void test_canary_caller_text_buffers(void) {
+  const MockMode modes[] = { M_OK, M_STT_NAME_ATLAS, M_LLM_LONG, M_LLM_BODY_TRUNC };
+  const size_t caps[] = { 0, 1, 2, 5, 6, 31, 32, 112 };
+  for (MockMode m : modes)
+    for (size_t uc : caps)
+      for (size_t rc : caps) {
+        CanaryBuf u(uc), r(rc), t(uc % 8);
+        uint8_t* wo = nullptr; uint32_t wl = 0;
+        run(m, baseCfg(), u.chars(), uc, r.chars(), rc, &wo, wl, nullptr, t.chars(), t.cap());
+        free(wo);
+        TEST_ASSERT_TRUE(u.intact());
+        TEST_ASSERT_TRUE(r.intact());
+        TEST_ASSERT_TRUE(t.intact());
+      }
+}
+
+// Regression (v1.42.1): a hint longer than AI_TTS_CHARS made the remaining room
+// wrap below zero, and the reply copy ran off the end of the speak buffer.
+void test_oversized_tts_hint_is_dropped(void) {
+  const std::string hint(AI_TTS_CHARS + 50, 'h');
+  AiPipeCfg cfg = baseCfg();
+  cfg.ttsHint = hint.c_str();
+  char u[AI_TEXT_LEN], r[AI_TEXT_LEN];
+  uint8_t* wo = nullptr; uint32_t wl = 0;
+  const int code = run(M_OK, cfg, u, sizeof(u), r, sizeof(r), &wo, wl);
+  TEST_ASSERT_TRUE(code >= 200 && code < 400);         // the hint is dropped, the reply is spoken
+  TEST_ASSERT_TRUE(gCalls[2].body.find("hhhh") == std::string::npos);
+  TEST_ASSERT_TRUE(gCalls[2].body.find("Paris") != std::string::npos);
+  free(wo);
+}
+
 int main(int argc, char** argv) {
   UNITY_BEGIN();
   RUN_TEST(test_pipeline_openai_ok);
@@ -1127,5 +1161,7 @@ int main(int argc, char** argv) {
   RUN_TEST(test_budget_guard_stops_stt_failover);
   RUN_TEST(test_stt_cooldowns_session_scoped_and_cleared_on_success);
   RUN_TEST(test_llm_cooldown_set_and_cleared_on_success);
+  RUN_TEST(test_canary_caller_text_buffers);
+  RUN_TEST(test_oversized_tts_hint_is_dropped);
   return UNITY_END();
 }

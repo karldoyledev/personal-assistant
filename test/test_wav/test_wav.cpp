@@ -1,5 +1,9 @@
 // Host unit tests for src/wav.cpp (Unity, `pio test -e native`).
 #include <unity.h>
+#include <string>
+#include <new>
+#include <vector>
+#include "../canary.h"
 #include <cstring>
 #include "../../src/wav.cpp"
 
@@ -265,6 +269,17 @@ void test_parse_real_groq_orpheus_shape(void) {
   TEST_ASSERT_EQUAL_UINT32(sizeof(buf) - 78, info.dataSize);  // clamped from 0xFFFFFFFF
 }
 
+// Canary (ROADMAP-hardening B3): exactly kWavHeaderSize bytes, at the value extremes.
+void test_canary_build_header(void) {
+  const uint32_t sizes[] = { 0, 96000, 0xFFFFFFFFu };
+  for (uint32_t s : sizes) {
+    CanaryBuf b(kWavHeaderSize);
+    wavBuildHeader(b.bytes(), 0xFFFFFFFFu, 0xFFFF, 0xFFFF, s);
+    TEST_ASSERT_TRUE(b.intact());
+    TEST_ASSERT_EQUAL_UINT32(s, le32(b.bytes() + 40));
+  }
+}
+
 int main(int argc, char** argv) {
   UNITY_BEGIN();
   RUN_TEST(test_build_header_canonical);
@@ -279,5 +294,6 @@ int main(int argc, char** argv) {
   RUN_TEST(test_parse_junk_unknown_length_safe);
   RUN_TEST(test_parse_junk_oversized_safe);
   RUN_TEST(test_parse_real_groq_orpheus_shape);
+  RUN_TEST(test_canary_build_header);
   return UNITY_END();
 }
