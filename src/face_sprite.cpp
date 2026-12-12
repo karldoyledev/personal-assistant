@@ -112,10 +112,11 @@ Params poseFor(const FaceParams& p,
       g.browLift = 2;  g.browCurve = 28;  // brows pulled high
       gx = 0;  gy = 0;
       break;
-    case FACE_SLEEPY:                    // (v1.27.0) napping: heavy droopy lids
-      if (g.openPct > 22) g.openPct = 22; // only the bottom cap shows: dozing
-      g.squash = 150;  g.pupilPct = 36;
-      g.browLift = 14; g.browCurve = 0;   // heavy, flat, tired
+    case FACE_SLEEPY:                    // (v1.41.0) peacefully asleep "‿ ‿"
+      g.eyeStyle = 2;                    // closed, gently curved — content, not droopy
+      g.openPct = 100;  g.squash = 100;  g.pupilPct = 0;
+      g.browLift = 10; g.browCurve = 14;  // relaxed soft arch (was flat + heavy)
+      gx = 0;  gy = 0;
       break;
     default:                             // CALM: round + pleasant, slight tall
       g.squash = 160;  g.pupilPct = 38;   // tall mint oval, docs/face_and_mouth.png
@@ -172,6 +173,7 @@ static void drawEye(uint16_t* buf, int W, int H, int cx, int cy, int eyeIndex,
   // Skipped for the HAPPY arch (it is a *closed* eye expression).
   const float coveredFrom = (100 - g.openPct) / 100.0f;
   const bool happyArch = (g.eyeStyle == 1);
+  const bool sleepArc  = (g.eyeStyle == 2);
   const bool lidFromBottom = (g.lidDir == 1);
   // (v1.38.0 fix) a BOTTOM lid rises from the bottom edge. It used the top-lid
   // formula, so THINK's "2% from the bottom" hid ~98% of the eye.
@@ -201,6 +203,19 @@ static void drawEye(uint16_t* buf, int W, int H, int cx, int cy, int eyeIndex,
         const float bot = top + design().archThick * (float)ky;
         if ((float)py < top || (float)py > bot) continue;
         buf[row + (uint32_t)px] = rgb565(er, eg, eb);   // flat fill
+        continue;
+      }
+      if (sleepArc) {
+        // (v1.41.0) ASLEEP "‿ ‿": a gentle downward-curving closed eye — the
+        // happy arch flipped and thinner, so the sleeping face looks content
+        // rather than the old heavy, droopy (sad-looking) half-lids.
+        const float fx = (px - cx) * invX;
+        if (fx < -1.0f || fx > 1.0f) continue;
+        const float f = fx * fx;
+        const float bot = (float)cy + 0.45f * design().archPeak * (float)ky * (1.0f - f);
+        const float top = bot - 0.6f * design().archThick * (float)ky;
+        if ((float)py < top || (float)py > bot) continue;
+        buf[row + (uint32_t)px] = rgb565(er, eg, eb);
         continue;
       }
 

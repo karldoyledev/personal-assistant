@@ -37,7 +37,7 @@ struct Params {
   int   pupilPct;      // pupil radius as % of irisR
   int   squash;        // vertical iris squash %  (100 = round, 70 squint, 125 wide)
   int   gazeX, gazeY;  // pupil centre offset (px), clamped inside the iris
-  int   eyeStyle;      // (v1.27.0) 0 = flat glow disc  ·  1 = happy "^^" arch
+  int   eyeStyle;      // 0 = flat glow disc · 1 = happy "^^" arch · 2 = asleep "‿" (v1.41.0)
   // (v1.29.0) eyebrows — drawn above each eye so expressions (angry / sad /
   // surprised / happy) are driven by brow height, slant and curve.
   int   browLift;      // px the brow sits above the eye top (0 = on the eye)

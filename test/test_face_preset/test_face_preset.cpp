@@ -48,7 +48,7 @@ void test_defaults_kawaii(void) {
 
   TEST_ASSERT_EQUAL(3500u, FacePreset::kDefaultSettings.happyHoldMs);
   TEST_ASSERT_EQUAL(600u,  FacePreset::kDefaultSettings.surpriseMs);
-  TEST_ASSERT_EQUAL(60000u, FacePreset::kDefaultSettings.sleepyIdleMs);
+  TEST_ASSERT_EQUAL(20000u, FacePreset::kDefaultSettings.sleepyIdleMs);
   TEST_ASSERT_EQUAL(2800u, FacePreset::kDefaultSettings.blinkPeriodMs);
   TEST_ASSERT_EQUAL(180u,  FacePreset::kDefaultSettings.blinkClosedMs);
 

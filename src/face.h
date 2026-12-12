@@ -49,7 +49,7 @@ enum FaceMood {
   // (v1.27.0) kawaii-expression moods:
   FACE_HAPPY,      // a reply just finished - closed "^^" eyes + a smile + blush
   FACE_SURPRISED,  // LISTEN begins - very wide eyes + a round "o" mouth
-  FACE_SLEEPY,     // IDLE too long - heavy drooping lids, napping
+  FACE_SLEEPY,     // IDLE too long - peacefully asleep: closed eyes + floating Zs
   // (v1.29.0) expressive brows: angry = inner brows slant down + thick
   FACE_ANGRY       // brows slant down inward, thick, intense frown mouth
 };
@@ -117,6 +117,20 @@ struct FaceArcGeom {
 //   chord — tip-to-tip width; depth — how far the curve dips (or rises)
 //   thick — stroke width; frown — false = smile "U", true = frown
 FaceArcGeom faceMouthArc(int cx, int topY, int chord, int depth, int thick, bool frown);
+
+// --- (v1.41.0) floating "Z z Z" while the face sleeps ---
+// Three Zs drift up and to the right from above the right eye, growing as they
+// rise and fading out at the top, staggered so one is always on the way up.
+// Pure: (nowMs, index) -> where that Z is right now.
+const int      kFaceZzzCount    = 3;
+const uint32_t kFaceZzzPeriodMs = 3000u;   // one Z's full rise
+struct FaceZzz {
+  int dx, dy;    // offset from the Z origin (px): dx >= 0 drifts right, dy <= 0 rises
+  int sizeIdx;   // 0 = small, 1 = medium, 2 = big (glue maps to fonts)
+  int opa;       // 0..255
+};
+//   i outside 0..kFaceZzzCount-1 is clamped.
+FaceZzz faceZzzAt(uint32_t nowMs, int i);
 
 // Per-tier accent colour (ROADMAP-face.md "Per-tier accent colour"):
 //   0 = LOW green · 1 = MEDIUM blue · 2 = HARD amber. Anything else -> LOW

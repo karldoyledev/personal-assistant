@@ -155,10 +155,46 @@ void test_mood_sleepy_after_long_idle(void) {
                     faceParamsFor(ST_IDLE, 0, Face::kSleepyIdleMs - 1, 0).mood);
   TEST_ASSERT_EQUAL(FACE_SLEEPY,
                     faceParamsFor(ST_IDLE, 0, Face::kSleepyIdleMs, 0).mood);
-  // Napping lids droop down; a HAPPY flag beats sleepy while it lasts.
+  // (v1.41.0) asleep looks straight ahead (no droop); still sleepy later on.
   FaceParams sz = faceParamsFor(ST_IDLE, 0, Face::kSleepyIdleMs * 2, 0);
   TEST_ASSERT_EQUAL(FACE_SLEEPY, sz.mood);
-  TEST_ASSERT_EQUAL(1, sz.gazeDy);
+  TEST_ASSERT_EQUAL(0, sz.gazeDy);
+}
+
+// (v1.41.0) floating Zs: rise + grow + fade, staggered, index clamped.
+void test_zzz_rise_grow_fade(void) {
+  // Z 0 at the start of its cycle: at the origin, small, invisible.
+  FaceZzz a = faceZzzAt(0, 0);
+  TEST_ASSERT_EQUAL(0, a.sizeIdx);
+  TEST_ASSERT_EQUAL(0, a.opa);
+  TEST_ASSERT(a.dy == 0);
+  // Mid-rise: fully visible, medium, higher up and further right.
+  FaceZzz m = faceZzzAt(kFaceZzzPeriodMs / 2, 0);
+  TEST_ASSERT_EQUAL(1, m.sizeIdx);
+  TEST_ASSERT_EQUAL(255, m.opa);
+  TEST_ASSERT(m.dy < a.dy);
+  TEST_ASSERT(m.dx > a.dx);
+  // Near the top: big and fading.
+  FaceZzz t = faceZzzAt(kFaceZzzPeriodMs - 100, 0);
+  TEST_ASSERT_EQUAL(2, t.sizeIdx);
+  TEST_ASSERT(t.opa < 255);
+  TEST_ASSERT(t.dy < m.dy);
+  // Every value stays in range over two full cycles, for every Z.
+  for (uint32_t ms = 0; ms < 2 * kFaceZzzPeriodMs; ms += 37) {
+    for (int i = 0; i < kFaceZzzCount; i++) {
+      FaceZzz z = faceZzzAt(ms, i);
+      TEST_ASSERT(z.opa >= 0 && z.opa <= 255);
+      TEST_ASSERT(z.sizeIdx >= 0 && z.sizeIdx <= 2);
+      TEST_ASSERT(z.dy <= 0 && z.dy >= -70);
+    }
+  }
+  // Staggered: the three Zs are never all at the same height.
+  FaceZzz z0 = faceZzzAt(500, 0), z1 = faceZzzAt(500, 1), z2 = faceZzzAt(500, 2);
+  TEST_ASSERT(z0.dy != z1.dy && z1.dy != z2.dy);
+  // Out-of-range index is clamped, not undefined.
+  FaceZzz lo = faceZzzAt(500, -5), hi = faceZzzAt(500, 99);
+  TEST_ASSERT_EQUAL(z0.dy, lo.dy);
+  TEST_ASSERT_EQUAL(z2.dy, hi.dy);
 }
 
 void test_mood_sad_override(void) {
@@ -324,5 +360,6 @@ int main(int, char**) {
   RUN_TEST(test_mood_override_pins_mood);
   RUN_TEST(test_mouth_arc_smile_geometry);
   RUN_TEST(test_mouth_arc_frown_and_clamps);
+  RUN_TEST(test_zzz_rise_grow_fade);
   return UNITY_END();
 }

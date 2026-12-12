@@ -8,7 +8,7 @@ namespace Face {
   uint32_t kBlinkClosedMs = 180u;
   uint32_t kHappyHoldMs   = 3500u;
   uint32_t kSurpriseMs    = 600u;
-  uint32_t kSleepyIdleMs  = 60000u;
+  uint32_t kSleepyIdleMs  = 20000u;
 }
 
 // =====================================================================
@@ -119,8 +119,8 @@ FaceParams faceParamsFor(AssistantState s, uint32_t nowMs, uint32_t sinceMs, int
   if (s == ST_IDLE) {
     if (happy)       p.mood = FACE_HAPPY;        // reply just finished: "^^"
     else if (sinceMs >= Face::kSleepyIdleMs) {
-      p.mood = FACE_SLEEPY;                      // dozing off after a quiet minute
-      p.gazeDx = 0; p.gazeDy = 1;                // lids droop down
+      p.mood = FACE_SLEEPY;                      // (v1.41.0) asleep: closed eyes + Zs
+      p.gazeDx = 0; p.gazeDy = 0;
     }
   }
 
@@ -184,11 +184,33 @@ void faceApplyMoodOverride(FaceParams& p, int mood) {
     case FACE_SURPRISED: p.mouthOpenPct = 45; break;
     case FACE_ALERT:     p.mouthOpenPct = 16; break;
     case FACE_HAPPY:     p.mouthOpenPct = 20; break;
-    case FACE_SLEEPY:    p.mouthOpenPct = 6;  p.gazeDy = 1; break;
+    case FACE_SLEEPY:    p.mouthOpenPct = 6;  break;
     case FACE_SAD:       p.mouthOpenPct = 8;  p.gazeDy = 2; break;
     case FACE_THINK:     p.mouthOpenPct = 8;  p.gazeDx = 2; p.gazeDy = -2; break;
     default:             p.mouthOpenPct = 8 + (p.breathePct / 8); break;
   }
+}
+
+// ---------------------------------------------------------------------------
+// (v1.41.0) floating Zs while asleep.
+// ---------------------------------------------------------------------------
+FaceZzz faceZzzAt(uint32_t nowMs, int i) {
+  if (i < 0) i = 0;
+  if (i >= kFaceZzzCount) i = kFaceZzzCount - 1;
+  const uint32_t stagger = kFaceZzzPeriodMs / (uint32_t)kFaceZzzCount;
+  const uint32_t t = (nowMs + (uint32_t)i * stagger) % kFaceZzzPeriodMs;
+  const int prog = (int)((t * 100u) / kFaceZzzPeriodMs);       // 0..99
+
+  FaceZzz z;
+  // Rise ~70 px, drift ~36 px right, with a gentle sideways sway.
+  z.dy = -(prog * 70) / 100;
+  z.dx = (prog * 36) / 100 + (triangle(t, 500) * 8) / 500 - 4;
+  z.sizeIdx = (prog < 34) ? 0 : (prog < 67 ? 1 : 2);
+  // Fade in over the first 10 %, out over the last 30 %.
+  if (prog < 10)      z.opa = (255 * prog) / 10;
+  else if (prog > 70) z.opa = (255 * (100 - prog)) / 30;
+  else                z.opa = 255;
+  return z;
 }
 
 // ---------------------------------------------------------------------------
