@@ -78,8 +78,11 @@ Params poseFor(const FaceParams& p,
       g.squash = 150;                    // slightly shorter than calm
       g.pupilPct = 30;
       g.lidDir = 1;                      // cover from the BOTTOM, not the top
-      g.browLift = 10; g.browCurve = 6;  // lowered, concentrating
-      gx = 2;  gy = -3;                  // look up-right (thinking)
+      // (v1.41.1) "hmm...": brows ON (they are off by default) and lopsided —
+      // the brow on the side the eyes look toward rises, the other drops.
+      g.browEnable = true;
+      g.browLift = 8;  g.browCurve = 10;  g.browAsym = 12;
+      gy = -3;                           // look up; x follows the glance (v1.41.0)
       break;
     case FACE_TALK: {                    // talking: eyes open wider with the voice
       const int mo = clamp(p.mouthOpenPct, 0, 100);
@@ -125,8 +128,8 @@ Params poseFor(const FaceParams& p,
   }
 
   // Gaze → pupil offset (px), clamped so the pupil stays inside the iris.
-  const int step = g.irisR / 5;            // 1 gaze unit ≈ 20% of the iris radius
-  const int maxOff = (g.irisR * 55) / 100;
+  const int step = g.irisR / 4;            // (v1.41.1) 1 gaze unit = 25% of the iris radius
+  const int maxOff = (g.irisR * 80) / 100;  // (v1.41.1) was 55%: glances read now the whole eye moves
   long xo = (long)gx * step, yo = (long)gy * step;
   if (xo >  maxOff) xo =  maxOff;
   if (xo < -maxOff) xo = -maxOff;
@@ -232,7 +235,15 @@ static void drawEye(uint16_t* buf, int W, int H, int cx, int cy, int eyeIndex,
   // (v1.29.0) eyebrows — a curved line painted above each eye. eyeIndex mirrors
   // the slant so both eyes' inner brows move together (angry = inner lower).
   if (g.browEnable && g.browThick > 0) {
-    const int baseY = (int)((float)cy - (float)ky - (float)g.browLift);
+    // (v1.41.1) quizzical asymmetry: eyeIndex 1 (screen right) is the "looked
+    // toward" eye when gazeX > 0, eyeIndex 0 when gazeX < 0.
+    int lift = g.browLift, curve = g.browCurve;
+    if (g.browAsym != 0 && g.gazeX != 0) {
+      const bool toward = (g.gazeX > 0) == (eyeIndex == 1);
+      if (toward) { lift += g.browAsym;      curve += 20; }
+      else        { lift -= g.browAsym / 2;  curve  = 0;  }
+    }
+    const int baseY = (int)((float)cy - (float)ky - (float)lift);
     const float half = (float)g.browThick / 2.0f;
     const int sgn = (eyeIndex == 0) ? 1 : -1;  // left: inner at +x, right: inner at -x
     int x0 = cx - irisR - 1,  x1 = cx + irisR + 1;
@@ -241,7 +252,7 @@ static void drawEye(uint16_t* buf, int W, int H, int cx, int cy, int eyeIndex,
     for (int px = x0; px <= x1; ++px) {
       const float t = (float)(px - cx) / (float)irisR;          // -1..1 outer->inner (left)
       const float slantOff = (float)g.browSlant * (float)sgn * t * (float)ky / 100.0f;
-      const float curveOff = -(float)g.browCurve * (1.0f - t * t) * (float)ky / 100.0f;
+      const float curveOff = -(float)curve * (1.0f - t * t) * (float)ky / 100.0f;
       const float by = (float)baseY + slantOff + curveOff;
       int y0 = (int)(by - half) - 1,  y1 = (int)(by + half) + 1;
       if (y0 < 0) y0 = 0;
@@ -258,8 +269,10 @@ void render(uint16_t* buf, int bufW, int bufH, const Params& pose) {
   // Clear the whole buffer to the background (v1.38.0: navy, was black).
   const uint16_t bg = rgb565(design().bgR, design().bgG, design().bgB);
   for (int i = 0; i < bufW * bufH; ++i) buf[i] = bg;
-  drawEye(buf, bufW, bufH, pose.cxL, pose.cyL, 0, pose);  // left eye
-  drawEye(buf, bufW, bufH, pose.cxR, pose.cyR, 1, pose);  // right eye
+  // (v1.41.0) the gaze really moves the eyes (and their brows) now — the flat
+  // discs have no pupil, so the whole eye shifts toward where it looks.
+  drawEye(buf, bufW, bufH, pose.cxL + pose.gazeX, pose.cyL + pose.gazeY, 0, pose);  // left eye
+  drawEye(buf, bufW, bufH, pose.cxR + pose.gazeX, pose.cyR + pose.gazeY, 1, pose);  // right eye
 }
 
 }  // namespace FaceSprite

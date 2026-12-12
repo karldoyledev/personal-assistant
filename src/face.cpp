@@ -39,6 +39,16 @@ FaceColor faceAccentBlend(FaceColor a, FaceColor b, uint8_t blend) {
   return r;
 }
 
+// (v1.41.0) THINK glance: hold up-right, slide to up-left, hold, slide back.
+int faceThinkGlanceDx(uint32_t sinceMs) {
+  const uint32_t c = sinceMs % kFaceThinkGlanceMs;          // 4 s cycle
+  const uint32_t hold = 1600u, move = 400u;
+  if (c < hold)                 return 3;                                   // up-right
+  if (c < hold + move)          return 3 - (int)(((c - hold) * 6u) / move);  // slide left
+  if (c < 2u * hold + move)     return -3;                                  // up-left
+  return -3 + (int)(((c - 2u * hold - move) * 6u) / move);                  // slide back
+}
+
 // A symmetric triangle wave 0..span with period span*2 (ms). Pure.
 static int triangle(uint32_t t, int span) {
   if (span <= 0) return 0;
@@ -102,12 +112,12 @@ FaceParams faceParamsFor(AssistantState s, uint32_t nowMs, uint32_t sinceMs, int
       break;
     case ST_THINK:
       p.mood = FACE_THINK;
-      p.gazeDx = 2; p.gazeDy = -2;               // eyes up-right (thinking)
+      p.gazeDx = faceThinkGlanceDx(sinceMs);     // (v1.41.0) up-right <-> up-left
+      p.gazeDy = -2;
       break;
     default:                                     // ST_IDLE
-      // Pupils drift lazily: x steps -3..3 every 800 ms, y -1..1 every 2.4 s.
-      p.gazeDx = (int)((nowMs / 800u) % 7u) - 3;
-      p.gazeDy = (int)((nowMs / 2400u) % 3u) - 1;
+      // (v1.41.0) eyes rest centred: since gaze now really moves the eyes, the
+      // old 800 ms drift would make the idle face jump around.
       break;
   }
 

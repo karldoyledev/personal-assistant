@@ -51,6 +51,8 @@ void test_pose_think_squints(void) {
   TEST_ASSERT_EQUAL_INT(98, g.openPct);       // tiny sliver covered (2%)
   TEST_ASSERT_EQUAL_INT(1, g.lidDir);         // cover from the BOTTOM (thinking)
   TEST_ASSERT(g.gazeX > 0 && g.gazeY < 0);    // looks up-right
+  TEST_ASSERT_TRUE(g.browEnable);             // (v1.41.1) quizzical brows on
+  TEST_ASSERT(g.browAsym > 0);                // one brow raised
 }
 
 void test_pose_talk_opens_with_amp(void) {
@@ -70,7 +72,7 @@ void test_pose_sad_droops(void) {
 
 void test_pose_gaze_clamped_inside_iris(void) {
   FaceSprite::Params g = FaceSprite::poseFor(mk(FACE_CALM, 100, 3, 3, 8), 30, 30, 70, 30, 16);
-  const int maxOff = (16 * 55) / 100;         // 8
+  const int maxOff = (16 * 80) / 100;         // 12 (v1.41.1)
   TEST_ASSERT(g.gazeX >= -maxOff && g.gazeX <= maxOff);
   TEST_ASSERT(g.gazeY >= -maxOff && g.gazeY <= maxOff);
 }

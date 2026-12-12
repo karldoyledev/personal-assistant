@@ -61,7 +61,7 @@
   **default face = `eyes`**. Skin registry `FACE_SKIN_EYES` (count 1);
   `face eyes` / BOOT tap / NVS `fc`.
   Host-verified (full native + sanitizer) + `pio run` SUCCESS v1.27.0.
-  **Hardware-verify pending.**
+  **✅ HARDWARE-VERIFIED 2026-12-12 (v1.41.2 build 99)** — idle, asleep + floating Zs (v1.41.0), listen/surprised, think (glance + quizzical brows, v1.41.1-2), speak + happy "^^" ending, sad. No bob any more; SLEEPY is now a content "‿ ‿" doze after 20 s.
 
 ## How to A/B on the board (after flashing b64)
 1. `face` — shows the current skin (`eyes`; the only one).
@@ -138,7 +138,7 @@ LVGL rendering (the actual widgets) stays in thin glue (`src/main.cpp`).
 - [x] Three skins selectable + persisted (`face dot|chibi|emoji`, BOOT tap, NVS `fc`) — **built**.
 - [x] `face` module host tests pass (`pio test -e native`) — **272/272 + sanitizer gate**.
 - [x] Runs on the board; low RAM/flash footprint — **`pio run` SUCCESS v1.16.0** (RAM 55.8 %, Flash 45.1 %; the +~95 KB flash = the 6 Twemoji emoji frames).
-- [ ] **Hardware-verify pending** (flash b49 + A/B the three skins + the four states + a real reply's mouth + tier accent; user keeps the winner).
+- [x] **Hardware-verified 2026-12-12** on v1.41.2 build 99: every mood checked on the board by the user (idle, asleep + Zs, listen, think, speak + "^^", sad).
 
 ## Risks & deferred
 | Item | Risk / why deferred |

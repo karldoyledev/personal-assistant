@@ -118,6 +118,12 @@ struct FaceArcGeom {
 //   thick — stroke width; frown — false = smile "U", true = frown
 FaceArcGeom faceMouthArc(int cx, int topY, int chord, int depth, int thick, bool frown);
 
+// --- (v1.41.0) THINK glance ---
+// While thinking the eyes look up-right, slide across to up-left and back, on
+// a kFaceThinkGlanceMs cycle. Returns the gaze x guide (-3..3).
+const uint32_t kFaceThinkGlanceMs = 4000u;
+int faceThinkGlanceDx(uint32_t sinceMs);
+
 // --- (v1.41.0) floating "Z z Z" while the face sleeps ---
 // Three Zs drift up and to the right from above the right eye, growing as they
 // rise and fading out at the top, staggered so one is always on the way up.

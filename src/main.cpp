@@ -2376,11 +2376,12 @@ static void faceMoodCommon(const FaceParams& p) {
   auto smileArc = [&strokeArc](lv_coord_t w, lv_coord_t h, lv_coord_t y) {
     strokeArc(w, h, y, false);
   };
-  auto mouthBar = [](lv_coord_t w, lv_coord_t h, lv_coord_t y, int radius) {
+  auto mouthBar = [](lv_coord_t w, lv_coord_t h, lv_coord_t y, int radius,
+                     lv_coord_t dx = 0) {
     faceSetHidden(faceMouthArcObj, true);
     faceSetHidden(faceMouthBar, false);
     lv_obj_set_size(faceMouthBar, w, h);
-    lv_obj_set_pos(faceMouthBar, FACE_CX - w / 2, y);
+    lv_obj_set_pos(faceMouthBar, FACE_CX - w / 2 + dx, y);
     // (v1.38.0) radius >= 99 = a full pill / circle (the soft kawaii shapes).
     lv_obj_set_style_radius(faceMouthBar, radius >= 99 ? LV_RADIUS_CIRCLE : radius, 0);
   };
@@ -2400,8 +2401,8 @@ static void faceMoodCommon(const FaceParams& p) {
     case FACE_ALERT:                      // slightly parted, ready to reply
       mouthBar(s.alertW, s.alertH, FACE_CY + s.alertY, s.alertR);
       break;
-    case FACE_THINK:                      // lips pressed while thinking
-      mouthBar(s.thinkW, s.thinkH, FACE_CY + s.thinkY, s.thinkR);
+    case FACE_THINK:                      // (v1.41.1) lopsided "hmm": short, pulled to the gaze side
+      mouthBar(s.thinkW * 2 / 3, s.thinkH, FACE_CY + s.thinkY, s.thinkR, p.gazeDx * 5);
       break;
     case FACE_TALK:                       // opens wide with the playback amplitude
       mouthBar(s.talkW, s.talkHBase + (p.mouthOpenPct * s.talkHAmp) / 100,

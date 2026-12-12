@@ -9,6 +9,19 @@
 
 
 
+## 2026-12-12 - fix: the THINK face actually looks like thinking (v1.41.1, v1.41.2)
+
+Source change -> version PATCH **1.41.0 -> 1.41.1 -> 1.41.2**.
+
+User feedback from the hardware check: THINK was "expressionless". Two causes:
+1. The gaze offset (`gazeX/gazeY`) was computed but never drawn. The v1.26.0 flat discs dropped the pupil, so "look up-right" did nothing.
+2. Eyebrows are off by default (`browEnable = 0`; only ANGRY forced them on), so nothing else carried the expression.
+
+Change:
+- v1.41.1: `render()` shifts each whole eye (and its brow) by the gaze. THINK glances up-right, slides to up-left, holds, and slides back on a 4 s cycle (new pure `faceThinkGlanceDx()`). Idle gaze no longer drifts (it would now visibly jump). SAD's downward gaze now really drops the eyes.
+- v1.41.2: THINK turns the brows on and makes them quizzical (new `Params::browAsym`): the brow on the side the eyes look toward rises and arches, the other drops and flattens. The pressed mouth is shorter and pulled toward that side. The glance is wider: step `irisR/4`, max 80 % of `irisR` (was `/5` and 55 %).
+- Tests: new `test_think_glance_cycle`, `test_gaze_idle_rests_centred`; THINK pose asserts brows on + asymmetric. 326/326 under `native` and the ASan/UBSan gate. User confirmed THINK on the board.
+
 ## 2026-12-12 - feat: the idle face falls asleep with floating Zs, no more bobbing (v1.41.0)
 
 Source change -> version MINOR **1.40.1 -> 1.41.0**.

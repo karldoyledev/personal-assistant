@@ -48,6 +48,10 @@ struct Params {
   // (v1.33.0) eyelid direction — 0 = cover from the top (default, sleepy),
   // 1 = cover from the bottom (thinking / looking up).
   int   lidDir = 0;
+  // (v1.41.1) quizzical brows: px the brow on the side the eyes look toward
+  // rises (and arches more); the other brow drops by half and flattens.
+  // 0 = symmetric brows (every mood except THINK).
+  int   browAsym = 0;
 };
 
 // The frame picker: turn the pure face state into a concrete pose. Pure +

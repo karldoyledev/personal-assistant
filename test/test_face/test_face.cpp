@@ -207,11 +207,11 @@ void test_mood_sad_override(void) {
 }
 
 void test_gaze_by_state(void) {
-  // THINK looks up-right; SPEAK looks down (at you); LISTEN centres.
+  // THINK looks up (right first); SPEAK looks down (at you); LISTEN centres.
   FaceParams th = faceParamsFor(ST_THINK, 0, 0, 0);
   FaceParams sp = faceParamsFor(ST_SPEAK, 0, 0, 0);
   FaceParams li = faceParamsFor(ST_LISTEN, 0, 0, 0);
-  TEST_ASSERT_EQUAL(2,  th.gazeDx);
+  TEST_ASSERT_EQUAL(3,  th.gazeDx);
   TEST_ASSERT_EQUAL(-2, th.gazeDy);
   TEST_ASSERT_EQUAL(0,  sp.gazeDx);
   TEST_ASSERT_EQUAL(1,  sp.gazeDy);
@@ -219,21 +219,27 @@ void test_gaze_by_state(void) {
   TEST_ASSERT_EQUAL(0,  li.gazeDy);
 }
 
-void test_gaze_idle_drifts_deterministically(void) {
-  // Idle gazes step through -3..3 (x, every 800 ms) and -1..1 (y, every 2.4 s).
-  FaceParams a = faceParamsFor(ST_IDLE, 0,      0, 0);
-  FaceParams b = faceParamsFor(ST_IDLE, 800,    0, 0);
-  FaceParams c = faceParamsFor(ST_IDLE, 1600,   0, 0);
-  FaceParams y1 = faceParamsFor(ST_IDLE, 2400,  0, 0);   // y steps +1 every 2.4 s
-  FaceParams y2 = faceParamsFor(ST_IDLE, 4800,  0, 0);
-  TEST_ASSERT_EQUAL(-3, a.gazeDx);
-  TEST_ASSERT_EQUAL(-1, a.gazeDy);                        // drift starts at -1
-  TEST_ASSERT_EQUAL(-2, b.gazeDx);
-  TEST_ASSERT_EQUAL(-1, c.gazeDx);
-  TEST_ASSERT_EQUAL(0,  y1.gazeDy);
-  TEST_ASSERT_EQUAL(1,  y2.gazeDy);
-  TEST_ASSERT(a.gazeDx >= -3 && a.gazeDx <= 3);
-  TEST_ASSERT(a.gazeDy >= -1 && a.gazeDy <= 1);
+void test_gaze_idle_rests_centred(void) {
+  // (v1.41.0) idle eyes no longer drift (gaze now moves the whole eye).
+  for (uint32_t ms = 0; ms < 10000u; ms += 400u) {
+    FaceParams a = faceParamsFor(ST_IDLE, ms, 0, 0);
+    TEST_ASSERT_EQUAL(0, a.gazeDx);
+    TEST_ASSERT_EQUAL(0, a.gazeDy);
+  }
+}
+
+void test_think_glance_cycle(void) {
+  TEST_ASSERT_EQUAL(3,  faceThinkGlanceDx(0));       // up-right
+  TEST_ASSERT_EQUAL(3,  faceThinkGlanceDx(1599));
+  TEST_ASSERT_EQUAL(0,  faceThinkGlanceDx(1800));    // mid-slide
+  TEST_ASSERT_EQUAL(-3, faceThinkGlanceDx(2000));    // up-left
+  TEST_ASSERT_EQUAL(-3, faceThinkGlanceDx(3599));
+  TEST_ASSERT_EQUAL(0,  faceThinkGlanceDx(3800));    // sliding back
+  TEST_ASSERT_EQUAL(3,  faceThinkGlanceDx(kFaceThinkGlanceMs));   // wraps
+  for (uint32_t ms = 0; ms < 2 * kFaceThinkGlanceMs; ms += 13u) {
+    const int dx = faceThinkGlanceDx(ms);
+    TEST_ASSERT(dx >= -3 && dx <= 3);
+  }
 }
 
 void test_gaze_sad_droops(void) {
@@ -350,7 +356,8 @@ int main(int, char**) {
   RUN_TEST(test_mood_sleepy_after_long_idle);
   RUN_TEST(test_mood_sad_override);
   RUN_TEST(test_gaze_by_state);
-  RUN_TEST(test_gaze_idle_drifts_deterministically);
+  RUN_TEST(test_gaze_idle_rests_centred);
+  RUN_TEST(test_think_glance_cycle);
   RUN_TEST(test_gaze_sad_droops);
   RUN_TEST(test_skin_names);
   RUN_TEST(test_skin_index_for_name);
