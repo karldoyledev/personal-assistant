@@ -9,6 +9,32 @@
 
 
 
+## 2026-12-12 - fix: the THINK face actually looks like thinking (v1.41.1, v1.41.2)
+
+Source change -> version PATCH **1.41.0 -> 1.41.1 -> 1.41.2**.
+
+User feedback from the hardware check: THINK was "expressionless". Two causes:
+1. The gaze offset (`gazeX/gazeY`) was computed but never drawn. The v1.26.0 flat discs dropped the pupil, so "look up-right" did nothing.
+2. Eyebrows are off by default (`browEnable = 0`; only ANGRY forced them on), so nothing else carried the expression.
+
+Change:
+- v1.41.1: `render()` shifts each whole eye (and its brow) by the gaze. THINK glances up-right, slides to up-left, holds, and slides back on a 4 s cycle (new pure `faceThinkGlanceDx()`). Idle gaze no longer drifts (it would now visibly jump). SAD's downward gaze now really drops the eyes.
+- v1.41.2: THINK turns the brows on and makes them quizzical (new `Params::browAsym`): the brow on the side the eyes look toward rises and arches, the other drops and flattens. The pressed mouth is shorter and pulled toward that side. The glance is wider: step `irisR/4`, max 80 % of `irisR` (was `/5` and 55 %).
+- Tests: new `test_think_glance_cycle`, `test_gaze_idle_rests_centred`; THINK pose asserts brows on + asymmetric. 326/326 under `native` and the ASan/UBSan gate. User confirmed THINK on the board.
+
+## 2026-12-12 - feat: the idle face falls asleep with floating Zs, no more bobbing (v1.41.0)
+
+Source change -> version MINOR **1.40.1 -> 1.41.0**.
+
+User feedback from the hardware check: the idle face "jumping up and down" was annoying, and the sleepy face "looks depressed". They wanted something comical instead, like floating Zs.
+
+Change:
+- The breathing bob that moved the whole face canvas is gone; the face stays still. The idle smile still breathes slightly.
+- SLEEPY is now peacefully asleep instead of heavy drooping half-lids: closed, gently curved "‿ ‿" eyes (new `eyeStyle 2` in `face_sprite`), relaxed brows, centred gaze, and a tiny content smile.
+- New pure `faceZzzAt()` in `face.cpp`: three "Z"s rise from above the right eye, drift right with a slight sway, grow (Montserrat 14 → 20 → 28) and fade out at the top. They are staggered over a 3 s cycle. LVGL labels in `main.cpp` follow it.
+- The face now falls asleep after **20 s** of quiet idle (was 60 s): `Face::kSleepyIdleMs` and the preset default `sleepyIdleMs`. A face preset already saved in NVS still keeps its own value.
+- Tests: updated sleepy pose/mood tests; new `test_zzz_rise_grow_fade`. 325/325 under `native` and the ASan/UBSan gate; device build SUCCESS. User confirmed the Zs on the board.
+
 ## 2026-12-07 - fix: second part of a long answer was thrown away (v1.40.1)
 
 Source change -> version PATCH **1.40.0 -> 1.40.1**.

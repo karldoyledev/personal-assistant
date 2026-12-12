@@ -382,6 +382,7 @@ static lv_obj_t* faceMouthBar   = NULL;    // flat / open mouth bar (TALK)
 static lv_obj_t* faceEarDots[6] = { NULL };// LISTEN orbit dots
 static lv_obj_t* faceThink      = NULL;    // THINK: sweeping ring (lv_arc spinner)
 static lv_obj_t* faceBlush[2]   = { NULL, NULL };  // (v1.27.0) kawaii cheek blush
+static lv_obj_t* faceZzz[kFaceZzzCount] = { NULL };  // (v1.41.0) floating Zs while asleep
 static FaceColor g_faceAccent  = { 90, 220, 120 };  // last-applied accent (for blending)
 static uint32_t  g_faceStateAt = 0;    // millis() when the current state began (sinceMs)
 static AssistantState g_facePrev = ST_IDLE;
@@ -2240,6 +2241,15 @@ void createFace(void) {
   faceSetHidden(faceMouthArcObj, true);
   faceSetHidden(faceMouthBar, false);
 
+  // (v1.41.0) sleeping Zs: three labels animated in faceMoodCommon.
+  for (int i = 0; i < kFaceZzzCount; i++) {
+    faceZzz[i] = lv_label_create(scr);
+    lv_label_set_text(faceZzz[i], "Z");
+    lv_obj_set_style_text_color(faceZzz[i], kMouthCol, 0);
+    lv_obj_clear_flag(faceZzz[i], LV_OBJ_FLAG_CLICKABLE);
+    faceSetHidden(faceZzz[i], true);
+  }
+
   // LISTEN: six small orbit dots (a soft listening halo, tier accent).
   for (int i = 0; i < 6; i++) {
     const lv_coord_t cx = FACE_CX + kDotOrbit[i][0] - 6;
@@ -2366,11 +2376,12 @@ static void faceMoodCommon(const FaceParams& p) {
   auto smileArc = [&strokeArc](lv_coord_t w, lv_coord_t h, lv_coord_t y) {
     strokeArc(w, h, y, false);
   };
-  auto mouthBar = [](lv_coord_t w, lv_coord_t h, lv_coord_t y, int radius) {
+  auto mouthBar = [](lv_coord_t w, lv_coord_t h, lv_coord_t y, int radius,
+                     lv_coord_t dx = 0) {
     faceSetHidden(faceMouthArcObj, true);
     faceSetHidden(faceMouthBar, false);
     lv_obj_set_size(faceMouthBar, w, h);
-    lv_obj_set_pos(faceMouthBar, FACE_CX - w / 2, y);
+    lv_obj_set_pos(faceMouthBar, FACE_CX - w / 2 + dx, y);
     // (v1.38.0) radius >= 99 = a full pill / circle (the soft kawaii shapes).
     lv_obj_set_style_radius(faceMouthBar, radius >= 99 ? LV_RADIUS_CIRCLE : radius, 0);
   };
@@ -2390,15 +2401,15 @@ static void faceMoodCommon(const FaceParams& p) {
     case FACE_ALERT:                      // slightly parted, ready to reply
       mouthBar(s.alertW, s.alertH, FACE_CY + s.alertY, s.alertR);
       break;
-    case FACE_THINK:                      // lips pressed while thinking
-      mouthBar(s.thinkW, s.thinkH, FACE_CY + s.thinkY, s.thinkR);
+    case FACE_THINK:                      // (v1.41.1) lopsided "hmm": short, pulled to the gaze side
+      mouthBar(s.thinkW * 2 / 3, s.thinkH, FACE_CY + s.thinkY, s.thinkR, p.gazeDx * 5);
       break;
     case FACE_TALK:                       // opens wide with the playback amplitude
       mouthBar(s.talkW, s.talkHBase + (p.mouthOpenPct * s.talkHAmp) / 100,
                FACE_CY + s.talkY, s.talkR);
       break;
-    case FACE_SLEEPY:                     // dozing: a thin relaxed line
-      mouthBar(s.sleepyW, s.sleepyH, FACE_CY + s.sleepyY, s.sleepyR);
+    case FACE_SLEEPY:                     // (v1.41.0) asleep: a tiny content smile
+      smileArc(s.calmW * 2 / 3, s.calmH * 2 / 3, FACE_CY + s.calmY);
       break;
     case FACE_ANGRY:                      // intense: a tighter frown (brows on the canvas)
       strokeArc(s.sadW * 3 / 4, s.sadH, FACE_CY + s.sadY, true);
@@ -2429,6 +2440,24 @@ static void faceMoodCommon(const FaceParams& p) {
     faceSetHidden(faceEarDots[i], !listen);
     if (listen) faceSetColor(faceEarDots[i], c);
   }
+  // (v1.41.0) asleep: "Z z Z" float up from above the right eye, growing as
+  // they rise and fading out at the top (pure path: faceZzzAt in face.cpp).
+  static const lv_font_t* const kZzzFont[3] = {
+      &lv_font_montserrat_14, &lv_font_montserrat_20, &lv_font_montserrat_28 };
+  const bool asleep = (p.mood == FACE_SLEEPY);
+  const uint32_t nowMs = millis();
+  const lv_coord_t zx = FACE_CX + g_faceSettings.eyeSep / 2 + g_faceSettings.irisR - 6;
+  const lv_coord_t zy = g_faceSettings.eyeCy - 40;
+  for (int i = 0; i < kFaceZzzCount; i++) {
+    if (!faceZzz[i]) continue;
+    faceSetHidden(faceZzz[i], !asleep);
+    if (!asleep) continue;
+    const FaceZzz z = faceZzzAt(nowMs, i);
+    lv_obj_set_style_text_font(faceZzz[i], kZzzFont[z.sizeIdx], 0);
+    lv_obj_set_style_text_opa(faceZzz[i], (lv_opa_t)z.opa, 0);
+    lv_obj_set_pos(faceZzz[i], zx + z.dx, zy + z.dy);
+  }
+
   if (FACE_ACCENT_WIDGETS && p.mood == FACE_THINK) {
     faceSetHidden(faceThink, false);
     lv_arc_set_value(faceThink, (int16_t)p.thinkPct);
@@ -2474,8 +2503,9 @@ static void faceEyesUpdate(const FaceParams& p) {
     lv_obj_invalidate(faceSprite);
   }
 
-  // Gentle breathing bob (peaks ~20..32 -> shift -2..+2 px).
-  lv_obj_set_pos(faceSprite, FACE_CANVAS_X, FACE_CANVAS_Y + (p.breathePct - 26) / 3);
+  // (v1.41.0) no more breathing bob: the user found the face "jumping up and
+  // down". The canvas stays put; the idle smile still breathes subtly.
+  lv_obj_set_pos(faceSprite, FACE_CANVAS_X, FACE_CANVAS_Y);
 
   faceMoodCommon(p);
 }

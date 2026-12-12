@@ -94,7 +94,7 @@ const Settings kDefaultSettings = {
   42,             // blushDy
   3500u,          // happyHoldMs
   600u,           // surpriseMs
-  60000u,         // sleepyIdleMs
+  20000u,         // sleepyIdleMs (v1.41.0: was 60 s)
   2800u,          // blinkPeriodMs
   180u,           // blinkClosedMs
   // mouths: y = offset from FACE_CY (120). (v1.39.0) the face is pulled into
