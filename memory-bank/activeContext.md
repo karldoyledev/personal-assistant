@@ -9,14 +9,14 @@
 
 ## Current focus (2026-12-12, v1.42.0 build 100)
 
-- **Hardening track.** A8 (lowest-ever free heap/PSRAM in `info` + boot banner) is built in
-  `src/main.cpp` `printBootInfo()`; host + sanitizer 326/326, `pio run` SUCCESS, **not flashed yet**.
+- **Hardening track.** A8 (lowest-ever free heap/PSRAM in `info` + boot banner) is DONE in
+  `src/main.cpp` `printBootInfo()`; host + sanitizer 326/326, flashed + hw-verified 2026-12-12.
 - **Face is DONE**, hardware-verified 2026-12-12 (v1.41.2 build 99). Live tuning from the Face Sprite
   Studio (`tools/sprite_lab/`) needs no reflash.
 - **Voice:** native TTS provider chain Azure → GCP → Groq (v1.36.0); long answers are spoken in parts (v1.40.0).
 
 ## Recent changes (one line per item; detail → CHANGELOG.md)
-- **v1.42.0 (b100, not flashed):** `info`/boot banner show `Min heap` + `Min PSRAM` since boot (A8).
+- **v1.42.0 (b100, hw-verified):** `info`/boot banner show `Min heap` + `Min PSRAM` since boot (A8).
 - **v1.41.0–v1.41.2 (b99, hw-verified):** idle face sleeps with floating Zs, no bobbing; THINK glances + quizzical brows.
 - **v1.40.0–v1.40.1:** long answers play in full, spoken in parts (`tts_chunk`).
 - **v1.36.0–v1.39.2:** TTS provider chain, live face tuning, kawaii redesign, TTS crash + 24 kHz fixes.
@@ -70,13 +70,13 @@
 - **Earlier:** v1.18 (`retro`) · v1.17 (DOT family) · v1.16 (full-screen face) · v1.15 (procedural avatar).
 
 ## Immediate next steps (handoff payload)
-1. **Flash v1.42.0 and check A8:** `info` shows `Min heap` / `Min PSRAM`, each <= the matching `Free` line.
-2. **A5 + B5 together:** live gate script (extend `tools/smoke_test.ps1` or new `tools/live_gate.ps1`).
+1. **A5 + B5 together:** live gate script (extend `tools/smoke_test.ps1` or new `tools/live_gate.ps1`).
    Compare `Free heap` / `Free PSRAM` before and after 3 full cycles (within ~2 KB). Do NOT use the `Min`
-   lines for that: they only fall. Include a multi-part answer (v1.40.0 allocates per part).
-3. **B3** canary audit, then A4 / A6 / A7 → `docs/ROADMAP-hardening.md`.
-4. **Voice:** per-tier TTS voices; mic amplitude for the face.
-5. **Local AI tier** (once a Raspberry Pi is available).
+   lines for that: they only fall. Take the baseline AFTER the first full cycle: ~290 KB PSRAM stays in
+   use after a smoke run (cause unchecked; numbers → CHANGELOG v1.42.0). Include a multi-part answer (v1.40.0 allocates per part).
+2. **B3** canary audit, then A4 / A6 / A7 → `docs/ROADMAP-hardening.md`.
+3. **Voice:** per-tier TTS voices; mic amplitude for the face.
+4. **Local AI tier** (once a Raspberry Pi is available).
 
 ## Open decisions
 - Azure/GCP native STT need adapters (not OpenAI-compatible) — deferred to Voice element.

@@ -19,7 +19,18 @@ Change:
 - `printBootInfo()` (boot banner and `info`) prints `Min heap` and `Min PSRAM`: the lowest free amount since boot, from `ESP.getMinFreeHeap()` / `ESP.getMinFreePsram()`. They cover the same memory pools as `Free heap` / `Free PSRAM`, so the numbers compare directly.
 - The marks only fall and reset on reboot. The A5 leak check must therefore compare the *free* values before and after; the low marks show the peak use.
 
-Verification: 326/326 under `native` and the ASan/UBSan gate; `pio run` SUCCESS v1.42.0 build 100 (RAM 55.8 %, Flash 44.2 %). **Not flashed yet**, so the two lines are not confirmed on the board.
+Verification: 326/326 under `native` and the ASan/UBSan gate; `pio run` SUCCESS v1.42.0 build 100 (RAM 55.8 %, Flash 44.2 %). **Flashed and hardware-verified 2026-12-12**, live smoke test 16/16.
+
+Measured on the board (bytes):
+
+| | Free heap | Min heap | Free PSRAM | Min PSRAM |
+|---|---|---|---|---|
+| after boot (16 s) | 74728 | 74228 | 8192640 | 8185616 |
+| after the smoke test (144 s) | 73576 | 20040 | 7902788 | 5737648 |
+
+Two points for A5: internal heap dips to ~20 KB at the worst moment, and ~290 KB of PSRAM is still in use after the test. The cause of the second is not checked (possibly the WAV kept for `play`), so take the A5 baseline after the first full cycle, not after boot.
+
+Flash note: after the upload the board stayed silent in the bootloader. `esptool --before no-reset --after watchdog-reset chip-id` started the app without a USB re-seat.
 
 ## 2026-12-12 - fix: the THINK face actually looks like thinking (v1.41.1, v1.41.2)
 

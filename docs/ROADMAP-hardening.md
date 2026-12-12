@@ -78,7 +78,7 @@ flowchart LR
 | **A5** | **Heap-leak tripwire (live gate).** Repeated `record` → AI reply → playback cycles must return free heap + free PSRAM to baseline. | P1 | M | ⬜ TODO | Live checklist / smoke assertion: after 3 consecutive full cycles `info` free-heap and free-PSRAM are within ~2 KB of the pre-cycle baseline |
 | **A6** | **`readReply`: allocate by body size, not cap, for Content-Length replies.** A 512 B LLM JSON currently allocates the full 32 KB cap up front; the TTS hop always allocates the full 512 KB cap even when the body is ~100 KB. | P2 | S | ⬜ TODO | Content-Length path allocates `min(cl, cap)`; logged `tls: end - N B read` unchanged; host/device builds pass |
 | **A7** | **Consolidate the PSRAM-with-internal-fallback allocator** (currently duplicated in `ai_transport.cpp` `devAlloc`, `net_http.cpp` ×3, `audio_io.cpp` ×2, `main.cpp` `netJobStart` + `armNetWorker`). One `memAlloc(n)` helper: `heap_caps_malloc(MALLOC_CAP_SPIRAM)` → `malloc`, 0-size guard, shared "alloc failed (n B)" log. | P2 | M | ⬜ TODO | Single allocator used by all six call sites (worker stack keeps its own INTERNAL-first variant); no behaviour change; `pio run` SUCCESS |
-| **A8** | **Low-water memory telemetry.** `info`/boot banner report `ESP.getMinFreeHeap()` + minimum free PSRAM since boot so a slow leak is visible in one command instead of cross-referencing many logs. | P1 | S | ✅ **BUILT v1.42.0** (board check pending) | `info` prints min-free-heap + min-free-PSRAM; documented in FOUNDATION tooling table |
+| **A8** | **Low-water memory telemetry.** `info`/boot banner report `ESP.getMinFreeHeap()` + minimum free PSRAM since boot so a slow leak is visible in one command instead of cross-referencing many logs. | P1 | S | ✅ **DONE v1.42.0** (hw-verified 2026-12-12) | `info` prints min-free-heap + min-free-PSRAM; documented in FOUNDATION tooling table |
 
 ---
 
@@ -129,7 +129,7 @@ flowchart LR
 2. ✅ **B2** (ASan/UBSan gate) — **done** — `tools\test_native_san.ps1`, **215/215 clean** (B4 in v1.8.1 too).
 3. ✅ **C1** (wire the built `ai_client` failover) — **done, v1.9.0** · ✅ **C2** (wire `name_extractor` spoken-name routing) — **done, v1.10.0** · ✅ **C3** (mid-pipeline failover policy) — **done, v1.11.0**. **Track C complete** — the user-visible resilience + name-routing wins are all wired and host-tested.
 4. **A5 + B5** (leak tripwire + live gate) together in one smoke-test run.
-5. ✅ **A8** (low-water telemetry) — **built, v1.42.0**. Remaining: **B3**, then **A4, A6, A7** — as effort allows.
+5. ✅ **A8** (low-water telemetry) — **done, v1.42.0**. Remaining: **B3**, then **A4, A6, A7** — as effort allows.
 
 ## Out of scope (for now)
 

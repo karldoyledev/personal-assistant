@@ -38,7 +38,7 @@
 
 | **Tests** | `pio test -e native` → **326/326 PASS** · **ASan+UBSan gate** (`tools\\test_native_san.ps1`) → **326/326 PASS** |
 
-| **Build** | **Current: v1.42.0 build 100** — `pio run` SUCCESS (RAM 55.8%, Flash 44.2%), **not flashed yet**; last hardware-verified build = v1.41.2 build 99. *Earlier face history:* `pio run` -> **SUCCESS v1.27.1 build 65** (RAM ~55.7%, Flash ~41.7%, **NOT flashed** 2026-12-06). **Avatar = FULL-SCREEN FACE MODE**: black screen + one face + red error banner; dashboard chrome removed; **ONE face - `eyes`** (BOOT tap / NVS `fc`; the only skin): **v1.27.0/1 = the kawaii expressive look** — the two FLAT solid-cyan GLOW DISCS (no pupil / gradient / glint; measured eye ~46,241,250, softer AA glow rim now) with the eyelid for blink/THINK-squint/SAD-droop, per-mood squash, breathing bob, PLUS **three new moods**: **HAPPY** "^^" arch eyes + a big smile + the blush for ~3.5 s after a reply, **SURPRISED** wide discs + a round "o" mouth for the first 0.6 s of LISTEN, **SLEEPY** heavy droopy lids after ~60 s quiet IDLE; **kawaii touches**: soft pink **blush cheeks** (CALM/HAPPY/SURPRISED/ALERT) + the mouth now morphs per mood (small breathing SMILE in idle, parted on LISTEN, "o" on SURPRISE, voice-width on TALK, true FROWN on SAD). v1.27.1 fixed a **layering bug found pre-flash**: the opaque eyes canvas was created AFTER the mouth/blush/orbit widgets and would have hidden them — the canvas is now the base layer. (v1.26.0 flat discs, only 5 moods — superseded. v1.25.0 glossy eyes — "too polished", superseded. v1.24.0 unanimated discs, superseded. Prior v1.14.1 b46 **FLASHED + live-tested**.) **Voice A/B concluded:** Groq Orpheus = robotic/slow; **Azure `emma` + GCP `Neural2-F` = natural** - root cause = source voice render, NOT the chain - [`ROADMAP-voice.md`](ROADMAP-voice.md) 3.3. **Groq PARKED; Azure `emma` (:8001).** Prior flashes: v1.11.2 b42 / v1.13.0 b44 / v1.14.0 b45. **Next (paused):** native Azure default; board on Azure `emma` (:8001 proxy). |
+| **Build** | **Current: v1.42.0 build 100** — `pio run` SUCCESS (RAM 55.8%, Flash 44.2%), **flashed + hardware-verified 2026-12-12** (smoke test 16/16). *Earlier face history:* `pio run` -> **SUCCESS v1.27.1 build 65** (RAM ~55.7%, Flash ~41.7%, **NOT flashed** 2026-12-06). **Avatar = FULL-SCREEN FACE MODE**: black screen + one face + red error banner; dashboard chrome removed; **ONE face - `eyes`** (BOOT tap / NVS `fc`; the only skin): **v1.27.0/1 = the kawaii expressive look** — the two FLAT solid-cyan GLOW DISCS (no pupil / gradient / glint; measured eye ~46,241,250, softer AA glow rim now) with the eyelid for blink/THINK-squint/SAD-droop, per-mood squash, breathing bob, PLUS **three new moods**: **HAPPY** "^^" arch eyes + a big smile + the blush for ~3.5 s after a reply, **SURPRISED** wide discs + a round "o" mouth for the first 0.6 s of LISTEN, **SLEEPY** heavy droopy lids after ~60 s quiet IDLE; **kawaii touches**: soft pink **blush cheeks** (CALM/HAPPY/SURPRISED/ALERT) + the mouth now morphs per mood (small breathing SMILE in idle, parted on LISTEN, "o" on SURPRISE, voice-width on TALK, true FROWN on SAD). v1.27.1 fixed a **layering bug found pre-flash**: the opaque eyes canvas was created AFTER the mouth/blush/orbit widgets and would have hidden them — the canvas is now the base layer. (v1.26.0 flat discs, only 5 moods — superseded. v1.25.0 glossy eyes — "too polished", superseded. v1.24.0 unanimated discs, superseded. Prior v1.14.1 b46 **FLASHED + live-tested**.) **Voice A/B concluded:** Groq Orpheus = robotic/slow; **Azure `emma` + GCP `Neural2-F` = natural** - root cause = source voice render, NOT the chain - [`ROADMAP-voice.md`](ROADMAP-voice.md) 3.3. **Groq PARKED; Azure `emma` (:8001).** Prior flashes: v1.11.2 b42 / v1.13.0 b44 / v1.14.0 b45. **Next (paused):** native Azure default; board on Azure `emma` (:8001 proxy). |
 
 | **Architecture ref** | [`STT-TTS-PIPELINE.md`](STT-TTS-PIPELINE.md) — STT→LLM→TTS wire-format (chunked-TE, multipart, WAV quirks) |
 
@@ -82,7 +82,7 @@
 
 |---|---|---|
 
-| **A — Memory & heap** | buffer-boundary fixes (A1/A2 ✅ v1.5.3), heap-integrity gates at every hand-off (A3 ✅ v1.5.4), leak tripwire, allocator consolidation, low-water telemetry | ACTIVE — A8 built v1.42.0 · A5 next |
+| **A — Memory & heap** | buffer-boundary fixes (A1/A2 ✅ v1.5.3), heap-integrity gates at every hand-off (A3 ✅ v1.5.4), leak tripwire, allocator consolidation, low-water telemetry | ACTIVE — A8 ✅ v1.42.0 · A5 next |
 
 | **B — Test coverage** | host-test the chunked de-chunker (B1 ✅ v1.5.4 — 18 tests), **ASan/UBSan gate (B2 ✅ v1.5.4 — 215/215 under clang)**, canary audit, pipeline boundary mocks (**B4 ✅ v1.8.1 — 215/215 with the 2 MB full-cap WAV + per-hop sentinels**), live regression gate | ACTIVE — B3 next |
 
@@ -157,7 +157,7 @@
 
    (mid-pipeline failover policy, v1.11.0) all done — Track C COMPLETE** — **251/251** under native +
 
-   the sanitizer gate. **A8** (low-water memory in `info`) built v1.42.0. Next: **A5/B5** (leak tripwire + live regression gate), then **B3** (canary audit).
+   the sanitizer gate. **A8** (low-water memory in `info`) done v1.42.0. Next: **A5/B5** (leak tripwire + live regression gate), then **B3** (canary audit).
 
 1. **Models hw-verify — ✅ DONE (2026-11-29, v1.10.4 build 37).** §5.7 complete: tier selection +
 
